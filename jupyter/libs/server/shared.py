@@ -58,15 +58,12 @@ featuremesh.set_default("serving.timeout", 30)
 # featuremesh.set_default("registry", RegistryDeployment.LOCAL)
 # featuremesh.set_default("local.db_path", "data/my_project.db")
 
-# Product DuckDB (SQLGlot) + temporary Jinja DuckDB reference for comparisons.
 client_duckdb = BatchClient(access_token, "duckdb", query_duckdb)
-client_jj_duckdb = BatchClient(access_token, "jj_duckdb", query_duckdb)
 client_trino = BatchClient(access_token, "trino", query_trino)
 client_bigquery = BatchClient(access_token, "bigquery", query_bigquery)
 
 CLIENTS: dict[str, BatchClient] = {
     "duckdb": client_duckdb,
-    "jj_duckdb": client_jj_duckdb,
     "trino": client_trino,
     "bigquery": client_bigquery,
 }
@@ -97,7 +94,7 @@ CAPABILITIES_NOTES = [
     "POST /query accepts timeit=true (duckdb only) for stable execution benchmarks.",
     "POST /direct_sql_query and MCP direct_sql_query accept timeit=true for raw SQL benchmarks.",
     "MCP raw-SQL tool uses SQL_EXECUTOR from shared config.",
-    "Batch backends: duckdb, jj_duckdb, trino, bigquery. Serving: serving.",
+    "Batch backends: duckdb, trino, bigquery. Serving: serving.",
     "Serving fixture executors: libs.helpers.serving_executors.make_serving_executors "
     "(postgres/redis/sqlite connection strings).",
 ]

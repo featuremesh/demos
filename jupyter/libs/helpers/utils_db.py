@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from typing import Any
 
 import duckdb
@@ -12,8 +13,6 @@ from datafusion import SessionContext
 from google.cloud import bigquery
 
 from .utils import get_bigquery_connect_kwargs, get_postgres_connect_kwargs, get_trino_connect_kwargs
-
-_SQL_CHUNK_SEPARATOR = re.compile(r"(?m)^--\s*$")
 
 ctx = SessionContext()
 
@@ -47,10 +46,10 @@ class Trino:
 
     @classmethod
     def query_trino_single(cls, sql: str) -> pd.DataFrame:
-        """Execute one SQL blob, splitting on bare ``--`` lines like DuckDB/SQLite.
+        """Execute SQL: one statement (a plan step), or a script split on ``;``.
 
         Trino rejects statement-terminating ``;`` and does not run multi-statement
-        strings in one ``execute``, so chunks are run sequentially on one connection.
+        strings in one ``execute``, so statements run sequentially on one connection.
         """
         return _run_dbapi_sql_chunks(
             cls.get_trino_connection(),
@@ -70,20 +69,52 @@ class Trino:
 def query_trino(*args, **kwargs):
     return Trino.query(*args, **kwargs)
 
+@contextmanager
+def _trino_plan_session():
+    """One Trino connection for every step of a plan whose steps share a session; each call
+    otherwise opens its own. featuremesh BatchClient uses it through ``query_trino.plan_session``."""
+    connection = Trino.get_trino_connection()
+    try:
+        yield lambda sql: _run_dbapi_sql_chunks(connection, sql, strip_trailing_semicolons=True)
+    finally:
+        connection.close()
+
+query_trino.plan_session = _trino_plan_session
+
 def query_bigquery(query: str):
     client = bigquery.Client(project=get_bigquery_connect_kwargs()['project'])
     return client.query(query).to_dataframe()
 
-def query_datafusion(sql):
-    """Execute SQL on the shared DataFusion session; split ``/* SQL */`` on bare ``--``.
 
-    DataFusion (like Trino) accepts one statement per call. SLT setup blocks use
-    bare ``--`` separators; run chunks sequentially and return the last result.
+@contextmanager
+def _bigquery_plan_session():
+    """One BigQuery session for the steps of a plan that share state: the first job creates it,
+    the others join it. featuremesh BatchClient uses it through ``query_bigquery.plan_session``."""
+    client = bigquery.Client(project=get_bigquery_connect_kwargs()['project'])
+    job = client.query("SELECT 1", job_config=bigquery.QueryJobConfig(create_session=True))
+    job.result()
+    joined = bigquery.QueryJobConfig(connection_properties=[bigquery.ConnectionProperty("session_id", job.session_info.session_id)])
+    try:
+        yield lambda sql: client.query(sql, job_config=joined).to_dataframe()
+    finally:
+        try:
+            client.query("CALL BQ.ABORT_SESSION()", job_config=joined).result()
+        except Exception:
+            pass
+
+
+query_bigquery.plan_session = _bigquery_plan_session
+
+def query_datafusion(sql):
+    """Execute SQL on the shared DataFusion session.
+
+    DataFusion (like Trino) accepts one statement per call: a script is split on ``;`` and run
+    statement by statement; the last result is returned.
     """
     try:
-        from featuremesh.utils.duckdb_sql import executable_sql_chunks
+        from featuremesh.utils.sql_statements import split_sql_statements
 
-        chunks = executable_sql_chunks(sql)
+        chunks = split_sql_statements(sql, "datafusion")
     except ImportError:
         chunks = [sql]
     if not chunks:
@@ -118,13 +149,13 @@ def get_duckdb_conn(storage_path: str = ":memory:"):
         return conn
 
 def _split_sql_chunks(sql: str) -> list[str]:
-    """Split ``/* SQL */`` blobs on bare ``--`` lines (SLT / tutorial convention)."""
+    """The statements of *sql*, split on ``;`` outside quotes and comments."""
     try:
-        from featuremesh.utils.duckdb_sql import split_sql_on_bare_dash_lines
+        from featuremesh.utils.sql_statements import split_sql_statements
 
-        return split_sql_on_bare_dash_lines(sql)
+        return split_sql_statements(sql)
     except ImportError:
-        return _SQL_CHUNK_SEPARATOR.split(sql)
+        return [sql]
 
 
 def _prepare_sql_statement(statement: str, *, strip_trailing_semicolons: bool) -> str:
@@ -140,8 +171,7 @@ def _prepare_sql_statement(statement: str, *, strip_trailing_semicolons: bool) -
 def _is_comment_only_sql(statement: str) -> bool:
     """True when *statement* has no executable SQL (only ``/* … */`` / ``--`` / whitespace).
 
-    Authored ``/* SQL */`` blocks often start with a bare ``--`` separator, so the first
-    chunk is only the ``/* SQL */`` marker. Trino rejects that as ``mismatched input '<EOF>'``.
+    Trino rejects such a statement as ``mismatched input '<EOF>'``.
     """
     without_block = re.sub(r"/\*.*?\*/", "", statement, flags=re.DOTALL)
     without_line = re.sub(r"--[^\n]*", "", without_block)
@@ -182,9 +212,9 @@ def query_duckdb(query: str, mode: str = "DATAFRAME", storage_path: str = ":memo
     conn = get_duckdb_conn(storage_path)
     if mode == "DATAFRAME":
         try:
-            from featuremesh.utils.duckdb_sql import run_duckdb_sql_chunks
+            from featuremesh.utils.duckdb_sql import run_duckdb_script
 
-            dataframe = run_duckdb_sql_chunks(conn, query)
+            dataframe = run_duckdb_script(conn, query)
             if dataframe is not None:
                 return dataframe
         except ImportError:
