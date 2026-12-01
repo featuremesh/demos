@@ -89,6 +89,7 @@ def query_trino(*args, **kwargs):
     return Trino.query(*args, **kwargs)
 
 
+@contextmanager
 def _trino_plan_session():
     """One Trino connection for every step of a plan whose steps share a session (session
     properties set by a step stay for the next ones); each call otherwise opens its own.
@@ -513,6 +514,7 @@ def query_bigquery(query: str):
     return _bigquery_run(client, query)
 
 
+@contextmanager
 def _bigquery_plan_session():
     """One BigQuery session for the steps of a plan that share state (``session`` is set): the
     first job creates it, the others join it, and it is aborted at the end. BigQuery jobs are
@@ -1401,6 +1403,7 @@ def query_snowflake(query: str, mode: str = "DATAFRAME"):
     raise ValueError(f"Invalid mode: {mode}")
 
 
+@contextmanager
 def _snowflake_plan_session():
     """The process's Snowflake connection, held exclusively for a plan whose steps share a
     session. Not a connection of its own: personal databases turn CREATE TABLE into a temporary
@@ -1510,6 +1513,7 @@ def query_databricks(query: str, mode: str = "DATAFRAME"):
     raise ValueError(f"Invalid mode: {mode}")
 
 
+@contextmanager
 def _databricks_plan_session():
     """A Databricks connection of its own for a plan whose steps share a session (its temp
     views): the process's connection is shared between threads. Used by featuremesh

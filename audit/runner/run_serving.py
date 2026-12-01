@@ -1,20 +1,27 @@
 """Serving latency of the audit: `featuremesh.bench_multi` on the locked fe_patterns tasks.
 
-    python run_serving.py --lock ../lock/0.4.2/selection.json --out ../results/0.4.2/raw/fe_patterns.serving.jsonl
-        [--tasks a_row_numeric,c13_last_k] [--sf 0.001]
+    python run_serving.py --lock ../lock/0.4.2/selection.json --out ../results/0.4.2/raw/fe_patterns.embedded.jsonl
+        [--runtime embedded|featuremeshd] [--concurrency 1,8,32] [--tasks a_row_numeric,c13_last_k] [--sf 0.001]
 
 A thin call to the pip library's serving bench, as is: it loads the suite's data at the locked scale
 factor into the Postgres store the suite names (the public demos Postgres, port 25432), builds and
 starts the hand-written Rust service (`code@rust`) and the Rust load driver from the code that ships
 in the wheel (needs cargo), serves the FeatureQL solutions with the embedded runtime
-(`serving@embedded`), checks that both sides answer a sample of requests with the same values, then
-times p50 / p99 with the same requests, one side at a time. This script only writes the records.
+(`serving@embedded`) or by featuremeshd (`serving@featuremeshd`), checks that both sides answer a
+sample of requests with the same values, then times p50 / p99 and calls per second at each
+concurrency level with the same requests, one side at a time. This script only writes the records.
+
+featuremeshd loads its statements from a registry: the pip library cannot be that registry, so the
+featuremeshd runtime deploys the suite on the managed registry (https://api.featuremesh.com) with the
+token in AUDIT_FEATUREMESHD_TOKEN, the one featuremeshd itself was started with. The embedded runtime
+needs nothing but the pip library.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -29,6 +36,9 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--tasks", default="", help="comma-separated task ids (a partial run, not publishable)")
     ap.add_argument("--sf", default=None, help="scale factor of the data (default: the lock's)")
+    ap.add_argument("--runtime", choices=["embedded", "featuremeshd"], default="embedded")
+    ap.add_argument("--concurrency", default="1,8,32", help="callers in flight, comma list")
+    ap.add_argument("--featuremeshd-host", default="http://host.docker.internal:10090", help="featuremeshd's HTTP serving address")
     args = ap.parse_args()
 
     lock = json.loads(Path(args.lock).read_text())
@@ -39,7 +49,20 @@ def main() -> int:
         print(f"featuremesh {featuremesh.__version__} installed, the lock pins {lock['featuremesh']['pip']}")
         return 2
     setup_featuremesh()
-    featuremesh.set_default("serving", featuremesh.ServingDeployment.EMBEDDED)
+    if args.runtime == "embedded":
+        featuremesh.set_default("serving", featuremesh.ServingDeployment.EMBEDDED)
+        serving_client = featuremesh.ServingClient()
+        fetch_client = featuremesh.BatchClient(backend="duckdb")
+    else:
+        token = os.environ.get("AUDIT_FEATUREMESHD_TOKEN")
+        if not token:
+            print("--runtime featuremeshd needs AUDIT_FEATUREMESHD_TOKEN: the managed registry token featuremeshd syncs from")
+            return 2
+        featuremesh.set_default("registry", featuremesh.RegistryDeployment.MANAGED)
+        featuremesh.set_default("serving", featuremesh.ServingDeployment.ONPREM)
+        featuremesh.set_default("serving.host", args.featuremeshd_host)
+        serving_client = featuremesh.ServingClient(token)
+        fetch_client = featuremesh.BatchClient(token, "duckdb")
     locked = [t for tasks in serving["tasks"].values() for t in tasks]
     names = [t for t in args.tasks.split(",") if t]
     if any(t not in locked for t in names):
@@ -49,11 +72,13 @@ def main() -> int:
     started = time.time()
     result = featuremesh.bench_multi(
         serving["benchmark"],
-        serving_clients=[featuremesh.ServingClient()],
-        fetch_client=featuremesh.BatchClient(backend="duckdb"),
+        serving_clients=[serving_client],
+        fetch_client=fetch_client,
+        allow_managed=args.runtime == "featuremeshd",
         where="TASK IN (" + ", ".join(f"'{t}'" for t in names or locked) + ")",
         contenders=serving["contenders"],
         params={"sf": sf},
+        serving_options={"concurrency": [int(c) for c in args.concurrency.split(",")]},
         quiet=False,
     )
     out = Path(args.out)
@@ -61,7 +86,8 @@ def main() -> int:
     with out.open("w") as fh:
         fh.write(json.dumps({"kind": "header", "backend": "serving", "suite": args.suite, "featuremesh": wheel_fingerprint(),
                              "selection_sha256": lock["selection_sha256"], "names": names or None, "sample": None,
-                             "sf": sf, "wall_seconds": round(time.time() - started, 1), "env": result.env}) + "\n")
+                             "sf": sf, "runtime": args.runtime, "concurrency": args.concurrency,
+                             "featuremeshd_host": args.featuremeshd_host if args.runtime == "featuremeshd" else None, "wall_seconds": round(time.time() - started, 1), "env": result.env}) + "\n")
         for record in result.records:
             if record.get("measure") == "serving":
                 fh.write(json.dumps({"serving": record}, default=str) + "\n")
