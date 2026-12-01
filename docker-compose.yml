@@ -1,9 +1,15 @@
 services:
-  # PostgreSQL Database
+  # PostgreSQL with PostGIS (same image as FeatureMesh's own test campaigns: postgres/Dockerfile)
   postgres:
-    image: postgres:15
+    build:
+      context: ./postgres
+      args:
+        POSTGRES_VERSION: "18.7"
+    image: featuremesh-demos/postgres:18.7-postgis
     container_name: featuremesh-postgres
     restart: unless-stopped
+    command: postgres -c max_connections=400
+    shm_size: 1g
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-featuremesh}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-featuremesh}
@@ -11,7 +17,9 @@ services:
     ports:
       - "${POSTGRES_PORT:-25432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18 keeps its data under /var/lib/postgresql/18/; a new volume (an older demos
+      # volume holds a Postgres 15 directory)
+      - postgres18_data:/var/lib/postgresql
     networks:
       - featuremesh-network
     healthcheck:
@@ -22,7 +30,7 @@ services:
 
   # Redis Cache
   redis:
-    image: redis:latest
+    image: redis:8.10.3
     container_name: featuremesh-redis
     restart: unless-stopped
     command: redis-server --appendonly yes
@@ -40,9 +48,10 @@ services:
 
   # Trino Query Engine
   trino:
-    image: trinodb/trino:477
+    image: trinodb/trino:484
     container_name: featuremesh-trino
     restart: unless-stopped
+    mem_limit: 6g
     ports:
       - "${TRINO_PORT:-28080}:8080"
     volumes:
@@ -55,6 +64,227 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+
+  # ClickHouse (same image and settings as FeatureMesh's own test campaigns)
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.10.3.7
+    container_name: featuremesh-clickhouse
+    restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      CLICKHOUSE_DB: featuremesh
+      CLICKHOUSE_USER: featuremesh
+      CLICKHOUSE_PASSWORD: featuremesh
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "${CLICKHOUSE_PORT:-28123}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:-29000}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - featuremesh-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping | grep -q Ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Optional backends: `docker compose --profile <name> up -d <name>`. Same images, versions and
+  # settings as FeatureMesh's own test campaigns.
+  mysql:
+    image: mysql:9.7.4
+    container_name: featuremesh-mysql
+    profiles: ["mysql"]
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+    environment:
+      MYSQL_ROOT_PASSWORD: featuremesh
+      MYSQL_USER: featuremesh
+      MYSQL_PASSWORD: featuremesh
+      MYSQL_DATABASE: featuremesh
+    ports:
+      - "${MYSQL_PORT:-23306}:3306"
+    volumes:
+      - ./mysql/initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - featuremesh-network
+
+  mariadb:
+    image: mariadb:11.4.10
+    container_name: featuremesh-mariadb
+    profiles: ["mariadb"]
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+    environment:
+      MARIADB_ROOT_PASSWORD: featuremesh
+      MARIADB_USER: featuremesh
+      MARIADB_PASSWORD: featuremesh
+      MARIADB_DATABASE: featuremesh
+    ports:
+      - "${MARIADB_PORT:-23307}:3306"
+    volumes:
+      - ./mysql/initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - featuremesh-network
+
+  risingwave:
+    image: risingwavelabs/risingwave:v3.1.1
+    container_name: featuremesh-risingwave
+    profiles: ["risingwave"]
+    command: single_node --total-memory-bytes 8589934592
+    mem_limit: 8g
+    memswap_limit: 8g
+    environment:
+      ENABLE_TELEMETRY: "false"
+      RW_TELEMETRY_ENABLED: "false"
+    ports:
+      - "${RISINGWAVE_PORT:-24566}:4566"
+      - "25691:5691"
+    networks:
+      - featuremesh-network
+
+  presto:
+    image: prestodb/presto:0.300
+    container_name: featuremesh-presto
+    profiles: ["presto"]
+    mem_limit: 4g
+    ports:
+      - "${PRESTO_PORT:-28082}:8080"
+    volumes:
+      - ./presto/conf:/opt/presto-server/etc
+      - presto_data:/data/hive
+    networks:
+      - featuremesh-network
+
+  # Presto C++: a Java coordinator that plans and a native worker that executes, Hive tables on a
+  # volume both mount.
+  presto-native:
+    image: prestodb/presto:0.300
+    container_name: featuremesh-presto-native
+    profiles: ["presto-native"]
+    mem_limit: 2g
+    ports:
+      - "${PRESTO_NATIVE_PORT:-28083}:8080"
+    volumes:
+      - ./presto-native/coordinator:/opt/presto-server/etc
+      - presto_native_data:/data/hive
+    networks:
+      - featuremesh-network
+
+  presto-native-worker:
+    image: prestodb/presto-native:0.300
+    container_name: featuremesh-presto-native-worker
+    profiles: ["presto-native"]
+    mem_limit: 3g
+    volumes:
+      - ./presto-native/worker:/opt/presto-server/etc
+      - presto_native_data:/data/hive
+    networks:
+      - featuremesh-network
+    depends_on:
+      - presto-native
+
+  presto-native-schema:
+    image: prestodb/presto:0.300
+    profiles: ["presto-native"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        until presto-cli --server presto-native:8080 --execute "SELECT count(*) FROM system.runtime.nodes WHERE coordinator = false AND state = 'active'" 2>/dev/null | grep -q '"1"'; do sleep 2; done
+        presto-cli --server presto-native:8080 --execute "CREATE SCHEMA IF NOT EXISTS hive.default"
+    networks:
+      - featuremesh-network
+    depends_on:
+      - presto-native-worker
+
+  # Athena stand-in: Trino with an Iceberg catalog only, tables on S3 (SeaweedFS), the catalog in
+  # the postgres service (database iceberg_catalog).
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.85
+    container_name: featuremesh-seaweedfs
+    profiles: ["athena-local"]
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "${SEAWEEDFS_PORT:-28333}:8333"
+    volumes:
+      - ./athena-local/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs_data:/data
+    networks:
+      - featuremesh-network
+
+  athena-local-buckets:
+    image: chrislusf/seaweedfs:3.85
+    profiles: ["athena-local"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for bucket in fm-warehouse fm-athena-results; do
+          until echo "s3.bucket.list" | weed shell -master=seaweedfs:9333 2>/dev/null | grep -qE "[[:space:]>]$$bucket[[:space:]]"; do
+            echo "s3.bucket.create -name $$bucket" | weed shell -master=seaweedfs:9333 >/dev/null 2>&1 || true
+            sleep 2
+          done
+        done
+    networks:
+      - featuremesh-network
+    depends_on:
+      - seaweedfs
+
+  athena-local-catalog:
+    image: postgres:18.7
+    profiles: ["athena-local"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-featuremesh}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        psql -h postgres -U featuremesh -d featuremesh -tAc "SELECT 1 FROM pg_database WHERE datname = 'iceberg_catalog'" | grep -q 1 \
+          || psql -h postgres -U featuremesh -d featuremesh -c "CREATE DATABASE iceberg_catalog"
+        psql -h postgres -U featuremesh -d iceberg_catalog -q -c "
+          CREATE TABLE IF NOT EXISTS iceberg_namespace_properties (catalog_name VARCHAR(255) NOT NULL,
+            namespace VARCHAR(255) NOT NULL, property_key VARCHAR(255), property_value VARCHAR(1000),
+            PRIMARY KEY (catalog_name, namespace, property_key));
+          CREATE TABLE IF NOT EXISTS iceberg_tables (catalog_name VARCHAR(255) NOT NULL,
+            table_namespace VARCHAR(255) NOT NULL, table_name VARCHAR(255) NOT NULL,
+            metadata_location VARCHAR(1000), previous_metadata_location VARCHAR(1000),
+            iceberg_type VARCHAR(5), PRIMARY KEY (catalog_name, table_namespace, table_name));"
+    networks:
+      - featuremesh-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  athena-local:
+    image: trinodb/trino:484
+    container_name: featuremesh-athena-local
+    profiles: ["athena-local"]
+    mem_limit: 3g
+    ports:
+      - "${ATHENA_LOCAL_PORT:-28081}:8080"
+    volumes:
+      - ./athena-local/conf:/etc/trino
+    networks:
+      - featuremesh-network
+    depends_on:
+      athena-local-buckets:
+        condition: service_completed_successfully
+      athena-local-catalog:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "trino --execute 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      retries: 60
+
+  athena-local-schema:
+    image: trinodb/trino:484
+    profiles: ["athena-local"]
+    entrypoint: ["trino", "--server", "http://athena-local:8080", "--execute",
+                 "CREATE SCHEMA IF NOT EXISTS awsdatacatalog.featuremesh WITH (location = 's3://fm-warehouse/featuremesh/')"]
+    networks:
+      - featuremesh-network
+    depends_on:
+      athena-local:
+        condition: service_healthy
 
   # FastAPI Service
   fastapi:
@@ -186,6 +416,10 @@ networks:
     driver: bridge
 
 volumes:
-  postgres_data:
+  postgres18_data:
   redis_data:
+  clickhouse_data:
+  presto_data:
+  presto_native_data:
+  seaweedfs_data:
 

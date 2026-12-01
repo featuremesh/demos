@@ -1,0 +1,95 @@
+# FeatureMesh public audit: rerun the published results, in full or in part.
+# README.md says what each step does; AGENTS.md is the ten-minute DuckDB check.
+# Backends: the demos stack one folder up (`docker compose up -d` there). The scripts run on the host,
+# in a Python environment with the locked packages (`just audit-install <version>`).
+
+python := "python3"
+
+default:
+    @just --list
+
+# Pin the release: hash-locked featuremesh[serving]==<version> and the drivers the demos helpers import (needs network; once per release, committed).
+[group('lock')]
+audit-lock version python="3.12":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p lock/{{version}}
+    printf 'featuremesh[serving]=={{version}}\npsycopg2-binary\ntrino\nclickhouse-connect\nredis\ndatafusion\ngoogle-cloud-bigquery\npymysql\npresto-python-client\n' > lock/{{version}}/requirements.in
+    uv pip compile lock/{{version}}/requirements.in --generate-hashes --python-version {{python}} \
+        --only-binary :all: -o lock/{{version}}/requirements.txt
+    echo "lock/{{version}}/requirements.txt"
+
+# Install the locked packages (hash-checked) into the current Python environment.
+[group('lock')]
+audit-install version:
+    {{python}} -m pip install --require-hashes --only-binary :all: -r lock/{{version}}/requirements.txt
+
+# Lock the snippet ids of each suite from the corpus inside the wheel, their dependency closure, exclusions, and the hand SQL.
+[group('lock')]
+audit-select version:
+    cd runner && {{python}} lock_selection.py --out ../lock/{{version}}/selection.json --hand-dir ../lock/{{version}}/hand
+
+# Record the environment: package versions and wheel hashes, backend versions and image digests, the machine.
+[group('run')]
+audit-env version machine="local" spec="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p results/{{version}}/raw
+    {{python}} - <<'EOF' > results/{{version}}/raw/images.json
+    import json, subprocess
+    out = {}
+    for service in ("postgres", "trino", "clickhouse", "redis"):
+        cid = subprocess.run(["docker", "compose", "-f", "../docker-compose.yml", "ps", "-q", service], capture_output=True, text=True).stdout.strip()
+        if cid:
+            image = subprocess.run(["docker", "inspect", "--format", "{{{{.Image}}", cid], capture_output=True, text=True).stdout.strip()
+            tags = subprocess.run(["docker", "image", "inspect", "--format", "{{{{json .RepoDigests}}", image], capture_output=True, text=True).stdout.strip()
+            out[service] = {"image_id": image, "repo_digests": json.loads(tags or "[]")}
+    print(json.dumps(out, indent=1))
+    EOF
+    cd runner && AUDIT_MACHINE={{machine}} AUDIT_MACHINE_SPEC={{quote(spec)}} {{python}} environment.py \
+        --requirements ../lock/{{version}}/requirements.txt \
+        --images ../results/{{version}}/raw/images.json --out ../results/{{version}}/raw/env.json
+
+# Run one SLT suite (correctness, tpch) on one backend (duckdb, postgres, trino, clickhouse, serving, or another of README "Backends"). One backend at a time.
+[group('run')]
+audit-run version backend suite="correctness" workers="12" sf="":
+    cd runner && {{python}} run_slt.py --lock ../lock/{{version}}/selection.json --suite {{suite}} --backend {{backend}} --workers {{workers}} \
+        {{ if sf != "" { "--sf " + sf } else { "" } }} --out ../results/{{version}}/raw/{{suite}}.{{backend}}.jsonl
+
+# Serving latency: the locked fe_patterns tasks, FeatureQL served (embedded runtime) vs the hand-written Rust service (needs cargo).
+[group('run')]
+audit-serving version tasks="":
+    cd runner && {{python}} run_serving.py --lock ../lock/{{version}}/selection.json \
+        {{ if tasks != "" { "--tasks " + tasks } else { "" } }} --out ../results/{{version}}/raw/fe_patterns.serving.jsonl
+
+# The published scope: correctness on the five backends, TPC-H on DuckDB, serving vs Rust. Sequential (one backend at a time).
+[group('run')]
+audit-run-all version workers="12" sf="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for backend in duckdb postgres trino clickhouse serving; do
+        just audit-run {{version}} "$backend" correctness {{workers}}
+    done
+    just audit-run {{version}} duckdb tpch {{workers}} {{sf}}
+    just audit-serving {{version}}
+
+# Turn the raw runs into the published files (results/<version>/: manifest, tests, slt/<backend>, bench/<suite>) and the page.
+[group('publish')]
+audit-export version:
+    {{python}} tools/audit_results.py export --lock lock/{{version}}/selection.json --raw results/{{version}}/raw \
+        --env results/{{version}}/raw/env.json --out results/{{version}}
+    {{python}} tools/audit_results.py index --results results
+    {{python}} tools/audit_page.py --results results --out results/index.html
+
+# Rerun a seeded random sample on one backend and diff it against the published statuses (the v0 smoke test).
+[group('verify')]
+audit-verify version backend="duckdb" sample="50" seed="1":
+    cd runner && {{python}} run_slt.py --lock ../lock/{{version}}/selection.json --backend {{backend}} --sample {{sample}} --seed {{seed}} \
+        --out ../results/verify/{{version}}.{{backend}}.s{{sample}}.seed{{seed}}.jsonl
+    {{python}} tools/audit_results.py verify --lock lock/{{version}}/selection.json --published results/{{version}} \
+        --raw results/verify/{{version}}.{{backend}}.s{{sample}}.seed{{seed}}.jsonl
+
+# Unit tests of the exporter, verifier and page.
+[group('verify')]
+audit-test:
+    uv run --no-project --with pytest python -m pytest -q -p no:cacheprovider tools

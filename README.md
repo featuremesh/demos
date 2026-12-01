@@ -11,9 +11,10 @@ This setup includes all the services you need to run FeatureMesh demos:
 
 - **FeatureMeshd** - The FeatureMesh daemon for query routing and serving
 - **Jupyter Lab** - Interactive notebooks for demos and experimentation
-- **PostgreSQL** - Relational database for feature storage
+- **PostgreSQL** - Relational database for feature storage (Postgres 18 with PostGIS, built from `postgres/Dockerfile`; its data lives in the `postgres18_data` volume, so an older demos volume is left untouched)
 - **Redis** - Cache for online features
 - **Trino** - Distributed SQL query engine for offline analytics
+- **ClickHouse** - Columnar database (an offline backend; used by the public audit)
 - **FastAPI** - HTTP endpoints
 
 ## Quick Start
@@ -81,6 +82,7 @@ Once running, you can access:
 | Trino | http://localhost:28080 | Query engine UI |
 | PostgreSQL | localhost:25432 | Database (user: featuremesh, pass: featuremesh) |
 | Redis | localhost:26379 | Cache |
+| ClickHouse | http://localhost:28123 | HTTP interface (user: featuremesh, pass: featuremesh) |
 | FastAPI | http://localhost:18010 | HTTP endpoint |
 
 ## Verify Everything Works
