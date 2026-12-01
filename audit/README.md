@@ -13,7 +13,7 @@ the exporter. Anyone can rerun all of it or a sample and diff the result against
 |---|---|---|
 | Correctness | The snippets of the public docs and the LLM pages (`docs/`, `llms/` in the corpus): about 1,500 statements, the ones a reader copies. Managed-only snippets (they need the managed registry) and snippets tagged `no-audit` (illustrative, not a claim) are listed as exclusions. | DuckDB, Postgres, Trino, ClickHouse, serving (embedded runtime) |
 | Performance, batch | TPC-H (derived from TPC-H): each FeatureQL solution against the official query, same backend, same data | DuckDB |
-| Performance, serving | 24 fe_patterns tasks, chosen to cover the benchmark's groups (S1 to S7), not by ratio: FeatureQL served by the embedded runtime against the hand-written Rust service | serving |
+| Performance, serving | 24 fe_patterns tasks, chosen to cover the benchmark's groups (S1 to S7), not by ratio: FeatureQL served against the hand-written Rust service, at 1, 8 and 32 concurrent callers, by two runtimes: the pip library's embedded runtime, and featuremeshd (the daemon; its statements are translated and deployed through the managed registry) | serving |
 
 Serving runs the same correctness snippets as the batch backends and is checked against the same
 expected blocks: a serving pass returns what the batch run returns.
@@ -43,31 +43,33 @@ How to read a result:
   requests, one request per call, through the same Rust load driver, one side at a time, rounds in
   rotating order. Before any timing, both answer a sample of requests and must return the same
   values; a task whose answers differ has no time. p50 and p99 of both sides and the p50 ratio
-  FeatureQL / Rust (with the spread of the per-round ratios) are kept. The target is 1.2x; a task
-  above it is published as it is, and each release adds a column so progress shows.
+  FeatureQL / Rust (with the spread of the per-round ratios) are kept, per runtime and per number
+  of concurrent callers. A ratio is published as it is, whatever its value.
   `k_decision` (S6) and `o03_wide` (S7) are gated as known bugs in 0.4.2 (their serving
   translation times out): they stay in the table without a time.
 
 ## Rerun
 
-Requirements: Python 3.12+, Docker, `just`, and for the serving part a Rust toolchain (`cargo`,
-<https://rustup.rs>): the library builds the hand-written Rust service and the load driver from the
-code in the wheel. On Linux, add `127.0.0.1 host.docker.internal` to `/etc/hosts` (the docs
-snippets and the serving benchmark name the demos Postgres that way).
+Requirements: Docker and `just`. The `featuremesh` wheels are Linux only, so the scripts run in
+the runner image (`runner/Dockerfile`: Python 3.12, the locked packages, hash-checked, and the Rust
+toolchain the library uses to build the hand-written Rust service and the load driver from the code
+in the wheel). `just audit-in <version> <recipe>` runs a recipe inside it, next to the demos stack.
+On a Linux host with Python 3.12 and `cargo`, `just audit-install <version>` installs the same
+packages in a virtual environment instead; add `127.0.0.1 host.docker.internal` to `/etc/hosts`
+(the docs snippets and the serving benchmark name the demos Postgres that way).
 
 ```bash
-# 1. The library, pinned and hash-checked: featuremesh[serving]==<version> and the drivers
-python -m venv .venv && . .venv/bin/activate
-just audit-install 0.4.2
+# 1. The runner image: featuremesh[serving,server]==<version> and the drivers, pinned and hash-checked
+just audit-image 0.4.2
 
 # 2. The backends: the public demos stack, one folder up
 (cd .. && cp .env.example .env && docker compose up -d postgres redis trino clickhouse fastapi)
 
 # 3. Rerun and compare
-just audit-verify 0.4.2 duckdb 50 1        # 50 random tests (seed 1) on DuckDB, diffed against the published run
-just audit-verify 0.4.2 postgres 200 42    # another backend, sample and seed
-just audit-run 0.4.2 trino                 # a whole backend: results/0.4.2/raw/correctness.trino.jsonl
-just audit-serving 0.4.2 a_row_numeric,c13_last_k   # a few serving tasks
+just audit-in 0.4.2 audit-verify 0.4.2 duckdb 50 1        # 50 random tests (seed 1) on DuckDB, diffed against the published run
+just audit-in 0.4.2 audit-verify 0.4.2 postgres 200 42    # another backend, sample and seed
+just audit-in 0.4.2 audit-run 0.4.2 trino                 # a whole backend: results/0.4.2/raw/correctness.trino.jsonl
+just audit-in 0.4.2 audit-serving 0.4.2 embedded a_row_numeric,c13_last_k   # a few serving tasks
 ```
 
 The same as Python calls, without `just` (from `runner/`):
@@ -106,10 +108,10 @@ To change a hand query, edit `lock/<version>/hand/...` and compare by hand: the 
 use the queries as locked. To publish a full audit (FeatureMesh does this per release):
 
 ```bash
-just audit-lock 0.4.2 && just audit-install 0.4.2 && just audit-select 0.4.2   # once per release, committed
+just audit-lock 0.4.2 && just audit-image 0.4.2 && just audit-in 0.4.2 audit-select 0.4.2   # once per release, committed
 just audit-env 0.4.2 <machine> "<spec>"
-just audit-run-all 0.4.2
-just audit-export 0.4.2                                                          # results/ and results/index.html
+AUDIT_FEATUREMESHD_TOKEN=... just audit-in 0.4.2 audit-run-all 0.4.2   # the token adds the featuremeshd runtime
+just audit-in 0.4.2 audit-export 0.4.2                                 # results/<version>/ and the site, results/<version>/site
 ```
 
 ## Backends
@@ -143,8 +145,11 @@ results/<version>/tests.json      the test index: files sorted by key, snippets 
 results/<version>/slt/<backend>.json    status string and failure messages
 results/<version>/bench/<suite>.json    one row per (group, backend, member); fe_patterns: one row per
                                         task with p50 and p99 of both sides
-results/index.json, index.html    the audited releases and the rendered page
+results/index.json                the audited releases
+results/<version>/site/           the published site: index.html and data/*.json (conformance per chapter,
+                                  failures, TPC-H, serving per runtime and number of callers)
 audit.env                         where the demos backends listen
 runner/                           lock_selection.py, run_slt.py, run_serving.py, environment.py
-tools/                            audit_results.py (export, verify), audit_page.py (the page); standard library only
+lock/<version>/corpus.json        the locked snippets' text and the Rust sources, as read from the wheel
+tools/                            audit_results.py (export, verify), audit_site.py (the site); standard library only
 ```
