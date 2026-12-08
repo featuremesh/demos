@@ -7,18 +7,13 @@ images). Nothing else is needed: this folder holds the selection, thin scripts t
 library's own test and bench functions (`featuremesh.sltest_multi`, `featuremesh.bench_multi`), and
 the exporter. Anyone can rerun all of it or a sample and diff the result against what we published.
 
-One exception, by design: the featuremeshd serving runtime needs a FeatureMesh managed account.
-featuremeshd (the Rust daemon) loads its statements only from the managed registry, so its serving
-timings need a managed project token (`AUDIT_FEATUREMESHD_TOKEN`). Without one, everything else runs, and
-the featuremeshd numbers are the one part you cannot rerun.
-
 ## What the audit covers
 
 | Part | Selection | Backends |
 |---|---|---|
 | Correctness | The snippets of the public docs and the LLM pages (`docs/`, `llms/` in the corpus): about 1,500 statements, the ones a reader copies. Managed-only snippets (they need the managed registry) and snippets tagged `no-audit` (illustrative, not a claim) are listed as exclusions. | DuckDB, Postgres, Trino, ClickHouse, serving (embedded runtime) |
 | Performance, batch | TPC-H (derived from TPC-H): each FeatureQL solution against the official query, same backend, same data | DuckDB |
-| Performance, serving | 24 fe_patterns tasks, chosen to cover the benchmark's groups (S1 to S7), not by ratio: FeatureQL served against the hand-written Rust service, at 1, 8 and 32 concurrent callers, by two runtimes: the pip library's embedded runtime, and featuremeshd (the Rust daemon; it needs a managed account, its statements are translated and deployed through the managed registry) | serving |
+| Performance, serving | 24 fe_patterns tasks, chosen to cover the benchmark's groups (S1 to S7), not by ratio: FeatureQL served against the hand-written Rust service, at 1, 8 and 32 concurrent callers, by two runtimes: the pip library's embedded runtime, and featuremeshd (the daemon; its statements are translated and deployed through the managed registry) | serving |
 
 Serving runs the same correctness snippets as the batch backends and is checked against the same
 expected blocks: a serving pass returns what the batch run returns.
@@ -115,7 +110,7 @@ use the queries as locked. To publish a full audit (FeatureMesh does this per re
 ```bash
 just audit-lock 0.4.2 && just audit-image 0.4.2 && just audit-in 0.4.2 audit-select 0.4.2   # once per release, committed
 just audit-env 0.4.2 <machine> "<spec>"
-AUDIT_FEATUREMESHD_TOKEN=... just audit-in 0.4.2 audit-run-all 0.4.2   # the managed account token adds the featuremeshd runtime
+AUDIT_FEATUREMESHD_TOKEN=... just audit-in 0.4.2 audit-run-all 0.4.2   # the token adds the featuremeshd runtime
 just audit-in 0.4.2 audit-export 0.4.2                                 # results/<version>/ and the site, results/<version>/site
 ```
 
@@ -152,12 +147,9 @@ results/<version>/bench/<suite>.json    one row per (group, backend, member); fe
                                         task with p50 and p99 of both sides
 results/index.json                the audited releases
 results/<version>/site/           the published site: index.html and data/*.json (conformance per chapter,
-                                  failures, TPC-H, serving per runtime and number of callers), and
-                                  plain/: the same results as static HTML without JavaScript, for
-                                  robots, LLMs and text browsers (one page per corpus file)
+                                  failures, TPC-H, serving per runtime and number of callers)
 audit.env                         where the demos backends listen
 runner/                           lock_selection.py, run_slt.py, run_serving.py, environment.py
 lock/<version>/corpus.json        the locked snippets' text and the Rust sources, as read from the wheel
-tools/                            audit_results.py (export, verify), audit_site.py (the site),
-                                  audit_plain.py (its no-JavaScript pages); standard library only
+tools/                            audit_results.py (export, verify), audit_site.py (the site); standard library only
 ```

@@ -11,10 +11,10 @@ in the wheel (needs cargo), serves the FeatureQL solutions with the embedded run
 sample of requests with the same values, then times p50 / p99 and calls per second at each
 concurrency level with the same requests, one side at a time. This script only writes the records.
 
-featuremeshd needs a FeatureMesh managed account, by design: it loads its statements only from the
-managed registry (https://api.featuremesh.com), so this runtime deploys the suite there with the
-project token in AUDIT_FEATUREMESHD_TOKEN, the one featuremeshd itself was started with. The embedded
-runtime needs nothing but the pip library.
+featuremeshd loads its statements from a registry: the pip library cannot be that registry, so the
+featuremeshd runtime deploys the suite on the managed registry (https://api.featuremesh.com) with the
+token in AUDIT_FEATUREMESHD_TOKEN, the one featuremeshd itself was started with. The embedded runtime
+needs nothing but the pip library.
 """
 
 from __future__ import annotations

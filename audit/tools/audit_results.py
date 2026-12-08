@@ -132,28 +132,19 @@ def row_key(row: dict[str, Any]) -> tuple[str, str]:
 
 
 # The audit's serving column is the pip library's embedded runtime. Some docs pages drive featuremeshd
-# itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW), which the embedded runtime does
-# not have. Since 0.4.3 the corpus marks them: each such snippet, and each one depending on it, carries
-# `skipif exclude-featuremeshd-only: <reason>`, a label embedded serving adds itself, so the runs record
-# them as skips with their own reason. Corpora before 0.4.3 have no marker: for them only (published
-# 0.4.2 results and their verification), the snippets are found by the pattern below and every snippet
-# depending on one, and their serving rows read as skips ("needs featuremeshd").
+# itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW, SHOW SERVING LOGS), which the
+# embedded runtime does not have: those snippets, and every snippet that depends on one, are skipped on
+# that column ("needs featuremeshd"), whatever they returned there. The corpus has no marker for this yet.
 FEATUREMESHD_ONLY = re.compile(
     r"^(TEST\s+SERVING\b|RECOMPUTE\s+MATERIALIZED\s+VIEW\b|events\s+[A-Za-z_]\w*\.\w+\.\w+|SHOW\s+SERVING\s+LOGS\b)",
     re.I | re.M)
 FEATUREMESHD_ONLY_WHY = ("needs featuremeshd: this snippet or one it depends on drives the daemon itself (hook events, "
                          "TEST SERVING, RECOMPUTE MATERIALIZED VIEW or SHOW SERVING LOGS), which the embedded runtime does not have")
 EMBEDDED_BACKEND = "serving"
-CORPUS_MARKER = "exclude-featuremeshd-only"
 
 
 def featuremeshd_only(snippets: dict[str, dict[str, Any]]) -> set[tuple[str, str]]:
-    """(file key, short id) of the corpus snippets that need featuremeshd: a marker, or a dependency on one.
-
-    Empty for a corpus that gates them itself (0.4.3 on): its runs already skip them.
-    """
-    if any(CORPUS_MARKER in str(v.get("content") or "") for v in snippets.values()):
-        return set()
+    """(file key, short id) of the corpus snippets that need featuremeshd: a marker, or a dependency on one."""
     by_short = {short_id(k): k for k in snippets}
     deps = {k: [by_short[d.strip()] for d in (v.get("depends") or []) if d.strip() in by_short] for k, v in snippets.items()}
     seeds = {k for k, v in snippets.items() if FEATUREMESHD_ONLY.search(str(v.get("content") or ""))}

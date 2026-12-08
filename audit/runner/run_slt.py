@@ -155,10 +155,6 @@ def main() -> int:
     where = f"NAME IN ({', '.join(_quote(n) for n in names)})" if names else suite["where"]
 
     labels = list(LABELS)
-    if args.backend == "serving":
-        # Snippets that drive featuremeshd (hook events, TEST SERVING, RECOMPUTE MATERIALIZED VIEW)
-        # skip on embedded serving. featuremesh 0.4.3 adds this label itself; older locks need it here.
-        labels.append("exclude-featuremeshd-only")
     bench = None
     jinja_vars = None
     if suite.get("bench") is not None:

@@ -326,11 +326,3 @@ def test_featuremeshd_only_scope_skips_markers_and_their_dependents_on_serving()
     assert [r["status"] for r in ar.scope_rows(rows, "serving", scope)] == ["SKIP", "FAIL"]
     assert ar.status_char(ar.scope_rows(rows, "serving", scope)[0]) == "S"
     assert ar.scope_rows(rows, "duckdb", scope) == rows
-
-
-def test_a_corpus_that_gates_featuremeshd_only_snippets_needs_no_scope():
-    snippets = {
-        "docs/t.slt#002.hook_events": {"content": "skipif exclude-featuremeshd-only: hooks\nevents FM.T.HOOK.PAYMENTS\n{}", "depends": []},
-        "docs/t.slt#003.hook_read": {"content": "skipif exclude-featuremeshd-only: reads hook_events\nprepared FM.T.PS X:I\n{}", "depends": ["hook_events"]},
-    }
-    assert ar.featuremeshd_only(snippets) == set()

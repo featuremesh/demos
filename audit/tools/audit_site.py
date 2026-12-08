@@ -18,8 +18,6 @@ runner/run_serving.py (`fe_patterns.<runtime>.jsonl`), and env.json. Output: the
     data/tpch.json                     per query and engine: FeatureQL, official query, generated SQL, times
     data/serving.json                  per task, runtime and concurrency: p50, p99, calls/s of both sides
 
-and plain/, the same content as static HTML without JavaScript (audit_plain.py), for robots and LLMs.
-
 A performance failure (FeatureQL more than SLOW_RATIO times slower than the hand-written side) is
 computed by the page from tpch.json and serving.json.
 """
@@ -39,7 +37,6 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import audit_plain  # noqa: E402
 from audit_results import AGNOSTIC_BACKEND, featuremeshd_only, file_key, read_raw, scope_rows, short_id, status_char  # noqa: E402
 
 BACKENDS = ["duckdb", "postgres", "trino", "clickhouse", "serving"]
@@ -117,123 +114,6 @@ def clean_sql(sql: Any) -> str | None:
     if not isinstance(sql, str) or not sql.strip():
         return None
     return QUERY_MARKERS.sub("", sql).strip()
-
-
-CLAUSES = ("WITH", "SELECT", "FROM", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT", "UNION ALL", "UNION", "EXCEPT", "INTERSECT")
-LISTS = {"SELECT", "GROUP BY", "ORDER BY"}
-CONDITIONS = {"WHERE", "HAVING"}
-SQL_TOKEN = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"|--[^\n]*|\s+|\w+|.", re.S)
-
-
-GROUP_WIDTH = 80
-
-
-def _span(tokens: list[tuple[str, bool]], open_at: int) -> int:
-    """Characters between the parenthesis at open_at and its match."""
-    depth, width = 0, 0
-    for tok, space in tokens[open_at:]:
-        depth += (tok == "(") - (tok == ")")
-        width += len(tok) + space
-        if depth == 0:
-            break
-    return width
-
-
-def format_sql(sql: str) -> str:
-    """Line breaks and indentation for reading only: clauses on their own lines, one item of a
-    SELECT, GROUP BY, ORDER BY or FROM list per line, one WHERE/HAVING condition per line,
-    subqueries indented. Only whitespace changes, so the text still runs as written."""
-    pieces = SQL_TOKEN.findall(sql)
-    tokens: list[tuple[str, bool]] = []  # (token, whitespace before it in the source)
-    gap = False
-    for piece in pieces:
-        if not piece.strip():
-            gap = True
-            continue
-        tokens.append((piece, gap))
-        gap = False
-    out: list[str] = []
-    # per parenthesis: indent, clause, kind ("query", a long condition "group", or None)
-    frames: list[list[Any]] = [[0, None, "query"]]
-    brk: int | None = None  # indent of a line break due before the next token
-    between: int | None = None  # depth of an open BETWEEN, whose AND is not a condition
-
-    def emit(tok: str, space: bool) -> None:
-        nonlocal brk
-        if brk is not None and out:
-            out.append("\n" + "    " * brk)
-        elif space and out:
-            out.append(" ")
-        brk = None
-        out.append(tok)
-
-    i = 0
-    while i < len(tokens):
-        tok, space = tokens[i]
-        up = tok.upper()
-        two = up + " " + tokens[i + 1][0].upper() if i + 1 < len(tokens) else ""
-        frame = frames[-1]
-        clause = two if two in CLAUSES else up if up in CLAUSES else None
-        if clause and frame[2] == "query":
-            width = len(clause.split())
-            brk = frame[0]
-            emit(" ".join(t for t, _ in tokens[i:i + width]), space)
-            frame[1] = clause
-            if clause in LISTS or clause in CONDITIONS or clause == "FROM":
-                brk = frame[0] + 1
-            i += width
-            continue
-        if tok == "(":
-            emit(tok, space)
-            if i + 1 < len(tokens) and tokens[i + 1][0].upper() in ("SELECT", "WITH"):
-                frames.append([frame[0] + 2, None, "query"])
-                brk = frame[0] + 2
-            elif frame[1] in CONDITIONS and frame[2] and _span(tokens, i) > GROUP_WIDTH:
-                frames.append([frame[0] + 1, frame[1], "group"])
-                brk = frame[0] + 2
-            else:
-                frames.append([frame[0], None, None])
-            i += 1
-            continue
-        if tok == ")":
-            inner = frames.pop() if len(frames) > 1 else frame
-            if inner[2]:
-                brk = inner[0] - 1 if inner[2] == "query" else inner[0]
-            emit(tok, space)
-            i += 1
-            continue
-        if tok == "," and frame[2] == "query" and frame[1] in LISTS | {"FROM"}:
-            emit(tok, space)
-            brk = frame[0] + 1
-            i += 1
-            continue
-        if up == "BETWEEN":
-            between = len(frames)
-        elif up == "AND" and between == len(frames):
-            between = None  # the AND of BETWEEN x AND y stays on the line
-        elif up in ("AND", "OR") and frame[2] and frame[1] in CONDITIONS:
-            brk = frame[0] + 1
-        emit(tok, space)
-        i += 1
-    return "".join(out).strip()
-
-
-def no_sql_reason(directive: str, kind: str, status: dict[str, dict]) -> str:
-    """Why no engine recorded generated SQL for a snippet (the run records it whenever one exists)."""
-    cells = [status[b] for b in BACKENDS]
-    chars = {c["s"] for c in cells}
-    if chars <= set("SIK"):
-        why = next((c["why"] for c in cells if c.get("why")), None)
-        return "Not run on these engines" + (f": {why}" if why else ".")
-    if kind == "error":
-        code = next((c["why"] for c in cells if c["s"] in "EU" and c.get("why")), None)
-        return "Refused before SQL generation" + (f": {code}" if code else ".")
-    failed = next((c for c in cells if c["s"] in "FTB"), None)
-    if failed:
-        return "Failed before any query SQL was generated" + (f": {failed['why']}" if failed.get("why") else ".")
-    if directive.startswith("statement"):
-        return "A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above."
-    return "Answered without generated SQL (the registry or the serving runtime answers it directly)."
 
 
 def diff_rows(message: str) -> list[dict[str, Any]]:
@@ -325,8 +205,6 @@ def conformance(lock: dict, corpus: dict, raw: Path, out: Path) -> tuple[dict, d
             snippet["rows"] = [r.split("\t") for r in parsed["expected"].split("\n")] if parsed["expected"] else []
         if sql:
             snippet["sql"] = sql
-        else:
-            snippet["nosql"] = no_sql_reason(parsed["directive"], kind, status)
         if key not in files:
             files[key] = {"file": key + ".slt", "title": label(key.split("/")[-1]), "url": docs_url(key), "snippets": []}
             chapters["/".join(key.split("/")[:2])].append(files[key])
@@ -397,8 +275,7 @@ def tpch(lock: dict, corpus: dict, raw: Path, out: Path) -> dict:
             medians = {k: ((record.get("runs") or {}).get(k) or {}).get("median") or {} for k in (reference, name)}
             ratio = (member.get("ratio") or {}).get((measure or "").removesuffix("_ms")) or {}
             q = queries.setdefault(group, {"query": group.replace("tpch_", "").upper(), "name": name, "fql": texts.get(name, ""), "backends": {}})
-            official = texts.get(reference, "")
-            entry: dict[str, Any] = {"official": format_sql(official), "official_exact": official, "sql": sql_of.get(name)}
+            entry: dict[str, Any] = {"official": texts.get(reference, ""), "sql": sql_of.get(name)}
             if matched:
                 entry.update(official_ms=round(medians[reference].get(measure), 2), fql_ms=round(medians[name].get(measure), 2),
                              ratio=ratio.get("median"), ratio_low=ratio.get("low"), ratio_high=ratio.get("high"))
@@ -514,8 +391,8 @@ def overview(lock: dict, env: dict, stats: dict, out: Path, *, smoke: bool, runt
         "packages": {"featuremesh (pip, translation and embedded serving)": fm.get("pip"),
                      **({"featuremeshd (Rust serving engine)": featuremeshd or "public image"} if "featuremeshd" in runtimes else {})},
         "translation": f"featuremesh {fm.get('pip')} from PyPI, in process: no managed registry, no network call",
-        "serving_scope_note": "The serving column runs on the pip library's embedded serving runtime. Docs snippets that drive featuremeshd itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW), and the snippets that depend on them, are skipped there: the embedded runtime has none of these controls. Each such snippet carries its own skip and reason (exclude-featuremeshd-only, a label embedded serving adds itself).",
-        "featuremeshd_note": "featuremeshd needs a FeatureMesh managed account: it loads its statements only from the managed registry (api.featuremesh.com), which translates and deploys them. Rerunning the featuremeshd timings needs a managed project token; everything else in the audit runs from public artefacts only." if "featuremeshd" in runtimes else None,
+        "serving_scope_note": "The serving column runs on the pip library's embedded serving runtime. Docs snippets that drive featuremeshd itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW, SHOW SERVING LOGS), and the snippets that depend on them, are skipped there as \"needs featuremeshd\": the embedded runtime has none of these controls.",
+        "featuremeshd_note": "featuremeshd loads its statements from a registry: the featuremeshd column is deployed and translated through the managed registry (api.featuremesh.com)." if "featuremeshd" in runtimes else None,
         "machine": {"label": machine.get("label", "local"), "spec": machine.get("spec") or f"{machine.get('cpus')} CPUs, {machine.get('platform')}"},
         "backends": {b: short_version(b, (env.get("backends", {}).get(b) or {}).get("version")) for b in BACKENDS},
         "selection_sha256": lock["selection_sha256"],
@@ -546,10 +423,9 @@ def build(lock_dir: Path, raw: Path, env_path: Path, out: Path, *, smoke: bool =
     sv = serving(lock, corpus, raw, data)
     ov = overview(lock, env, stats, data, smoke=smoke, runtimes=sv["runtimes"])
     shutil.copy(SITE / "index.html", out / "index.html")
-    plain = audit_plain.build(out)
     size = sum(p.stat().st_size for p in data.rglob("*.json"))
     return {"release": ov["release"], "snippets": ov["snippets"], "backends": stats["backends_run"],
-            "tpch_queries": len(tp["queries"]), **plain, "serving_runtimes": list(sv["runtimes"]), "data_mb": round(size / 2**20, 1),
+            "tpch_queries": len(tp["queries"]), "serving_runtimes": list(sv["runtimes"]), "data_mb": round(size / 2**20, 1),
             "sha256": hashlib.sha256((out / "index.html").read_bytes()).hexdigest()[:12]}
 
 
