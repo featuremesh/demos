@@ -1,0 +1,4210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch performance (TPC-H) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="index.html">Overview</a><a href="failures.html">Failures</a><a href="tpch.html">Batch performance</a><a href="serving.html">Serving performance</a><a href="environment.html">Environment</a><a href="../index.html">Interactive version</a></nav>
+<h1>Batch performance: FeatureQL against the official TPC-H queries</h1><p>Other batch benchmarks: <a href="tpcds.html">TPC-DS</a>.</p><p>Each of the 22 FeatureQL solutions is translated by the featuremesh 0.4.3 pip library and runs next to the official query on the same engine and data, scale factor 1. A time is published only when both returned the same rows. Each cell is FeatureQL time over official time, median of 5 runs: below 1x, FeatureQL is faster; over 5x is over the target. Derived from TPC-H; not an audited TPC result.</p><table><tr><th>Query</th><th>Name</th><th>DuckDB</th></tr><tr><td><a href="#Q1">Q1</a></td><td>pricing summary</td><td class='n'>1.08x</td></tr><tr><td><a href="#Q2">Q2</a></td><td>minimum cost supplier</td><td class='n'>1.20x</td></tr><tr><td><a href="#Q3">Q3</a></td><td>shipping priority</td><td class='n'>1.67x</td></tr><tr><td><a href="#Q4">Q4</a></td><td>order priority</td><td class='n'>1.01x</td></tr><tr><td><a href="#Q5">Q5</a></td><td>local supplier volume</td><td class='n'>1.19x</td></tr><tr><td><a href="#Q6">Q6</a></td><td>forecasting revenue</td><td class='n'>1.17x</td></tr><tr><td><a href="#Q7">Q7</a></td><td>volume shipping</td><td class='n'>1.12x</td></tr><tr><td><a href="#Q8">Q8</a></td><td>market share</td><td class='n'>1.31x</td></tr><tr><td><a href="#Q9">Q9</a></td><td>product type profit</td><td class='n'>1.11x</td></tr><tr><td><a href="#Q10">Q10</a></td><td>returned item reporting</td><td class='n'>2.10x</td></tr><tr><td><a href="#Q11">Q11</a></td><td>important stock</td><td class='n'>1.06x</td></tr><tr><td><a href="#Q12">Q12</a></td><td>shipping modes</td><td class='n'>1.94x</td></tr><tr><td><a href="#Q13">Q13</a></td><td>customer distribution</td><td class='n'>1.50x</td></tr><tr><td><a href="#Q14">Q14</a></td><td>promotion effect</td><td class='n'>1.37x</td></tr><tr><td><a href="#Q15">Q15</a></td><td>top supplier</td><td class='n'>1.66x</td></tr><tr><td><a href="#Q16">Q16</a></td><td>parts supplier</td><td class='n'>1.05x</td></tr><tr><td><a href="#Q17">Q17</a></td><td>small quantity</td><td class='n'>0.88x</td></tr><tr><td><a href="#Q18">Q18</a></td><td>large volume</td><td class='n'>1.94x</td></tr><tr><td><a href="#Q19">Q19</a></td><td>discounted revenue</td><td class='n'>1.12x</td></tr><tr><td><a href="#Q20">Q20</a></td><td>potential promotion</td><td class='n'>1.87x</td></tr><tr><td><a href="#Q21">Q21</a></td><td>suppliers waiting</td><td class='n'>1.85x</td></tr><tr><td><a href="#Q22">Q22</a></td><td>global sales</td><td class='n'>0.94x</td></tr></table><section class=snippet id="Q1"><h2>Q1: pricing summary</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    fct := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_shipdate DATE,
+        l_quantity DECIMAL(15,2),
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_tax DECIMAL(15,2),
+        l_returnflag VARCHAR,
+        l_linestatus VARCHAR
+        FROM TABLE(lineitem_ck)
+    ),
+    shipdate := fct[l_shipdate],
+    return_flag := fct[l_returnflag],
+    line_status := fct[l_linestatus],
+    quantity := fct[l_quantity],
+    price := fct[l_extendedprice],
+    discount := fct[l_discount],
+    tax := fct[l_tax],
+    disc_price := (price * (1 - discount))::DECIMAL(18,4),
+    charge := disc_price * (1 + tax),
+    in_window := shipdate &lt;= DATE &#x27;1998-09-02&#x27;,
+    sum_qty := SUM(quantity)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    sum_base_price := SUM(price)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    sum_disc_price := SUM(disc_price)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    sum_charge := SUM(charge)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    avg_qty := AVG(quantity)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    avg_price := AVG(price)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    avg_disc := AVG(discount)
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status),
+    count_order := COUNT()
+    FILTER (WHERE in_window)
+    GROUP BY (return_flag, line_status)
+RETURN
+    return_flag,
+    line_status,
+    sum_qty,
+    sum_base_price,
+    sum_disc_price,
+    sum_charge,
+    avg_qty,
+    avg_price,
+    avg_disc,
+    count_order
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE count_order &gt; 0
+ORDER BY
+    return_flag,
+    line_status
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 23.47 ms, official 21.8 ms, ratio 1.08x (from 1.074x to 1.0831x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    l_returnflag,
+    l_linestatus,
+    sum(l_quantity) AS sum_qty,
+    sum(l_extendedprice) AS sum_base_price,
+    sum(l_extendedprice * (1 - l_discount)) AS sum_disc_price,
+    sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge,
+    avg(l_quantity) AS avg_qty,
+    avg(l_extendedprice) AS avg_price,
+    avg(l_discount) AS avg_disc,
+    COUNT() AS count_order
+FROM
+    lineitem
+WHERE
+    l_shipdate &lt;= CAST(&#x27;1998-09-02&#x27; AS date)
+GROUP BY
+    (l_returnflag, l_linestatus)
+ORDER BY
+    l_returnflag,
+    l_linestatus
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH source_external_with_bindings_xngq1gzs__w0 AS (
+  SELECT
+    L_SHIPDATE AS &quot;SHIPDATE&quot;, /*  */
+    L_RETURNFLAG AS &quot;RETURN_FLAG&quot;,
+    L_LINESTATUS AS &quot;LINE_STATUS&quot;,
+    L_QUANTITY AS &quot;QUANTITY&quot;,
+    L_EXTENDEDPRICE AS &quot;PRICE&quot;,
+    L_DISCOUNT AS &quot;DISCOUNT&quot;,
+    L_TAX AS &quot;TAX&quot;,
+    CAST(LINEITEM_ID AS BIGINT) AS &quot;LINEITEM_ID&quot;
+  FROM lineitem_ck
+  WHERE
+    (
+      CAST(L_SHIPDATE AS DATE) &lt;= CAST(&#x27;1998-09-02&#x27; AS DATE)
+    )
+), step_discount__w0 AS (
+  SELECT
+    CAST(&quot;DISCOUNT&quot; AS DECIMAL(15, 2)) AS &quot;DISCOUNT&quot;,
+    &quot;LINEITEM_ID&quot;,
+    CAST(&quot;LINE_STATUS&quot; AS TEXT) AS &quot;LINE_STATUS&quot;,
+    CAST(&quot;PRICE&quot; AS DECIMAL(15, 2)) AS &quot;PRICE&quot;,
+    CAST(&quot;QUANTITY&quot; AS DECIMAL(15, 2)) AS &quot;QUANTITY&quot;,
+    CAST(&quot;RETURN_FLAG&quot; AS TEXT) AS &quot;RETURN_FLAG&quot;,
+    CAST(&quot;SHIPDATE&quot; AS DATE) AS &quot;SHIPDATE&quot;,
+    CAST(&quot;TAX&quot; AS DECIMAL(15, 2)) AS &quot;TAX&quot;
+  FROM source_external_with_bindings_xngq1gzs__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;LINE_STATUS&quot;,
+    &quot;RETURN_FLAG&quot;,
+    CAST(AVG(&quot;DISCOUNT&quot;) AS DOUBLE) AS &quot;AGGREGATE_2641VEGF__feature_or_field_2dvffnqj&quot;,
+    CAST(AVG(&quot;PRICE&quot;) AS DOUBLE) AS &quot;AGGREGATE_2641VEGF__feature_or_field_27eymd5q&quot;,
+    CAST(AVG(&quot;QUANTITY&quot;) AS DOUBLE) AS &quot;AGGREGATE_2641VEGF__feature_or_field_er9g6562&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_2641VEGF__feature_or_field_2rk1r79u&quot;,
+    CAST(SUM(&quot;PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;AGGREGATE_2641VEGF__feature_or_field_pdnqekpc&quot;,
+    CAST(SUM(
+      CAST(&quot;_FM_SHARED_1&quot; * CAST(CAST(1 AS DECIMAL(1, 0)) + &quot;TAX&quot; AS DECIMAL(16, 2)) AS DECIMAL(18, 6))
+    ) AS DECIMAL(38, 6)) AS &quot;AGGREGATE_2641VEGF__feature_or_field_hfnxfwh4&quot;,
+    CAST(SUM(&quot;_FM_SHARED_1&quot;) AS DECIMAL(38, 4)) AS &quot;AGGREGATE_2641VEGF__feature_or_field_2h6djbsw&quot;,
+    CAST(SUM(&quot;QUANTITY&quot;) AS DECIMAL(38, 2)) AS &quot;AGGREGATE_2641VEGF__feature_or_field_2ydvb7ur&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(&quot;PRICE&quot; * CAST(CAST(1 AS DECIMAL(1, 0)) - &quot;DISCOUNT&quot; AS DECIMAL(16, 2)) AS DECIMAL(18, 4)) AS &quot;_FM_SHARED_1&quot;
+    FROM step_discount__w0
+  ) AS step_discount__w0
+  GROUP BY
+    &quot;LINE_STATUS&quot;,
+    &quot;RETURN_FLAG&quot;
+), step_avg_disc__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_2dvffnqj&quot; AS DOUBLE) AS &quot;AVG_DISC&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_27eymd5q&quot; AS DOUBLE) AS &quot;AVG_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_er9g6562&quot; AS DOUBLE) AS &quot;AVG_QTY&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_2rk1r79u&quot; AS BIGINT) AS &quot;COUNT_ORDER&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_pdnqekpc&quot; AS DECIMAL(38, 2)) AS &quot;SUM_BASE_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_hfnxfwh4&quot; AS DECIMAL(38, 6)) AS &quot;SUM_CHARGE&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_2h6djbsw&quot; AS DECIMAL(38, 4)) AS &quot;SUM_DISC_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2641VEGF__feature_or_field_2ydvb7ur&quot; AS DECIMAL(38, 2)) AS &quot;SUM_QTY&quot;,
+    &quot;LINE_STATUS&quot;,
+    &quot;RETURN_FLAG&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_2dvffnqj&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_2dvffnqj&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_27eymd5q&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_27eymd5q&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_er9g6562&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_er9g6562&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_2rk1r79u&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_2rk1r79u&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_pdnqekpc&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_pdnqekpc&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_hfnxfwh4&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_hfnxfwh4&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_2h6djbsw&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_2h6djbsw&quot;,
+    &quot;AGGREGATE_2641VEGF__feature_or_field_2ydvb7ur&quot; AS &quot;AGGREGATE_2641VEGF__feature_or_field_2ydvb7ur&quot;
+  FROM CTE_2_aggregation__w0
+)
+SELECT
+  &quot;RETURN_FLAG&quot;,
+  &quot;LINE_STATUS&quot;,
+  &quot;SUM_QTY&quot;,
+  &quot;SUM_BASE_PRICE&quot;,
+  &quot;SUM_DISC_PRICE&quot;,
+  &quot;SUM_CHARGE&quot;,
+  &quot;AVG_QTY&quot;,
+  &quot;AVG_PRICE&quot;,
+  &quot;AVG_DISC&quot;,
+  &quot;COUNT_ORDER&quot;
+FROM step_avg_disc__w0
+WHERE
+  &quot;COUNT_ORDER&quot; &gt; CAST(0 AS BIGINT)
+ORDER BY
+  &quot;RETURN_FLAG&quot; ASC,
+  &quot;LINE_STATUS&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q2"><h2>Q2: minimum cost supplier</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    parts := fm.tpch_dbgen.parts,
+    partsupp := fm.tpch_dbgen.partsupp,
+    suppliers := fm.tpch_dbgen.suppliers,
+    nations := fm.tpch_dbgen.nations,
+    regions := fm.tpch_dbgen.regions,
+    p_partkey := INPUT(BIGINT#parts),
+    partsupp_id := INPUT(BIGINT#partsupp),
+    ps_suppkey := INPUT(BIGINT#suppliers),
+    n_nationkey := INPUT(BIGINT#nations),
+    r_regionkey := INPUT(BIGINT#regions),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_type VARCHAR,
+        p_size BIGINT,
+        p_mfgr VARCHAR
+        FROM TABLE(part)
+    ),
+    fct_partsupp := EXTERNAL_COLUMNS(
+        partsupp_id BIGINT#partsupp BIND TO partsupp_id,
+        ps_partkey BIGINT#parts,
+        ps_suppkey BIGINT#suppliers,
+        ps_supplycost DECIMAL(15,2)
+        FROM TABLE(partsupp_ck)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO ps_suppkey,
+        s_acctbal DECIMAL(15,2),
+        s_name VARCHAR,
+        s_address VARCHAR,
+        s_phone VARCHAR,
+        s_comment VARCHAR,
+        s_nationkey BIGINT#nations
+        FROM TABLE(supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR,
+        n_regionkey BIGINT#regions
+        FROM TABLE(nation)
+    ),
+    dim_region := EXTERNAL_COLUMNS(
+        r_regionkey BIGINT#regions BIND TO r_regionkey,
+        r_name VARCHAR
+        FROM TABLE(region)
+    ),
+    p_type := fct_partsupp[ps_partkey].RELATED(dim_part[p_type]),
+    p_size := fct_partsupp[ps_partkey].RELATED(dim_part[p_size]),
+    p_mfgr := fct_partsupp[ps_partkey].RELATED(dim_part[p_mfgr]),
+    part_key := fct_partsupp[ps_partkey],
+    supp_nation_fk := fct_partsupp[ps_suppkey].RELATED(
+        dim_supplier[s_nationkey]
+    ),
+    n_name := supp_nation_fk.RELATED(dim_nation[n_name]),
+    r_name := supp_nation_fk.RELATED(dim_nation[n_regionkey]).RELATED(
+        dim_region[r_name]
+    ),
+    s_acctbal := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_acctbal]),
+    s_name := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_name]),
+    s_address := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_address]).TRIM(),
+    s_phone := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_phone]),
+    s_comment := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_comment]).TRIM(),
+    is_europe := r_name = &#x27;EUROPE&#x27;,
+    cost := fct_partsupp[ps_supplycost],
+    min_cost := MIN(IF(is_europe, cost, NULL::DECIMAL(15,2))) OVER (
+        PARTITION BY fct_partsupp[ps_partkey]
+    ),
+    is_min_supplier := cost = min_cost AND is_europe,
+    qualifies := p_type LIKE &#x27;%BRASS&#x27; AND p_size = 15 AND is_min_supplier
+RETURN
+    s_acctbal,
+    s_name,
+    n_name,
+    part_key,
+    p_mfgr,
+    s_address,
+    s_phone,
+    s_comment
+FOR
+    partsupp_id := @BIND_KEYSET(fm.tpch_dbgen.partsupp_all)
+WHERE qualifies
+ORDER BY
+    s_acctbal DESC,
+    n_name,
+    s_name,
+    part_key
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 7.32 ms, official 6.07 ms, ratio 1.20x (from 1.1012x to 1.2285x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    s_acctbal,
+    s_name,
+    n_name,
+    p_partkey,
+    p_mfgr,
+    TRIM(s_address) AS s_address,
+    s_phone,
+    TRIM(s_comment) AS s_comment
+FROM
+    part,
+    supplier,
+    partsupp,
+    nation,
+    region
+WHERE
+    p_partkey = ps_partkey
+    AND s_suppkey = ps_suppkey
+    AND p_size = 15
+    AND p_type LIKE &#x27;%BRASS&#x27;
+    AND s_nationkey = n_nationkey
+    AND n_regionkey = r_regionkey
+    AND r_name = &#x27;EUROPE&#x27;
+    AND ps_supplycost = (
+        SELECT
+            min(ps_supplycost)
+        FROM
+            partsupp,
+            supplier,
+            nation,
+            region
+        WHERE
+            p_partkey = ps_partkey
+            AND s_suppkey = ps_suppkey
+            AND s_nationkey = n_nationkey
+            AND n_regionkey = r_regionkey
+            AND r_name = &#x27;EUROPE&#x27;
+    )
+ORDER BY
+    s_acctbal DESC,
+    n_name,
+    s_name,
+    p_partkey
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w5&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_TYPE,
+    P_SIZE,
+    P_MFGR
+  FROM part
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w6&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_ACCTBAL,
+    S_NAME,
+    S_ADDRESS,
+    S_PHONE,
+    S_COMMENT,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w7&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME,
+    N_REGIONKEY
+  FROM nation
+), &quot;_fm_isolated_DIM_REGION_QUERY__w8&quot; AS (
+  SELECT
+    CAST(R_REGIONKEY AS BIGINT) AS &quot;R_REGIONKEY&quot;,
+    R_NAME
+  FROM region
+), step_unnamed_feature_3v2qvs__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;EUROPE&#x27;
+      THEN CAST(partsupp_ck.PS_SUPPLYCOST AS DECIMAL(15, 2))
+      ELSE CAST(ROUND(NULL, 2) AS DECIMAL(15, 2))
+    END AS &quot;UNNAMED_FEATURE_3V2QVS&quot;,
+    CAST(partsupp_ck.PS_SUPPLYCOST AS DECIMAL(15, 2)) AS &quot;COST&quot;,
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) AS &quot;N_NAME&quot;,
+    CAST(partsupp_ck.PS_PARTKEY AS BIGINT) AS &quot;PART_KEY&quot;,
+    CAST(CAST(&quot;DIM_PART&quot;.P_MFGR AS TEXT) AS TEXT) AS &quot;P_MFGR&quot;,
+    CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_26y882m4&quot;,
+    CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_2dbxkh25&quot;,
+    CAST(&quot;DIM_PART&quot;.P_MFGR AS TEXT) AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_27752z2j&quot;,
+    CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) AS &quot;R_NAME&quot;,
+    CAST((
+      CAST(&quot;DIM_SUPPLIER&quot;.S_ACCTBAL AS DECIMAL(15, 2))
+    ) AS DECIMAL(15, 2)) AS &quot;S_ACCTBAL&quot;,
+    CAST(CASE
+      WHEN CONTAINS(&#x27; 	
+&#x27;, LEFT(CAST(&quot;DIM_SUPPLIER&quot;.S_ADDRESS AS TEXT), 1))
+      OR CONTAINS(&#x27; 	
+&#x27;, RIGHT(CAST(&quot;DIM_SUPPLIER&quot;.S_ADDRESS AS TEXT), 1))
+      THEN REGEXP_REPLACE(CAST(&quot;DIM_SUPPLIER&quot;.S_ADDRESS AS TEXT), &#x27;^[ \t\n\r]+|[ \t\n\r]+$&#x27;, &#x27;&#x27;, &#x27;g&#x27;)
+      ELSE CAST(&quot;DIM_SUPPLIER&quot;.S_ADDRESS AS TEXT)
+    END AS TEXT) AS &quot;S_ADDRESS&quot;,
+    CAST(CASE
+      WHEN CONTAINS(&#x27; 	
+&#x27;, LEFT(CAST(&quot;DIM_SUPPLIER&quot;.S_COMMENT AS TEXT), 1))
+      OR CONTAINS(&#x27; 	
+&#x27;, RIGHT(CAST(&quot;DIM_SUPPLIER&quot;.S_COMMENT AS TEXT), 1))
+      THEN REGEXP_REPLACE(CAST(&quot;DIM_SUPPLIER&quot;.S_COMMENT AS TEXT), &#x27;^[ \t\n\r]+|[ \t\n\r]+$&#x27;, &#x27;&#x27;, &#x27;g&#x27;)
+      ELSE CAST(&quot;DIM_SUPPLIER&quot;.S_COMMENT AS TEXT)
+    END AS TEXT) AS &quot;S_COMMENT&quot;,
+    CAST((
+      CAST(&quot;DIM_SUPPLIER&quot;.S_NAME AS TEXT)
+    ) AS TEXT) AS &quot;S_NAME&quot;,
+    CAST((
+      CAST(&quot;DIM_SUPPLIER&quot;.S_PHONE AS TEXT)
+    ) AS TEXT) AS &quot;S_PHONE&quot;,
+    CAST(partsupp_ck.PS_PARTKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_2338GK&quot;
+  FROM partsupp_ck
+  LEFT JOIN &quot;_fm_isolated_DIM_PART_QUERY__w5&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(partsupp_ck.PS_PARTKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w6&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(partsupp_ck.PS_SUPPKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w7&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_REGION_QUERY__w8&quot; AS &quot;DIM_REGION&quot;
+    ON &quot;DIM_REGION&quot;.&quot;R_REGIONKEY&quot; = CAST(&quot;DIM_NATION&quot;.N_REGIONKEY AS BIGINT)
+  WHERE
+    CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;EUROPE&#x27;
+), step_min_cost__w0 AS (
+  SELECT
+    CAST(MIN(&quot;UNNAMED_FEATURE_3V2QVS&quot;) OVER (PARTITION BY &quot;UNNAMED_FEATURE_2338GK&quot;) AS DECIMAL(15, 2)) AS &quot;MIN_COST&quot;,
+    &quot;COST&quot;,
+    &quot;N_NAME&quot;,
+    &quot;PART_KEY&quot;,
+    &quot;P_MFGR&quot;,
+    &quot;RELATED_BATCH_2S7THKJJ__related_batch_26y882m4&quot; AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_26y882m4&quot;,
+    &quot;RELATED_BATCH_2S7THKJJ__related_batch_2dbxkh25&quot; AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_2dbxkh25&quot;,
+    &quot;RELATED_BATCH_2S7THKJJ__related_batch_27752z2j&quot; AS &quot;RELATED_BATCH_2S7THKJJ__related_batch_27752z2j&quot;,
+    &quot;R_NAME&quot;,
+    &quot;S_ACCTBAL&quot;,
+    &quot;S_ADDRESS&quot;,
+    &quot;S_COMMENT&quot;,
+    &quot;S_NAME&quot;,
+    &quot;S_PHONE&quot;
+  FROM step_unnamed_feature_3v2qvs__w0
+  WHERE
+    CAST(&quot;RELATED_BATCH_2S7THKJJ__related_batch_26y882m4&quot; AS TEXT) LIKE &#x27;%BRASS&#x27;
+    AND (
+      CAST(&quot;RELATED_BATCH_2S7THKJJ__related_batch_2dbxkh25&quot; AS BIGINT) = CAST(15 AS BIGINT)
+    )
+), step_qualifies__w0 AS (
+  SELECT
+    (
+      (
+        CAST(&quot;RELATED_BATCH_2S7THKJJ__related_batch_26y882m4&quot; AS TEXT) LIKE &#x27;%BRASS&#x27;
+        AND CAST(&quot;RELATED_BATCH_2S7THKJJ__related_batch_2dbxkh25&quot; AS BIGINT) = CAST(15 AS BIGINT)
+      )
+      AND (
+        &quot;COST&quot; = &quot;MIN_COST&quot; AND &quot;R_NAME&quot; = &#x27;EUROPE&#x27;
+      )
+    ) AS &quot;QUALIFIES&quot;,
+    &quot;N_NAME&quot;,
+    &quot;PART_KEY&quot;,
+    &quot;P_MFGR&quot;,
+    &quot;S_ACCTBAL&quot;,
+    &quot;S_ADDRESS&quot;,
+    &quot;S_COMMENT&quot;,
+    &quot;S_NAME&quot;,
+    &quot;S_PHONE&quot;
+  FROM step_min_cost__w0
+  WHERE
+    &quot;COST&quot; = &quot;MIN_COST&quot;
+)
+SELECT
+  &quot;S_ACCTBAL&quot;,
+  &quot;S_NAME&quot;,
+  &quot;N_NAME&quot;,
+  &quot;PART_KEY&quot;,
+  &quot;P_MFGR&quot;,
+  &quot;S_ADDRESS&quot;,
+  &quot;S_PHONE&quot;,
+  &quot;S_COMMENT&quot;
+FROM step_qualifies__w0
+WHERE
+  &quot;QUALIFIES&quot;
+ORDER BY
+  &quot;S_ACCTBAL&quot; DESC,
+  &quot;N_NAME&quot; ASC,
+  &quot;S_NAME&quot; ASC,
+  &quot;PART_KEY&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q3"><h2>Q3: shipping priority</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    lineitems := fm.tpch_dbgen.lineitems,
+    o_orderkey := INPUT(BIGINT#orders),
+    lineitem_id := INPUT(BIGINT#lineitems),
+    c_custkey := INPUT(BIGINT#customers),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_orderdate DATE,
+        o_shippriority BIGINT
+        FROM TABLE(orders)
+    ),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_mktsegment VARCHAR
+        FROM TABLE(customer)
+    ),
+    cust_segment := fct_orders[o_custkey].RELATED(dim_customer[c_mktsegment]),
+    o_orderdate := fct_orders[o_orderdate],
+    o_shippriority := fct_orders[o_shippriority],
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    revenue := o_orderkey.RELATED(
+        SUM(line_revenue)
+        FILTER (WHERE fct_lineitem[l_shipdate] &gt; DATE &#x27;1995-03-15&#x27;)
+        GROUP BY (fct_lineitem[l_orderkey])
+    )
+RETURN
+    o_orderkey,
+    revenue,
+    o_orderdate,
+    o_shippriority
+FOR
+    o_orderkey := @BIND_KEYSET(fm.tpch_dbgen.orders_all),
+    NESTED lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE cust_segment = &#x27;BUILDING&#x27; AND o_orderdate &lt; DATE &#x27;1995-03-15&#x27;
+AND revenue &gt; 0
+ORDER BY
+    revenue DESC,
+    o_orderdate
+LIMIT 10
+;</pre>
+<p>DuckDB: FeatureQL 21.93 ms, official 13.13 ms, ratio 1.67x (from 1.6374x to 1.6872x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    l_orderkey,
+    sum(l_extendedprice * (1 - l_discount)) AS revenue,
+    o_orderdate,
+    o_shippriority
+FROM
+    customer,
+    orders,
+    lineitem
+WHERE
+    c_mktsegment = &#x27;BUILDING&#x27;
+    AND c_custkey = o_custkey
+    AND l_orderkey = o_orderkey
+    AND o_orderdate &lt; CAST(&#x27;1995-03-15&#x27; AS date)
+    AND l_shipdate &gt; CAST(&#x27;1995-03-15&#x27; AS date)
+GROUP BY
+    (l_orderkey, o_orderdate),
+    o_shippriority
+ORDER BY
+    revenue DESC,
+    o_orderdate
+LIMIT 10;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w2&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_MKTSEGMENT,
+    C_MKTSEGMENT AS &quot;final_row__c_mktsegment&quot;
+  FROM customer
+), CTE_2_kept__w0 AS (
+  SELECT
+    CAST(orders.O_ORDERDATE AS DATE) AS &quot;O_ORDERDATE&quot;,
+    CAST(orders.O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    CAST(orders.O_SHIPPRIORITY AS BIGINT) AS &quot;O_SHIPPRIORITY&quot;,
+    CAST(&quot;DIM_CUSTOMER&quot;.C_MKTSEGMENT AS TEXT) AS &quot;CUST_SEGMENT&quot;
+  FROM (
+    SELECT
+      *
+    FROM orders
+  ) AS orders
+  JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w2&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(orders.O_CUSTKEY AS BIGINT)
+  WHERE
+    (
+      CAST(orders.O_ORDERDATE AS DATE) &lt; CAST(&#x27;1995-03-15&#x27; AS DATE)
+    )
+    AND CAST(&quot;DIM_CUSTOMER&quot;.C_MKTSEGMENT AS TEXT) = &#x27;BUILDING&#x27;
+), step_line_revenue__w3 AS (
+  SELECT
+    CAST(CAST(L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4)) AS &quot;LINE_REVENUE&quot;,
+    CAST(L_SHIPDATE AS DATE) &gt; CAST(&#x27;1995-03-15&#x27; AS DATE) AS &quot;UNNAMED_FEATURE_29DJZW&quot;,
+    CAST(L_ORDERKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_JXDTBM&quot;
+  FROM lineitem_ck
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;O_ORDERKEY&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_27DPQB3V&quot;
+  FROM (
+    SELECT
+      _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot; AS _fm_fa_p0,
+      CAST(SUM(_fm_fa_h.&quot;LINE_REVENUE&quot;) FILTER(WHERE
+        _fm_fa_h.&quot;UNNAMED_FEATURE_29DJZW&quot;) AS DECIMAL(38, 4)) AS &quot;UNNAMED_FEATURE_RGBON_A_27DPQB3V&quot;
+    FROM step_line_revenue__w3 AS _fm_fa_h
+    INNER JOIN (
+      SELECT
+        _fm_fa_q1.&quot;O_ORDERKEY&quot; AS _fm_fa_p0
+      FROM (
+        SELECT DISTINCT
+          &quot;O_ORDERKEY&quot;
+        FROM CTE_2_kept__w0
+        WHERE
+          &quot;CUST_SEGMENT&quot; = &#x27;BUILDING&#x27; AND (
+            &quot;O_ORDERDATE&quot; &lt; CAST(&#x27;1995-03-15&#x27; AS DATE)
+          )
+      ) AS _fm_fa_q1
+    ) AS _fm_fa_k
+      ON _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      _fm_fa_h.&quot;UNNAMED_FEATURE_29DJZW&quot;
+    GROUP BY
+      _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot;
+  ) AS _fm_fa_g
+), step_unnamed_feature_v1rfeg__w0 AS (
+  SELECT
+    prev.&quot;O_ORDERDATE&quot;,
+    prev.&quot;O_ORDERKEY&quot;,
+    prev.&quot;O_SHIPPRIORITY&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RGBON_A_27DPQB3V&quot; AS &quot;REVENUE&quot;
+  FROM CTE_2_kept__w0 AS prev
+  JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;O_ORDERKEY&quot; = base_agg.&quot;O_ORDERKEY&quot;
+  WHERE
+    base_agg.&quot;UNNAMED_FEATURE_RGBON_A_27DPQB3V&quot; &gt; CAST(0 AS BIGINT)
+)
+SELECT
+  &quot;O_ORDERKEY&quot;,
+  &quot;REVENUE&quot;,
+  &quot;O_ORDERDATE&quot;,
+  &quot;O_SHIPPRIORITY&quot;
+FROM step_unnamed_feature_v1rfeg__w0
+ORDER BY
+  &quot;REVENUE&quot; DESC,
+  &quot;O_ORDERDATE&quot; ASC
+LIMIT CAST(10 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q4"><h2>Q4: order priority</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_commitdate DATE,
+        l_receiptdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_orderdate DATE,
+        o_orderpriority VARCHAR
+        FROM TABLE(orders)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    o_orderdate := o_key.RELATED(fct_orders[o_orderdate]),
+    o_orderpriority := o_key.RELATED(fct_orders[o_orderpriority]),
+    in_range := o_orderdate &gt;= DATE &#x27;1993-07-01&#x27;
+    AND o_orderdate &lt; DATE &#x27;1993-10-01&#x27;,
+    is_late := fct_lineitem[l_commitdate] &lt; fct_lineitem[l_receiptdate],
+    order_count := COUNT(DISTINCT o_key)
+    FILTER (WHERE in_range AND is_late)
+    GROUP BY (o_orderpriority)
+RETURN
+    o_orderpriority,
+    order_count
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE order_count &gt; 0
+ORDER BY o_orderpriority
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 9.84 ms, official 9.77 ms, ratio 1.01x (from 0.9813x to 1.0213x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    o_orderpriority,
+    COUNT() AS order_count
+FROM
+    orders
+WHERE
+    o_orderdate &gt;= CAST(&#x27;1993-07-01&#x27; AS date)
+    AND o_orderdate &lt; CAST(&#x27;1993-10-01&#x27; AS date)
+    AND EXISTS (
+        SELECT
+            *
+        FROM
+            lineitem
+        WHERE
+            l_orderkey = o_orderkey
+            AND l_commitdate &lt; l_receiptdate
+    )
+GROUP BY
+    (o_orderpriority)
+ORDER BY
+    o_orderpriority
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_ORDERDATE,
+    O_ORDERPRIORITY
+  FROM orders
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) AS &quot;O_ORDERPRIORITY&quot;,
+    CAST(COUNT(DISTINCT CAST(lineitem_ck.L_ORDERKEY AS BIGINT)) AS BIGINT) AS &quot;ORDER_COUNT&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w2&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  WHERE
+    (
+      CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+    )
+    AND (
+      CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1993-07-01&#x27; AS DATE)
+      AND (
+        CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt; CAST(&#x27;1993-10-01&#x27; AS DATE)
+      )
+    )
+  GROUP BY
+    CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT)
+)
+SELECT
+  &quot;O_ORDERPRIORITY&quot;,
+  &quot;ORDER_COUNT&quot;
+FROM CTE_4_aggregation__w0
+WHERE
+  &quot;ORDER_COUNT&quot; &gt; CAST(0 AS BIGINT)
+ORDER BY
+  &quot;O_ORDERPRIORITY&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q5"><h2>Q5: local supplier volume</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    suppliers := fm.tpch_dbgen.suppliers,
+    nations := fm.tpch_dbgen.nations,
+    cust_nations := ENTITY(),
+    cust_nations_all := KEYSET(cust_nations, &#x27;SELECT n_nationkey FROM nation&#x27;),
+    regions := fm.tpch_dbgen.regions,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    c_custkey := INPUT(BIGINT#customers),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    n_nationkey := INPUT(BIGINT#nations),
+    cn_nationkey := INPUT(BIGINT#cust_nations),
+    r_regionkey := INPUT(BIGINT#regions),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_suppkey BIGINT#suppliers,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2)
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_orderdate DATE
+        FROM TABLE(orders)
+    ),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_nationkey BIGINT#cust_nations
+        FROM TABLE(customer)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_nationkey BIGINT#nations
+        FROM TABLE(supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR,
+        n_regionkey BIGINT#regions
+        FROM TABLE(nation)
+    ),
+    dim_cust_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#cust_nations BIND TO cn_nationkey,
+        n_name VARCHAR,
+        n_regionkey BIGINT#regions
+        FROM TABLE(nation)
+    ),
+    dim_region := EXTERNAL_COLUMNS(
+        r_regionkey BIGINT#regions BIND TO r_regionkey,
+        r_name VARCHAR
+        FROM TABLE(region)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    supp_nation_fk := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_nationkey]),
+    supp_nation_name := supp_nation_fk.RELATED(dim_nation[n_name]),
+    supp_region_name := supp_nation_fk.RELATED(dim_nation[n_regionkey]).RELATED(
+        dim_region[r_name]
+    ),
+    order_cust_fk := o_key.RELATED(fct_orders[o_custkey]),
+    cust_nation_fk := order_cust_fk.RELATED(dim_customer[c_nationkey]),
+    cust_nation_name := cust_nation_fk.RELATED(dim_cust_nation[n_name]),
+    order_date := o_key.RELATED(fct_orders[o_orderdate]),
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    n_name := supp_nation_name,
+    filtering_criteria := supp_region_name = &#x27;ASIA&#x27;
+    AND cust_nation_name = supp_nation_name
+    AND order_date &gt;= DATE &#x27;1994-01-01&#x27;
+    AND order_date &lt; DATE &#x27;1995-01-01&#x27;,
+    revenue := SUM(line_revenue)
+    FILTER (WHERE filtering_criteria)
+    GROUP BY (n_name)
+RETURN
+    n_name,
+    revenue
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE revenue IS NOT NULL
+ORDER BY revenue DESC
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 15.05 ms, official 12.61 ms, ratio 1.19x (from 1.1847x to 1.1936x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    n_name,
+    sum(l_extendedprice * (1 - l_discount)) AS revenue
+FROM
+    customer,
+    orders,
+    lineitem,
+    supplier,
+    nation,
+    region
+WHERE
+    c_custkey = o_custkey
+    AND l_orderkey = o_orderkey
+    AND l_suppkey = s_suppkey
+    AND c_nationkey = s_nationkey
+    AND s_nationkey = n_nationkey
+    AND n_regionkey = r_regionkey
+    AND r_name = &#x27;ASIA&#x27;
+    AND o_orderdate &gt;= CAST(&#x27;1994-01-01&#x27; AS date)
+    AND o_orderdate &lt; CAST(&#x27;1995-01-01&#x27; AS date)
+GROUP BY
+    (n_name)
+ORDER BY
+    revenue DESC
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w7&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_CUSTKEY,
+    O_ORDERDATE
+  FROM orders
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w8&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w9&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME,
+    N_REGIONKEY
+  FROM nation
+), &quot;_fm_isolated_DIM_REGION_QUERY__w10&quot; AS (
+  SELECT
+    CAST(R_REGIONKEY AS BIGINT) AS &quot;R_REGIONKEY&quot;,
+    R_NAME
+  FROM region
+), &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w11&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_NATIONKEY
+  FROM customer
+), &quot;_fm_isolated_DIM_CUST_NATION_QUERY__w12&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME,
+    N_REGIONKEY
+  FROM nation
+), CTE_10_aggregation__w0 AS (
+  SELECT
+    CAST((
+      CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT)
+    ) AS TEXT) AS &quot;N_NAME&quot;,
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) AS DECIMAL(38, 4)) AS &quot;REVENUE&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w7&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w8&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w9&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_REGION_QUERY__w10&quot; AS &quot;DIM_REGION&quot;
+    ON &quot;DIM_REGION&quot;.&quot;R_REGIONKEY&quot; = CAST(&quot;DIM_NATION&quot;.N_REGIONKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w11&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_CUST_NATION_QUERY__w12&quot; AS &quot;DIM_CUST_NATION&quot;
+    ON &quot;DIM_CUST_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_CUSTOMER&quot;.C_NATIONKEY AS BIGINT)
+  WHERE
+    (
+      (
+        CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+        AND (
+          CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+        )
+      )
+      AND CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;ASIA&#x27;
+    )
+    AND CAST(&quot;DIM_CUST_NATION&quot;.N_NAME AS TEXT) = CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT)
+  GROUP BY
+    CAST((
+      CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT)
+    ) AS TEXT)
+)
+SELECT
+  &quot;N_NAME&quot;,
+  &quot;REVENUE&quot;
+FROM CTE_10_aggregation__w0
+WHERE
+  (&quot;REVENUE&quot; IS NOT NULL)
+ORDER BY
+  &quot;REVENUE&quot; DESC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q6"><h2>Q6: forecasting revenue</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    fct := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_quantity DECIMAL(15,2),
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    shipdate := fct[l_shipdate],
+    quantity := fct[l_quantity],
+    discount := fct[l_discount],
+    line_revenue := fct[l_extendedprice] * discount,
+    revenue := SUM(line_revenue)
+    FILTER (WHERE shipdate &gt;= DATE &#x27;1994-01-01&#x27; AND shipdate &lt; DATE &#x27;1995-01-01&#x27;
+    AND discount &gt;= 0.05
+    AND discount &lt;= 0.07
+    AND quantity &lt; 24)
+RETURN
+    revenue
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 3.79 ms, official 3.23 ms, ratio 1.17x (from 1.1649x to 1.185x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    sum(l_extendedprice * l_discount) AS revenue
+FROM
+    lineitem
+WHERE
+    l_shipdate &gt;= CAST(&#x27;1994-01-01&#x27; AS date)
+    AND l_shipdate &lt; CAST(&#x27;1995-01-01&#x27; AS date)
+    AND l_discount BETWEEN 0.05 AND 0.07
+    AND l_quantity &lt; 24
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH source_external_with_bindings_bn9f3prw__w0 AS (
+  SELECT
+    L_DISCOUNT AS &quot;DISCOUNT&quot;,
+    L_EXTENDEDPRICE AS &quot;UNNAMED_FEATURE_2RZJ62&quot;,
+    CAST(LINEITEM_ID AS BIGINT) AS &quot;LINEITEM_ID&quot;
+  FROM lineitem_ck
+  WHERE
+    (
+      (
+        (
+          (
+            CAST(L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+          )
+          AND (
+            CAST(L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+          )
+        )
+        AND (
+          CAST(L_DISCOUNT AS DECIMAL(15, 2)) &gt;= CAST(&#x27;0.05&#x27; AS DECIMAL(3, 2))
+        )
+      )
+      AND (
+        CAST(L_DISCOUNT AS DECIMAL(15, 2)) &lt;= CAST(&#x27;0.07&#x27; AS DECIMAL(3, 2))
+      )
+    )
+    AND (
+      CAST(L_QUANTITY AS DECIMAL(15, 2)) &lt; CAST(24 AS BIGINT)
+    )
+), step_line_revenue__w0 AS (
+  SELECT
+    CAST(CAST(&quot;UNNAMED_FEATURE_2RZJ62&quot; AS DECIMAL(15, 2)) * CAST(&quot;DISCOUNT&quot; AS DECIMAL(15, 2)) AS DECIMAL(18, 4)) AS &quot;LINE_REVENUE&quot;
+  FROM source_external_with_bindings_bn9f3prw__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(&quot;LINE_REVENUE&quot;) AS DECIMAL(38, 4)) AS &quot;REVENUE&quot;
+  FROM step_line_revenue__w0
+)
+SELECT
+  &quot;REVENUE&quot;
+FROM CTE_3_aggregation__w0
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q7"><h2>Q7: volume shipping</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    suppliers := fm.tpch_dbgen.suppliers,
+    supp_nations := ENTITY(),
+    cust_nations := ENTITY(),
+    supp_nations_all := KEYSET(supp_nations, &#x27;SELECT n_nationkey FROM nation&#x27;),
+    cust_nations_all := KEYSET(cust_nations, &#x27;SELECT n_nationkey FROM nation&#x27;),
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    c_custkey := INPUT(BIGINT#customers),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    sn_key := INPUT(BIGINT#supp_nations),
+    cn_key := INPUT(BIGINT#cust_nations),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_suppkey BIGINT#suppliers,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers
+        FROM TABLE(orders)
+    ),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_nationkey BIGINT#cust_nations
+        FROM TABLE(customer)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_nationkey BIGINT#supp_nations
+        FROM TABLE(supplier)
+    ),
+    dim_supp_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#supp_nations BIND TO sn_key,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    dim_cust_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#cust_nations BIND TO cn_key,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    supp_nation := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_supp_nation[n_name]
+    ),
+    cust_nation := o_key.RELATED(fct_orders[o_custkey]).RELATED(
+        dim_customer[c_nationkey]
+    ).RELATED(
+        dim_cust_nation[n_name]
+    ),
+    shipdate := fct_lineitem[l_shipdate],
+    l_year := DATE_PART(shipdate, &#x27;year&#x27;),
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    is_cross_pair := (supp_nation = &#x27;FRANCE&#x27; AND cust_nation = &#x27;GERMANY&#x27;)
+    OR (supp_nation = &#x27;GERMANY&#x27; AND cust_nation = &#x27;FRANCE&#x27;),
+    in_range := shipdate &gt;= DATE &#x27;1995-01-01&#x27; AND shipdate &lt;= DATE &#x27;1996-12-31&#x27;,
+    revenue := SUM(line_revenue)
+    FILTER (WHERE is_cross_pair AND in_range)
+    GROUP BY (supp_nation, cust_nation, l_year)
+RETURN
+    supp_nation,
+    cust_nation,
+    l_year,
+    revenue
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE revenue IS NOT NULL
+ORDER BY
+    supp_nation,
+    cust_nation,
+    l_year
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 13.94 ms, official 12.49 ms, ratio 1.12x (from 1.0987x to 1.1518x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    supp_nation,
+    cust_nation,
+    l_year,
+    sum(volume) AS revenue
+FROM
+    (
+        SELECT
+            n1.n_name AS supp_nation,
+            n2.n_name AS cust_nation,
+            extract(year FROM l_shipdate) AS l_year,
+            l_extendedprice * (1 - l_discount) AS volume
+        FROM
+            supplier,
+            lineitem,
+            orders,
+            customer,
+            nation n1,
+            nation n2
+        WHERE
+            s_suppkey = l_suppkey
+            AND o_orderkey = l_orderkey
+            AND c_custkey = o_custkey
+            AND s_nationkey = n1.n_nationkey
+            AND c_nationkey = n2.n_nationkey
+            AND (
+                (n1.n_name = &#x27;FRANCE&#x27; AND n2.n_name = &#x27;GERMANY&#x27;)
+                OR (n1.n_name = &#x27;GERMANY&#x27; AND n2.n_name = &#x27;FRANCE&#x27;)
+            )
+            AND l_shipdate BETWEEN CAST(&#x27;1995-01-01&#x27; AS date) AND CAST(&#x27;1996-12-31&#x27; AS date)
+    ) AS shipping
+GROUP BY
+    (supp_nation, cust_nation),
+    l_year
+ORDER BY
+    supp_nation,
+    cust_nation,
+    l_year
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w6&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_SUPP_NATION_QUERY__w7&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME
+  FROM nation
+), &quot;_fm_isolated_FCT_ORDERS_QUERY__w8&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_CUSTKEY
+  FROM orders
+), &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w9&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_NATIONKEY
+  FROM customer
+), CTE_8_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) AS &quot;SUPP_NATION&quot;,
+    CAST(&quot;DIM_CUST_NATION&quot;.N_NAME AS TEXT) AS &quot;CUST_NATION&quot;,
+    EXTRACT(YEAR FROM CAST(lineitem_ck.L_SHIPDATE AS DATE)) AS &quot;L_YEAR&quot;,
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) AS DECIMAL(38, 4)) AS &quot;REVENUE&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w6&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_SUPP_NATION_QUERY__w7&quot; AS &quot;DIM_SUPP_NATION&quot;
+    ON &quot;DIM_SUPP_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w8&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w9&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_SUPP_NATION_QUERY__w7&quot; AS &quot;DIM_CUST_NATION&quot;
+    ON &quot;DIM_CUST_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_CUSTOMER&quot;.C_NATIONKEY AS BIGINT)
+  WHERE
+    (
+      (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+      )
+      AND (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+      )
+    )
+    AND (
+      (
+        (
+          CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;FRANCE&#x27;
+        )
+        OR (
+          CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;GERMANY&#x27;
+        )
+      )
+      AND (
+        (
+          CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;FRANCE&#x27;
+          AND CAST(&quot;DIM_CUST_NATION&quot;.N_NAME AS TEXT) = &#x27;GERMANY&#x27;
+        )
+        OR (
+          CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;GERMANY&#x27;
+          AND CAST(&quot;DIM_CUST_NATION&quot;.N_NAME AS TEXT) = &#x27;FRANCE&#x27;
+        )
+      )
+    )
+  GROUP BY
+    CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT),
+    CAST(&quot;DIM_CUST_NATION&quot;.N_NAME AS TEXT),
+    EXTRACT(YEAR FROM CAST(lineitem_ck.L_SHIPDATE AS DATE))
+)
+SELECT
+  &quot;SUPP_NATION&quot;,
+  &quot;CUST_NATION&quot;,
+  &quot;L_YEAR&quot;,
+  &quot;REVENUE&quot;
+FROM CTE_8_aggregation__w0
+WHERE
+  (&quot;REVENUE&quot; IS NOT NULL)
+ORDER BY
+  &quot;SUPP_NATION&quot; ASC,
+  &quot;CUST_NATION&quot; ASC,
+  &quot;L_YEAR&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q8"><h2>Q8: market share</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    suppliers := fm.tpch_dbgen.suppliers,
+    parts := fm.tpch_dbgen.parts,
+    cust_nations := ENTITY(),
+    supp_nations := ENTITY(),
+    cust_nations_all := KEYSET(cust_nations, &#x27;SELECT n_nationkey FROM nation&#x27;),
+    supp_nations_all := KEYSET(supp_nations, &#x27;SELECT n_nationkey FROM nation&#x27;),
+    regions := fm.tpch_dbgen.regions,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    c_custkey := INPUT(BIGINT#customers),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    p_partkey := INPUT(BIGINT#parts),
+    cn_key := INPUT(BIGINT#cust_nations),
+    sn_key := INPUT(BIGINT#supp_nations),
+    r_regionkey := INPUT(BIGINT#regions),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_partkey BIGINT#parts,
+        l_suppkey BIGINT#suppliers,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2)
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_orderdate DATE
+        FROM TABLE(orders)
+    ),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_nationkey BIGINT#cust_nations
+        FROM TABLE(customer)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_nationkey BIGINT#supp_nations
+        FROM TABLE(supplier)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_type VARCHAR
+        FROM TABLE(part)
+    ),
+    dim_cust_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#cust_nations BIND TO cn_key,
+        n_regionkey BIGINT#regions
+        FROM TABLE(nation)
+    ),
+    dim_supp_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#supp_nations BIND TO sn_key,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    dim_region := EXTERNAL_COLUMNS(
+        r_regionkey BIGINT#regions BIND TO r_regionkey,
+        r_name VARCHAR
+        FROM TABLE(region)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    order_date := o_key.RELATED(fct_orders[o_orderdate]),
+    o_year := DATE_PART(order_date, &#x27;year&#x27;),
+    volume := fct_lineitem[l_extendedprice] * (1 - fct_lineitem[l_discount]),
+    cust_region := o_key.RELATED(fct_orders[o_custkey]).RELATED(
+        dim_customer[c_nationkey]
+    ).RELATED(
+        dim_cust_nation[n_regionkey]
+    ).RELATED(
+        dim_region[r_name]
+    ),
+    supp_nation := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_supp_nation[n_name]
+    ),
+    part_type := fct_lineitem[l_partkey].RELATED(dim_part[p_type]),
+    in_range := order_date &gt;= DATE &#x27;1995-01-01&#x27;
+    AND order_date &lt;= DATE &#x27;1996-12-31&#x27;,
+    qualifies := cust_region = &#x27;AMERICA&#x27;
+    AND part_type = &#x27;ECONOMY ANODIZED STEEL&#x27;
+    AND in_range,
+    is_q8_year := o_year &gt;= 1995 AND o_year &lt;= 1996,
+    sum_brazil := COALESCE(
+        SUM(volume)
+        FILTER (WHERE qualifies AND supp_nation = &#x27;BRAZIL&#x27;)
+        GROUP BY (o_year, is_q8_year),
+        0.0
+    ),
+    sum_total := SUM(volume)
+    FILTER (WHERE qualifies)
+    GROUP BY (o_year, is_q8_year),
+    mkt_share := COALESCE(sum_brazil / NULLIF(sum_total, 0.0), 0e0)
+RETURN
+    o_year,
+    mkt_share
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE is_q8_year AND sum_total IS NOT NULL
+ORDER BY o_year
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 18.77 ms, official 14.29 ms, ratio 1.31x (from 1.2811x to 1.3653x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    o_year,
+    sum( CASE WHEN nation = &#x27;BRAZIL&#x27; THEN volume ELSE 0 END) / sum(volume) AS mkt_share
+FROM
+    (
+        SELECT
+            extract(year FROM o_orderdate) AS o_year,
+            l_extendedprice * (1 - l_discount) AS volume,
+            n2.n_name AS nation
+        FROM
+            part,
+            supplier,
+            lineitem,
+            orders,
+            customer,
+            nation n1,
+            nation n2,
+            region
+        WHERE
+            p_partkey = l_partkey
+            AND s_suppkey = l_suppkey
+            AND l_orderkey = o_orderkey
+            AND o_custkey = c_custkey
+            AND c_nationkey = n1.n_nationkey
+            AND n1.n_regionkey = r_regionkey
+            AND r_name = &#x27;AMERICA&#x27;
+            AND s_nationkey = n2.n_nationkey
+            AND o_orderdate BETWEEN CAST(&#x27;1995-01-01&#x27; AS date) AND CAST(&#x27;1996-12-31&#x27; AS date)
+            AND p_type = &#x27;ECONOMY ANODIZED STEEL&#x27;
+    ) AS all_nations
+GROUP BY
+    (o_year)
+ORDER BY
+    o_year
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w8&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_TYPE
+  FROM part
+), &quot;_fm_isolated_FCT_ORDERS_QUERY__w9&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_CUSTKEY,
+    O_ORDERDATE
+  FROM orders
+), &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w10&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_NATIONKEY
+  FROM customer
+), &quot;_fm_isolated_DIM_CUST_NATION_QUERY__w11&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_REGIONKEY
+  FROM nation
+), &quot;_fm_isolated_DIM_REGION_QUERY__w12&quot; AS (
+  SELECT
+    CAST(R_REGIONKEY AS BIGINT) AS &quot;R_REGIONKEY&quot;,
+    R_NAME
+  FROM region
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w13&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_SUPP_NATION_QUERY__w14&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME
+  FROM nation
+), CTE_11_aggregation__w0 AS (
+  SELECT
+    CAST(EXTRACT(YEAR FROM CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE)) AS BIGINT) AS &quot;O_YEAR&quot;,
+    ANY_VALUE(
+      (
+        CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+        AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+      )
+    ) AS &quot;IS_Q8_YEAR&quot;,
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) FILTER(WHERE
+      (
+        (
+          CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;AMERICA&#x27;
+          AND CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) = &#x27;ECONOMY ANODIZED STEEL&#x27;
+        )
+        AND (
+          CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+          AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+        )
+      )) AS DECIMAL(38, 4)) AS &quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot;,
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) FILTER(WHERE
+      (
+        (
+          (
+            CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;AMERICA&#x27;
+            AND CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) = &#x27;ECONOMY ANODIZED STEEL&#x27;
+          )
+          AND (
+            CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+            AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+          )
+        )
+        AND CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;BRAZIL&#x27;
+      )) AS DECIMAL(38, 4)) AS &quot;AGGREGATE_T2J3J2NQ__feature_or_field_s6mhua4s&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_DIM_PART_QUERY__w8&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w9&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w10&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_CUST_NATION_QUERY__w11&quot; AS &quot;DIM_CUST_NATION&quot;
+    ON &quot;DIM_CUST_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_CUSTOMER&quot;.C_NATIONKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_REGION_QUERY__w12&quot; AS &quot;DIM_REGION&quot;
+    ON &quot;DIM_REGION&quot;.&quot;R_REGIONKEY&quot; = CAST(&quot;DIM_CUST_NATION&quot;.N_REGIONKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w13&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_SUPP_NATION_QUERY__w14&quot; AS &quot;DIM_SUPP_NATION&quot;
+    ON &quot;DIM_SUPP_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  WHERE
+    CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) = &#x27;ECONOMY ANODIZED STEEL&#x27;
+    AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+    AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+    AND CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;AMERICA&#x27;
+    AND (
+      (
+        (
+          CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;AMERICA&#x27;
+          AND CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) = &#x27;ECONOMY ANODIZED STEEL&#x27;
+        )
+        AND (
+          CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+          AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+        )
+      )
+      OR (
+        (
+          (
+            CAST(&quot;DIM_REGION&quot;.R_NAME AS TEXT) = &#x27;AMERICA&#x27;
+            AND CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) = &#x27;ECONOMY ANODIZED STEEL&#x27;
+          )
+          AND (
+            CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1995-01-01&#x27; AS DATE)
+            AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt;= CAST(&#x27;1996-12-31&#x27; AS DATE)
+          )
+        )
+        AND CAST(&quot;DIM_SUPP_NATION&quot;.N_NAME AS TEXT) = &#x27;BRAZIL&#x27;
+      )
+    )
+  GROUP BY
+    CAST(EXTRACT(YEAR FROM CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE)) AS BIGINT)
+), step_sum_brazil__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_s6mhua4s&quot; AS DECIMAL(38, 4)),
+      CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+    ) AS &quot;SUM_BRAZIL&quot;,
+    (
+      &quot;IS_Q8_YEAR&quot;
+      AND (CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)) IS NOT NULL)
+    ) AS &quot;UNNAMED_FEATURE_8ZRH63&quot;,
+    &quot;IS_Q8_YEAR&quot;,
+    &quot;O_YEAR&quot;,
+    &quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS &quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot;,
+    &quot;AGGREGATE_T2J3J2NQ__feature_or_field_s6mhua4s&quot; AS &quot;AGGREGATE_T2J3J2NQ__feature_or_field_s6mhua4s&quot;
+  FROM CTE_11_aggregation__w0
+)
+SELECT
+  &quot;O_YEAR&quot;,
+  COALESCE(
+    CASE
+      WHEN NOT ISFINITE(
+        CASE
+          WHEN NULLIF(
+            CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+            CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+          ) IS NULL
+          OR &quot;SUM_BRAZIL&quot; IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN NOT NULLIF(
+            CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+            CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+          ) &lt;&gt; 0
+          THEN ERROR(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with SUM_BRAZIL / NULLIF(SUM_TOTAL, 0.0). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(&quot;SUM_BRAZIL&quot; AS DOUBLE) / CAST(NULLIF(
+            CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+            CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+          ) AS DOUBLE) AS DOUBLE)
+        END
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM_BRAZIL / NULLIF(SUM_TOTAL, 0.0). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CASE
+        WHEN NULLIF(
+          CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+          CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+        ) IS NULL
+        OR &quot;SUM_BRAZIL&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT NULLIF(
+          CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+          CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+        ) &lt;&gt; 0
+        THEN ERROR(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with SUM_BRAZIL / NULLIF(SUM_TOTAL, 0.0). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&quot;SUM_BRAZIL&quot; AS DOUBLE) / CAST(NULLIF(
+          CAST(&quot;AGGREGATE_T2J3J2NQ__feature_or_field_5px6u4gt&quot; AS DECIMAL(38, 4)),
+          CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+        ) AS DOUBLE) AS DOUBLE)
+      END
+    END,
+    CAST(&#x27;0.0&#x27; AS DOUBLE)
+  ) AS &quot;MKT_SHARE&quot;
+FROM step_sum_brazil__w0
+WHERE
+  &quot;UNNAMED_FEATURE_8ZRH63&quot;
+ORDER BY
+  &quot;O_YEAR&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q9"><h2>Q9: product type profit</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    parts := fm.tpch_dbgen.parts,
+    suppliers := fm.tpch_dbgen.suppliers,
+    nations := fm.tpch_dbgen.nations,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    p_partkey := INPUT(BIGINT#parts),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    n_nationkey := INPUT(BIGINT#nations),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_partkey BIGINT#parts,
+        l_suppkey BIGINT#suppliers,
+        l_quantity DECIMAL(15,2),
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2)
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_orderdate DATE
+        FROM TABLE(orders)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_name VARCHAR
+        FROM TABLE(part)
+    ),
+    fct_partsupp := EXTERNAL_COLUMNS(
+        ps_partkey BIGINT#parts BIND TO p_partkey,
+        ps_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        ps_supplycost DECIMAL(15,2)
+        FROM TABLE(partsupp)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_nationkey BIGINT#nations
+        FROM TABLE(supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    has_green := fct_lineitem[l_partkey].RELATED(dim_part[p_name])
+    LIKE &#x27;%green%&#x27;,
+    nation := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_nation[n_name]
+    ),
+    o_year := DATE_PART(o_key.RELATED(fct_orders[o_orderdate]), &#x27;year&#x27;),
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    supply_cost := EXTEND(
+        ROW(
+            fct_lineitem[l_partkey] AS ps_partkey,
+            fct_lineitem[l_suppkey] AS ps_suppkey
+        )
+        WITH fct_partsupp[ps_supplycost] AS ps_supplycost
+        VIA ps_partkey,
+        ps_suppkey BIND TO p_partkey,
+        s_suppkey
+    )[ps_supplycost],
+    amount := line_revenue - supply_cost * fct_lineitem[l_quantity],
+    sum_profit := SUM(amount) FILTER (WHERE has_green) GROUP BY (nation, o_year)
+RETURN
+    nation,
+    o_year,
+    sum_profit
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all),
+    NESTED p_partkey := @BIND_KEYSET(fm.tpch_dbgen.parts_all),
+    NESTED s_suppkey := @BIND_KEYSET(fm.tpch_dbgen.suppliers_all)
+WHERE sum_profit IS NOT NULL
+ORDER BY
+    nation,
+    o_year DESC
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 32.77 ms, official 29.7 ms, ratio 1.11x (from 1.0889x to 1.111x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    nation,
+    o_year,
+    sum(amount) AS sum_profit
+FROM
+    (
+        SELECT
+            n_name AS nation,
+            extract(year FROM o_orderdate) AS o_year,
+            l_extendedprice * (1 - l_discount) - ps_supplycost * l_quantity AS amount
+        FROM
+            part,
+            supplier,
+            lineitem,
+            partsupp,
+            orders,
+            nation
+        WHERE
+            s_suppkey = l_suppkey
+            AND ps_suppkey = l_suppkey
+            AND ps_partkey = l_partkey
+            AND p_partkey = l_partkey
+            AND o_orderkey = l_orderkey
+            AND s_nationkey = n_nationkey
+            AND p_name LIKE &#x27;%green%&#x27;
+    ) AS profit
+GROUP BY
+    (nation, o_year)
+ORDER BY
+    nation,
+    o_year DESC
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w6&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_NAME
+  FROM part
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w7&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w8&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME
+  FROM nation
+), &quot;_fm_isolated_FCT_ORDERS_QUERY__w9&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_ORDERDATE
+  FROM orders
+), &quot;_fm_isolated_FCT_PARTSUPP_QUERY__w10&quot; AS (
+  SELECT
+    CAST(PS_PARTKEY AS BIGINT) AS &quot;PS_PARTKEY&quot;,
+    CAST(PS_SUPPKEY AS BIGINT) AS &quot;PS_SUPPKEY&quot;,
+    PS_SUPPLYCOST
+  FROM partsupp
+), CTE_9_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) AS &quot;NATION&quot;,
+    EXTRACT(YEAR FROM CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE)) AS &quot;O_YEAR&quot;,
+    CAST(SUM(
+      CAST(CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4)) - CAST(CAST(CAST(&quot;FCT_PARTSUPP&quot;.PS_SUPPLYCOST AS DECIMAL(15, 2)) AS DECIMAL(15, 2)) * CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) AS DECIMAL(18, 4)) AS DECIMAL(19, 4))
+    ) AS DECIMAL(38, 4)) AS &quot;SUM_PROFIT&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_DIM_PART_QUERY__w6&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w7&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w8&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w9&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FCT_PARTSUPP_QUERY__w10&quot; AS &quot;FCT_PARTSUPP&quot;
+    ON &quot;FCT_PARTSUPP&quot;.&quot;PS_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+    AND &quot;FCT_PARTSUPP&quot;.&quot;PS_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  WHERE
+    CAST(&quot;DIM_PART&quot;.P_NAME AS TEXT) LIKE &#x27;%green%&#x27;
+  GROUP BY
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT),
+    EXTRACT(YEAR FROM CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE))
+)
+SELECT
+  &quot;NATION&quot;,
+  &quot;O_YEAR&quot;,
+  &quot;SUM_PROFIT&quot;
+FROM CTE_9_aggregation__w0
+WHERE
+  (&quot;SUM_PROFIT&quot; IS NOT NULL)
+ORDER BY
+  &quot;NATION&quot; ASC,
+  &quot;O_YEAR&quot; DESC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q10"><h2>Q10: returned item reporting</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    nations := fm.tpch_dbgen.nations,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    c_custkey := INPUT(BIGINT#customers),
+    n_nationkey := INPUT(BIGINT#nations),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_name VARCHAR,
+        c_acctbal DECIMAL(15,2),
+        c_address VARCHAR,
+        c_phone VARCHAR,
+        c_comment VARCHAR,
+        c_nationkey BIGINT#nations
+        FROM TABLE(customer)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_orderdate DATE
+        FROM TABLE(orders)
+    ),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_returnflag VARCHAR
+        FROM TABLE(lineitem_ck)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    cust_key := o_key.RELATED(fct_orders[o_custkey]),
+    c_name := cust_key.RELATED(dim_customer[c_name]),
+    c_acctbal := cust_key.RELATED(dim_customer[c_acctbal]),
+    c_address := cust_key.RELATED(dim_customer[c_address]),
+    c_phone := cust_key.RELATED(dim_customer[c_phone]),
+    c_comment := cust_key.RELATED(dim_customer[c_comment]).TRIM(),
+    n_name := cust_key.RELATED(dim_customer[c_nationkey]).RELATED(
+        dim_nation[n_name]
+    ),
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    order_date := o_key.RELATED(fct_orders[o_orderdate]),
+    qualifies := fct_lineitem[l_returnflag] = &#x27;R&#x27;
+    AND order_date &gt;= DATE &#x27;1993-10-01&#x27;
+    AND order_date &lt; DATE &#x27;1994-01-01&#x27;,
+    revenue := SUM(line_revenue)
+    FILTER (WHERE qualifies)
+    GROUP BY (cust_key, c_name, n_name, c_address, c_phone, c_comment)
+RETURN
+    cust_key,
+    c_name,
+    revenue,
+    c_acctbal,
+    n_name,
+    c_address,
+    c_phone,
+    c_comment
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE revenue &gt; 0
+ORDER BY revenue DESC
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 52.76 ms, official 24.87 ms, ratio 2.10x (from 2.0176x to 2.2209x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    c_custkey,
+    c_name,
+    sum(l_extendedprice * (1 - l_discount)) AS revenue,
+    c_acctbal,
+    n_name,
+    c_address,
+    c_phone,
+    TRIM(c_comment) AS c_comment
+FROM
+    customer,
+    orders,
+    lineitem,
+    nation
+WHERE
+    c_custkey = o_custkey
+    AND l_orderkey = o_orderkey
+    AND o_orderdate &gt;= CAST(&#x27;1993-10-01&#x27; AS date)
+    AND o_orderdate &lt; CAST(&#x27;1994-01-01&#x27; AS date)
+    AND l_returnflag = &#x27;R&#x27;
+    AND c_nationkey = n_nationkey
+GROUP BY
+    (c_custkey, c_name),
+    c_acctbal,
+    c_phone,
+    n_name,
+    c_address,
+    c_comment
+ORDER BY
+    revenue DESC
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_CUSTKEY,
+    O_ORDERDATE
+  FROM orders
+), &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w5&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_NAME,
+    C_ACCTBAL,
+    C_ADDRESS,
+    C_PHONE,
+    C_COMMENT,
+    C_NATIONKEY
+  FROM customer
+), &quot;_fm_isolated_DIM_NATION_QUERY__w6&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME
+  FROM nation
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    CAST((
+      CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+    ) AS BIGINT) AS &quot;CUST_KEY&quot;,
+    ANY_VALUE(CAST(&quot;DIM_CUSTOMER&quot;.C_NAME AS TEXT)) AS &quot;C_NAME&quot;,
+    ANY_VALUE(CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT)) AS &quot;N_NAME&quot;,
+    ANY_VALUE(CAST(&quot;DIM_CUSTOMER&quot;.C_ADDRESS AS TEXT)) AS &quot;C_ADDRESS&quot;,
+    ANY_VALUE(CAST(&quot;DIM_CUSTOMER&quot;.C_PHONE AS TEXT)) AS &quot;C_PHONE&quot;,
+    ANY_VALUE(
+      CAST(CASE
+        WHEN CONTAINS(&#x27; 	
+&#x27;, LEFT(CAST(&quot;DIM_CUSTOMER&quot;.C_COMMENT AS TEXT), 1))
+        OR CONTAINS(&#x27; 	
+&#x27;, RIGHT(CAST(&quot;DIM_CUSTOMER&quot;.C_COMMENT AS TEXT), 1))
+        THEN REGEXP_REPLACE(CAST(&quot;DIM_CUSTOMER&quot;.C_COMMENT AS TEXT), &#x27;^[ \t\n\r]+|[ \t\n\r]+$&#x27;, &#x27;&#x27;, &#x27;g&#x27;)
+        ELSE CAST(&quot;DIM_CUSTOMER&quot;.C_COMMENT AS TEXT)
+      END AS TEXT)
+    ) AS &quot;C_COMMENT&quot;,
+    ANY_VALUE(CAST(&quot;DIM_CUSTOMER&quot;.C_ACCTBAL AS DECIMAL(15, 2))) AS &quot;C_ACCTBAL&quot;,
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) AS DECIMAL(38, 4)) AS &quot;REVENUE&quot;
+  FROM lineitem_ck
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w4&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w5&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w6&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_CUSTOMER&quot;.C_NATIONKEY AS BIGINT)
+  WHERE
+    (
+      CAST(lineitem_ck.L_RETURNFLAG AS TEXT) = &#x27;R&#x27;
+    )
+    AND (
+      CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &gt;= CAST(&#x27;1993-10-01&#x27; AS DATE)
+      AND (
+        CAST(&quot;FCT_ORDERS&quot;.O_ORDERDATE AS DATE) &lt; CAST(&#x27;1994-01-01&#x27; AS DATE)
+      )
+    )
+  GROUP BY
+    CAST((
+      CAST(&quot;FCT_ORDERS&quot;.O_CUSTKEY AS BIGINT)
+    ) AS BIGINT)
+)
+SELECT
+  &quot;CUST_KEY&quot;,
+  &quot;C_NAME&quot;,
+  &quot;REVENUE&quot;,
+  &quot;C_ACCTBAL&quot;,
+  &quot;N_NAME&quot;,
+  &quot;C_ADDRESS&quot;,
+  &quot;C_PHONE&quot;,
+  &quot;C_COMMENT&quot;
+FROM CTE_7_aggregation__w0
+WHERE
+  &quot;REVENUE&quot; &gt; CAST(0 AS BIGINT)
+ORDER BY
+  &quot;REVENUE&quot; DESC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q11"><h2>Q11: important stock</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    parts := fm.tpch_dbgen.parts,
+    partsupp := fm.tpch_dbgen.partsupp,
+    suppliers := fm.tpch_dbgen.suppliers,
+    nations := fm.tpch_dbgen.nations,
+    partsupp_id := INPUT(BIGINT#partsupp),
+    ps_suppkey := INPUT(BIGINT#suppliers),
+    n_nationkey := INPUT(BIGINT#nations),
+    fct_partsupp := EXTERNAL_COLUMNS(
+        partsupp_id BIGINT#partsupp BIND TO partsupp_id,
+        ps_partkey BIGINT#parts,
+        ps_suppkey BIGINT#suppliers,
+        ps_availqty BIGINT,
+        ps_supplycost DECIMAL(15,2)
+        FROM TABLE(partsupp_ck)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO ps_suppkey,
+        s_nationkey BIGINT#nations
+        FROM TABLE(supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    line_value := fct_partsupp[ps_supplycost] * fct_partsupp[ps_availqty],
+    supp_nation := fct_partsupp[ps_suppkey].RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_nation[n_name]
+    ),
+    is_germany_line := supp_nation = &#x27;GERMANY&#x27;,
+    p_partkey := fct_partsupp[ps_partkey],
+    stock_value := SUM(line_value)
+    FILTER (WHERE is_germany_line)
+    GROUP BY (p_partkey),
+    total_stock := SUM(line_value) FILTER (WHERE is_germany_line) OVER (),
+    threshold := total_stock::DECIMAL(30,2) * 0.0001
+RETURN
+    p_partkey,
+    stock_value
+FOR
+    partsupp_id := @BIND_KEYSET(fm.tpch_dbgen.partsupp_all)
+WHERE stock_value &gt; threshold
+ORDER BY stock_value DESC
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 4.31 ms, official 4.05 ms, ratio 1.06x (from 1.0258x to 1.0856x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    ps_partkey,
+    sum(ps_supplycost * ps_availqty) AS value
+FROM
+    partsupp,
+    supplier,
+    nation
+WHERE
+    ps_suppkey = s_suppkey
+    AND s_nationkey = n_nationkey
+    AND n_name = &#x27;GERMANY&#x27;
+GROUP BY
+    (ps_partkey)
+HAVING
+    sum(ps_supplycost * ps_availqty) &gt; (
+        SELECT
+            sum(ps_supplycost * ps_availqty) * 0.0001000000
+        FROM
+            partsupp,
+            supplier,
+            nation
+        WHERE
+            ps_suppkey = s_suppkey
+            AND s_nationkey = n_nationkey
+            AND n_name = &#x27;GERMANY&#x27;
+    )
+ORDER BY
+    value DESC
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w3&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NATIONKEY,
+    S_NATIONKEY AS &quot;final_row__s_nationkey&quot;
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w4&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME,
+    N_NAME AS &quot;final_row__n_name&quot;
+  FROM nation
+), step_is_germany_line__w0 AS MATERIALIZED (
+  SELECT
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) = &#x27;GERMANY&#x27; AS &quot;IS_GERMANY_LINE&quot;,
+    CAST(CAST(partsupp_ck.PS_SUPPLYCOST AS DECIMAL(15, 2)) * CAST(CAST(partsupp_ck.PS_AVAILQTY AS BIGINT) AS DECIMAL(20, 0)) AS DECIMAL(35, 2)) AS &quot;LINE_VALUE&quot;,
+    CAST(partsupp_ck.PS_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;
+  FROM (
+    SELECT
+      *
+    FROM partsupp_ck
+  ) AS partsupp_ck
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w3&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(partsupp_ck.PS_SUPPKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w4&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  WHERE
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) = &#x27;GERMANY&#x27;
+), step_total_stock__w0 AS (
+  SELECT
+    CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DECIMAL(38, 2)) AS &quot;TOTAL_STOCK&quot;,
+    &quot;LINE_VALUE&quot;,
+    &quot;P_PARTKEY&quot;
+  FROM step_is_germany_line__w0
+  CROSS JOIN (
+    SELECT
+      SUM(&quot;LINE_VALUE&quot;) FILTER(WHERE
+        &quot;IS_GERMANY_LINE&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_is_germany_line__w0
+  ) AS &quot;_fm_global&quot;
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;P_PARTKEY&quot;,
+    ANY_VALUE(&quot;TOTAL_STOCK&quot;) AS &quot;TOTAL_STOCK&quot;,
+    CAST(SUM(&quot;LINE_VALUE&quot;) AS DECIMAL(38, 2)) AS &quot;STOCK_VALUE&quot;
+  FROM step_total_stock__w0
+  GROUP BY
+    &quot;P_PARTKEY&quot;
+)
+SELECT
+  &quot;P_PARTKEY&quot;,
+  &quot;STOCK_VALUE&quot;
+FROM CTE_6_aggregation__w0
+WHERE
+  &quot;STOCK_VALUE&quot; &gt; CAST(CAST(&quot;TOTAL_STOCK&quot; AS DECIMAL(30, 2)) * CAST(&#x27;0.0001&#x27; AS DECIMAL(5, 4)) AS DECIMAL(35, 6))
+ORDER BY
+  &quot;STOCK_VALUE&quot; DESC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q12"><h2>Q12: shipping modes</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_shipmode VARCHAR,
+        l_commitdate DATE,
+        l_receiptdate DATE,
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_orderpriority VARCHAR
+        FROM TABLE(orders)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    l_shipmode := fct_lineitem[l_shipmode],
+    order_priority := o_key.RELATED(fct_orders[o_orderpriority]),
+    in_scope := (l_shipmode = &#x27;MAIL&#x27; OR l_shipmode = &#x27;SHIP&#x27;)
+    AND fct_lineitem[l_commitdate] &lt; fct_lineitem[l_receiptdate]
+    AND fct_lineitem[l_shipdate] &lt; fct_lineitem[l_commitdate]
+    AND fct_lineitem[l_receiptdate] &gt;= DATE &#x27;1994-01-01&#x27;
+    AND fct_lineitem[l_receiptdate] &lt; DATE &#x27;1995-01-01&#x27;,
+    is_high := order_priority IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;),
+    high_line_count := COALESCE(
+        SUM(1e0) FILTER (WHERE in_scope AND is_high) GROUP BY (l_shipmode),
+        0e0
+    ),
+    low_line_count := COALESCE(
+        SUM(1e0) FILTER (WHERE in_scope AND NOT is_high) GROUP BY (l_shipmode),
+        0e0
+    )
+RETURN
+    l_shipmode,
+    high_line_count,
+    low_line_count
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE high_line_count &gt;.5 0e0 OR low_line_count &gt;.5 0e0
+ORDER BY l_shipmode
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 20.4 ms, official 10.62 ms, ratio 1.94x (from 1.9203x to 1.9927x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    l_shipmode,
+    sum( CASE WHEN o_orderpriority = &#x27;1-URGENT&#x27; OR o_orderpriority = &#x27;2-HIGH&#x27; THEN 1 ELSE 0 END) AS high_line_count,
+    sum( CASE WHEN o_orderpriority &lt;&gt; &#x27;1-URGENT&#x27; AND o_orderpriority &lt;&gt; &#x27;2-HIGH&#x27; THEN 1 ELSE 0 END) AS low_line_count
+FROM
+    orders,
+    lineitem
+WHERE
+    o_orderkey = l_orderkey
+    AND l_shipmode IN (&#x27;MAIL&#x27;, &#x27;SHIP&#x27;)
+    AND l_commitdate &lt; l_receiptdate
+    AND l_shipdate &lt; l_commitdate
+    AND l_receiptdate &gt;= CAST(&#x27;1994-01-01&#x27; AS date)
+    AND l_receiptdate &lt; CAST(&#x27;1995-01-01&#x27; AS date)
+GROUP BY
+    (l_shipmode)
+ORDER BY
+    l_shipmode
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    CAST(O_ORDERKEY AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    O_ORDERPRIORITY
+  FROM orders
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(lineitem_ck.L_SHIPMODE AS TEXT) AS &quot;L_SHIPMODE&quot;,
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(CAST(&#x27;1.0&#x27; AS DOUBLE)) FILTER(WHERE
+          (
+            (
+              (
+                (
+                  (
+                    (
+                      CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                      OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                    )
+                    AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+                  )
+                  AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+                )
+                AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+              )
+              AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+            )
+            AND (
+              NOT (
+                CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+              )
+            )
+          )) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_NWNY7PR4[FEATURE_OR_FIELD_DF8C28U2]. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&#x27;1.0&#x27; AS DOUBLE)) FILTER(WHERE
+        (
+          (
+            (
+              (
+                (
+                  (
+                    CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                    OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                  )
+                  AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+                )
+                AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+              )
+              AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+            )
+            AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+          )
+          AND (
+            NOT (
+              CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+            )
+          )
+        )) AS DOUBLE)
+    END AS &quot;AGGREGATE_NWNY7PR4__feature_or_field_df8c28u2&quot;,
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(CAST(&#x27;1.0&#x27; AS DOUBLE)) FILTER(WHERE
+          (
+            (
+              (
+                (
+                  (
+                    (
+                      CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                      OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                    )
+                    AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+                  )
+                  AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+                )
+                AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+              )
+              AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+            )
+            AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+          )) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_NWNY7PR4[FEATURE_OR_FIELD_MDAAKQXZ]. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&#x27;1.0&#x27; AS DOUBLE)) FILTER(WHERE
+        (
+          (
+            (
+              (
+                (
+                  (
+                    CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                    OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                  )
+                  AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+                )
+                AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+              )
+              AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+            )
+            AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+          )
+          AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+        )) AS DOUBLE)
+    END AS &quot;AGGREGATE_NWNY7PR4__feature_or_field_mdaakqxz&quot;
+  FROM lineitem_ck
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w2&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  WHERE
+    (
+      (
+        (
+          (
+            (
+              CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+              OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+            )
+            AND (
+              CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+            )
+          )
+          AND (
+            CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+          )
+        )
+        AND (
+          CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+        )
+      )
+      AND (
+        CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+      )
+    )
+    AND (
+      (
+        (
+          (
+            (
+              (
+                (
+                  CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                  OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                )
+                AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+              )
+              AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+            )
+            AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+          )
+          AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+        )
+        AND (
+          NOT (
+            CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+          )
+        )
+      )
+      OR (
+        (
+          (
+            (
+              (
+                (
+                  CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;MAIL&#x27;
+                  OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;SHIP&#x27;
+                )
+                AND CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+              )
+              AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(lineitem_ck.L_COMMITDATE AS DATE)
+            )
+            AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+          )
+          AND CAST(lineitem_ck.L_RECEIPTDATE AS DATE) &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+        )
+        AND CAST(&quot;FCT_ORDERS&quot;.O_ORDERPRIORITY AS TEXT) IN (&#x27;1-URGENT&#x27;, &#x27;2-HIGH&#x27;)
+      )
+    )
+  GROUP BY
+    CAST(lineitem_ck.L_SHIPMODE AS TEXT)
+), step_high_line_count__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;AGGREGATE_NWNY7PR4__feature_or_field_mdaakqxz&quot; AS DOUBLE),
+      CAST(&#x27;0.0&#x27; AS DOUBLE)
+    ) AS &quot;HIGH_LINE_COUNT&quot;,
+    COALESCE(
+      CAST(&quot;AGGREGATE_NWNY7PR4__feature_or_field_df8c28u2&quot; AS DOUBLE),
+      CAST(&#x27;0.0&#x27; AS DOUBLE)
+    ) AS &quot;LOW_LINE_COUNT&quot;,
+    &quot;L_SHIPMODE&quot;,
+    &quot;AGGREGATE_NWNY7PR4__feature_or_field_df8c28u2&quot; AS &quot;AGGREGATE_NWNY7PR4__feature_or_field_df8c28u2&quot;,
+    &quot;AGGREGATE_NWNY7PR4__feature_or_field_mdaakqxz&quot; AS &quot;AGGREGATE_NWNY7PR4__feature_or_field_mdaakqxz&quot;
+  FROM CTE_3_aggregation__w0
+)
+SELECT
+  &quot;L_SHIPMODE&quot;,
+  &quot;HIGH_LINE_COUNT&quot;,
+  &quot;LOW_LINE_COUNT&quot;
+FROM step_high_line_count__w0
+WHERE
+  (
+    CASE
+      WHEN TRY_CAST(&quot;HIGH_LINE_COUNT&quot; AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.0&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN &quot;HIGH_LINE_COUNT&quot; &gt; CAST(&#x27;0.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(&quot;HIGH_LINE_COUNT&quot; AS DECIMAL(38, 5)) &gt; TRY_CAST(CAST(&#x27;0.0&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END
+    OR CASE
+      WHEN TRY_CAST(&quot;LOW_LINE_COUNT&quot; AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.0&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN &quot;LOW_LINE_COUNT&quot; &gt; CAST(&#x27;0.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(&quot;LOW_LINE_COUNT&quot; AS DECIMAL(38, 5)) &gt; TRY_CAST(CAST(&#x27;0.0&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END
+  )
+ORDER BY
+  &quot;L_SHIPMODE&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q13"><h2>Q13: customer distribution</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    customers := fm.tpch_dbgen.customers,
+    orders := fm.tpch_dbgen.orders,
+    c_custkey := INPUT(BIGINT#customers),
+    o_orderkey := INPUT(BIGINT#orders),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_comment VARCHAR
+        FROM TABLE(orders)
+    ),
+    order_count := COALESCE(
+        c_custkey.RELATED(
+            COUNT()
+            FILTER (WHERE NOT(fct_orders[o_comment] LIKE &#x27;%special%requests%&#x27;))
+            GROUP BY (fct_orders[o_custkey])
+        ),
+        0
+    ),
+    c_count := order_count,
+    custdist := COUNT() GROUP BY (c_count)
+RETURN
+    c_count,
+    custdist
+FOR
+    c_custkey := @BIND_KEYSET(fm.tpch_dbgen.customers_all),
+    NESTED o_orderkey := @BIND_KEYSET(fm.tpch_dbgen.orders_all)
+ORDER BY
+    custdist DESC,
+    c_count DESC
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 45.84 ms, official 30.47 ms, ratio 1.50x (from 1.492x to 1.5328x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    c_count,
+    COUNT() AS custdist
+FROM
+    (
+        SELECT
+            c_custkey,
+            count(o_orderkey)
+        FROM
+            customer LEFT OUTER JOIN orders ON c_custkey = o_custkey AND o_comment NOT LIKE &#x27;%special%requests%&#x27;
+        GROUP BY
+            (c_custkey)
+    ) AS c_orders (c_custkey, c_count)
+GROUP BY
+    (c_count)
+ORDER BY
+    custdist DESC,
+    c_count DESC
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH step_c_custkey_2__w2 AS (
+  SELECT
+    CAST(c_custkey AS BIGINT) AS &quot;C_CUSTKEY&quot;
+  FROM customer
+), step_unnamed_feature_7qazvc__w1 AS (
+  SELECT
+    (
+      NOT (
+        CAST(O_COMMENT AS TEXT) LIKE &#x27;%special%requests%&#x27;
+      )
+    ) AS &quot;UNNAMED_FEATURE_7QAZVC&quot;,
+    CAST(O_CUSTKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_2DT6C5&quot;
+  FROM orders
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;C_CUSTKEY&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_4FY7F6MK&quot;
+  FROM (
+    SELECT
+      _fm_fa_h.&quot;UNNAMED_FEATURE_2DT6C5&quot; AS _fm_fa_p0,
+      CAST(COUNT(*) FILTER(WHERE
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7QAZVC&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_RGBON_A_4FY7F6MK&quot;
+    FROM step_unnamed_feature_7qazvc__w1 AS _fm_fa_h
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;C_CUSTKEY&quot; AS _fm_fa_p0
+      FROM step_c_custkey_2__w2 AS step_c_custkey
+    ) AS _fm_fa_k
+      ON _fm_fa_h.&quot;UNNAMED_FEATURE_2DT6C5&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      _fm_fa_h.&quot;UNNAMED_FEATURE_7QAZVC&quot;
+    GROUP BY
+      _fm_fa_h.&quot;UNNAMED_FEATURE_2DT6C5&quot;
+  ) AS _fm_fa_g
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      CASE
+        WHEN prev.&quot;C_CUSTKEY&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_4FY7F6MK&quot;, 0)
+      END,
+      CAST(0 AS BIGINT)
+    ) AS &quot;C_COUNT&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;CUSTDIST&quot;
+  FROM step_c_custkey_2__w2 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;C_CUSTKEY&quot; = base_agg.&quot;C_CUSTKEY&quot;
+  GROUP BY
+    COALESCE(
+      CASE
+        WHEN prev.&quot;C_CUSTKEY&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_4FY7F6MK&quot;, 0)
+      END,
+      CAST(0 AS BIGINT)
+    )
+)
+SELECT
+  &quot;C_COUNT&quot;,
+  &quot;CUSTDIST&quot;
+FROM CTE_4_aggregation__w0
+ORDER BY
+  &quot;CUSTDIST&quot; DESC,
+  &quot;C_COUNT&quot; DESC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q14"><h2>Q14: promotion effect</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    parts := fm.tpch_dbgen.parts,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    p_partkey := INPUT(BIGINT#parts),
+    fct := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_partkey BIGINT#parts,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_type VARCHAR
+        FROM TABLE(part)
+    ),
+    shipdate := fct[l_shipdate],
+    in_period := shipdate &gt;= DATE &#x27;1995-09-01&#x27; AND shipdate &lt; DATE &#x27;1995-10-01&#x27;,
+    line_revenue := fct[l_extendedprice] * (1 - fct[l_discount]),
+    part_type := fct[l_partkey].RELATED(dim_part[p_type]),
+    is_promo := part_type LIKE &#x27;PROMO%&#x27;,
+    promo_sum := COALESCE(
+        SUM(line_revenue) FILTER (WHERE is_promo AND in_period),
+        0.0
+    ),
+    total_sum := SUM(line_revenue) FILTER (WHERE in_period),
+    promo_revenue := promo_sum / total_sum * 100e0
+RETURN
+    promo_revenue
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 12.48 ms, official 9.09 ms, ratio 1.37x (from 1.1952x to 1.3962x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    100.00 * sum( CASE WHEN p_type LIKE &#x27;PROMO%&#x27; THEN l_extendedprice * (1 - l_discount) ELSE 0 END) / sum(l_extendedprice * (1 - l_discount)) AS promo_revenue
+FROM
+    lineitem,
+    part
+WHERE
+    l_partkey = p_partkey
+    AND l_shipdate &gt;= date &#x27;1995-09-01&#x27;
+    AND l_shipdate &lt; CAST(&#x27;1995-10-01&#x27; AS date)
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_TYPE
+  FROM part
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    {&#x27;feature_or_field_jg2zswrr&#x27;: CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) FILTER(WHERE
+      (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-09-01&#x27; AS DATE)
+        AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-10-01&#x27; AS DATE)
+      )) AS DECIMAL(38, 4)), &#x27;feature_or_field_2ep8j2a8&#x27;: CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) FILTER(WHERE
+      (
+        CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) LIKE &#x27;PROMO%&#x27;
+        AND (
+          CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-09-01&#x27; AS DATE)
+          AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-10-01&#x27; AS DATE)
+        )
+      )) AS DECIMAL(38, 4))} AS &quot;AGGREGATE_THA2H1DY&quot;
+  FROM lineitem_ck
+  LEFT JOIN &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+  WHERE
+    (
+      (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-09-01&#x27; AS DATE)
+      )
+      AND (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-10-01&#x27; AS DATE)
+      )
+    )
+    AND (
+      (
+        CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-09-01&#x27; AS DATE)
+        AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-10-01&#x27; AS DATE)
+      )
+      OR (
+        CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) LIKE &#x27;PROMO%&#x27;
+        AND (
+          CAST(lineitem_ck.L_SHIPDATE AS DATE) &gt;= CAST(&#x27;1995-09-01&#x27; AS DATE)
+          AND CAST(lineitem_ck.L_SHIPDATE AS DATE) &lt; CAST(&#x27;1995-10-01&#x27; AS DATE)
+        )
+      )
+    )
+), step_unnamed_feature_315thc__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_2&quot;)
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with PROMO_SUM / TOTAL_SUM. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_315THC&quot;,
+    &quot;PROMO_SUM&quot;,
+    &quot;AGGREGATE_THA2H1DY&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;_FM_SHARED_3&quot; IS NULL OR &quot;PROMO_SUM&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT &quot;_FM_SHARED_3&quot; &lt;&gt; 0
+        THEN ERROR(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with PROMO_SUM / TOTAL_SUM. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&quot;PROMO_SUM&quot; AS DOUBLE) / CAST(&quot;_FM_SHARED_3&quot; AS DOUBLE) AS DOUBLE)
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        COALESCE(
+          CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2ep8j2a8&quot; AS DECIMAL(38, 4)),
+          CAST(&#x27;0.0&#x27; AS DECIMAL(2, 1))
+        ) AS &quot;PROMO_SUM&quot;,
+        &quot;AGGREGATE_THA2H1DY&quot;,
+        CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_jg2zswrr&quot; AS DECIMAL(38, 4)) AS &quot;_FM_SHARED_3&quot;
+      FROM CTE_3_aggregation__w0
+    ) AS step_promo_sum__w0
+  ) AS step_promo_sum__w0
+)
+SELECT
+  CASE
+    WHEN NOT ISFINITE(&quot;_FM_SHARED_1&quot;)
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature PROMO_REVENUE. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE &quot;_FM_SHARED_1&quot;
+  END AS &quot;PROMO_REVENUE&quot;
+FROM (
+  SELECT
+    *,
+    CAST(&quot;UNNAMED_FEATURE_315THC&quot; * CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE) AS &quot;_FM_SHARED_1&quot;
+  FROM step_unnamed_feature_315thc__w0
+) AS step_unnamed_feature_315thc__w0
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q15"><h2>Q15: top supplier</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    suppliers := fm.tpch_dbgen.suppliers,
+    lineitems := fm.tpch_dbgen.lineitems,
+    s_suppkey := INPUT(BIGINT#suppliers),
+    lineitem_id := INPUT(BIGINT#lineitems),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_name VARCHAR,
+        s_address VARCHAR,
+        s_phone VARCHAR
+        FROM TABLE(supplier)
+    ),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_suppkey BIGINT#suppliers,
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    s_name := dim_supplier[s_name],
+    s_address := dim_supplier[s_address].TRIM(),
+    s_phone := dim_supplier[s_phone],
+    in_window := fct_lineitem[l_shipdate] &gt;= DATE &#x27;1996-01-01&#x27;
+    AND fct_lineitem[l_shipdate] &lt; DATE &#x27;1996-04-01&#x27;,
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    total_revenue := s_suppkey.RELATED(
+        SUM(line_revenue)
+        FILTER (WHERE in_window)
+        GROUP BY (fct_lineitem[l_suppkey])
+    ),
+    max_revenue := MAX(total_revenue) OVER ()
+RETURN
+    s_suppkey,
+    s_name,
+    s_address,
+    s_phone,
+    total_revenue
+FOR
+    s_suppkey := @BIND_KEYSET(fm.tpch_dbgen.suppliers_all),
+    NESTED lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE total_revenue = max_revenue
+ORDER BY s_suppkey
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 9.99 ms, official 6.0 ms, ratio 1.66x (from 1.6344x to 1.6757x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>WITH revenue AS (
+        SELECT
+            l_suppkey AS supplier_no,
+            sum(l_extendedprice * (1 - l_discount)) AS total_revenue
+        FROM
+            lineitem
+        WHERE
+            l_shipdate &gt;= CAST(&#x27;1996-01-01&#x27; AS date)
+            AND l_shipdate &lt; CAST(&#x27;1996-04-01&#x27; AS date)
+        GROUP BY
+            (supplier_no)
+    )
+SELECT
+    s_suppkey,
+    s_name,
+    TRIM(s_address) AS s_address,
+    s_phone,
+    total_revenue
+FROM
+    supplier,
+    revenue
+WHERE
+    s_suppkey = supplier_no
+    AND total_revenue = (
+        SELECT
+            max(total_revenue)
+        FROM
+            revenue
+    )
+ORDER BY
+    s_suppkey
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH step_lineitem_id__w1 AS (
+  SELECT
+    CAST(LINEITEM_ID AS BIGINT) AS &quot;LINEITEM_ID&quot;,
+    CAST(L_DISCOUNT AS DECIMAL(15, 2)) AS &quot;UNNAMED_FEATURE_2GGU3X&quot;,
+    CAST(L_SHIPDATE AS DATE) AS &quot;UNNAMED_FEATURE_2RCNAD&quot;,
+    CAST(L_EXTENDEDPRICE AS DECIMAL(15, 2)) AS &quot;UNNAMED_FEATURE_PJEGFM&quot;,
+    CAST(L_SUPPKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_PZADXH&quot;
+  FROM lineitem_ck
+), step_line_revenue__w1 AS (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_PJEGFM&quot; * CAST(CAST(1 AS DECIMAL(1, 0)) - &quot;UNNAMED_FEATURE_2GGU3X&quot; AS DECIMAL(16, 2)) AS DECIMAL(18, 4)) AS &quot;LINE_REVENUE&quot;,
+    &quot;UNNAMED_FEATURE_2RCNAD&quot; &gt;= CAST(&#x27;1996-01-01&#x27; AS DATE) AS &quot;UNNAMED_FEATURE_7NK7YX&quot;,
+    &quot;UNNAMED_FEATURE_2RCNAD&quot; &lt; CAST(&#x27;1996-04-01&#x27; AS DATE) AS &quot;UNNAMED_FEATURE_PHTY9J&quot;,
+    &quot;UNNAMED_FEATURE_PZADXH&quot;
+  FROM step_lineitem_id__w1
+), step_in_window__w1 AS (
+  SELECT
+    (
+      &quot;UNNAMED_FEATURE_7NK7YX&quot; AND &quot;UNNAMED_FEATURE_PHTY9J&quot;
+    ) AS &quot;IN_WINDOW&quot;,
+    &quot;LINE_REVENUE&quot;,
+    &quot;UNNAMED_FEATURE_7NK7YX&quot;,
+    &quot;UNNAMED_FEATURE_PHTY9J&quot;,
+    &quot;UNNAMED_FEATURE_PZADXH&quot;
+  FROM step_line_revenue__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;S_SUPPKEY&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_645FD3CW&quot;
+  FROM (
+    SELECT
+      _fm_fa_h.&quot;UNNAMED_FEATURE_PZADXH&quot; AS _fm_fa_p0,
+      CAST(SUM(_fm_fa_h.&quot;LINE_REVENUE&quot;) FILTER(WHERE
+        _fm_fa_h.&quot;IN_WINDOW&quot;) AS DECIMAL(38, 4)) AS &quot;UNNAMED_FEATURE_RGBON_A_645FD3CW&quot;
+    FROM step_in_window__w1 AS _fm_fa_h
+    INNER JOIN (
+      SELECT
+        CAST(s_suppkey AS BIGINT) AS _fm_fa_p0
+      FROM supplier
+    ) AS _fm_fa_k
+      ON _fm_fa_h.&quot;UNNAMED_FEATURE_PZADXH&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      _fm_fa_h.&quot;UNNAMED_FEATURE_PHTY9J&quot; AND _fm_fa_h.&quot;UNNAMED_FEATURE_7NK7YX&quot;
+    GROUP BY
+      _fm_fa_h.&quot;UNNAMED_FEATURE_PZADXH&quot;
+  ) AS _fm_fa_g
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    CAST(supplier.S_NAME AS TEXT) AS &quot;S_NAME&quot;,
+    CAST(supplier.S_PHONE AS TEXT) AS &quot;S_PHONE&quot;,
+    CAST(supplier.S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    CAST(supplier.S_ADDRESS AS TEXT) AS &quot;UNNAMED_FEATURE_PHQ42D&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RGBON_A_645FD3CW&quot; AS &quot;TOTAL_REVENUE&quot;
+  FROM (
+    SELECT
+      *
+    FROM supplier
+  ) AS supplier
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(supplier.S_SUPPKEY AS BIGINT) = base_agg.&quot;S_SUPPKEY&quot;
+), step_max_revenue__w0 AS (
+  SELECT
+    CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DECIMAL(38, 4)) AS &quot;MAX_REVENUE&quot;,
+    &quot;S_NAME&quot;,
+    &quot;S_PHONE&quot;,
+    &quot;S_SUPPKEY&quot;,
+    &quot;TOTAL_REVENUE&quot;,
+    &quot;UNNAMED_FEATURE_PHQ42D&quot;
+  FROM CTE_2__w0
+  CROSS JOIN (
+    SELECT
+      MAX(&quot;TOTAL_REVENUE&quot;) AS &quot;_fm_global_0&quot;
+    FROM CTE_2__w0
+  ) AS &quot;_fm_global&quot;
+)
+SELECT
+  &quot;S_SUPPKEY&quot;,
+  &quot;S_NAME&quot;,
+  CASE
+    WHEN CONTAINS(&#x27; 	
+&#x27;, LEFT(&quot;UNNAMED_FEATURE_PHQ42D&quot;, 1))
+    OR CONTAINS(&#x27; 	
+&#x27;, RIGHT(&quot;UNNAMED_FEATURE_PHQ42D&quot;, 1))
+    THEN REGEXP_REPLACE(&quot;UNNAMED_FEATURE_PHQ42D&quot;, &#x27;^[ \t\n\r]+|[ \t\n\r]+$&#x27;, &#x27;&#x27;, &#x27;g&#x27;)
+    ELSE &quot;UNNAMED_FEATURE_PHQ42D&quot;
+  END AS &quot;S_ADDRESS&quot;,
+  &quot;S_PHONE&quot;,
+  &quot;TOTAL_REVENUE&quot;
+FROM step_max_revenue__w0
+WHERE
+  &quot;TOTAL_REVENUE&quot; = &quot;MAX_REVENUE&quot;
+ORDER BY
+  &quot;S_SUPPKEY&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q16"><h2>Q16: parts supplier</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    parts := fm.tpch_dbgen.parts,
+    partsupp := fm.tpch_dbgen.partsupp,
+    suppliers := fm.tpch_dbgen.suppliers,
+    partsupp_id := INPUT(BIGINT#partsupp),
+    p_partkey := INPUT(BIGINT#parts),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    fct_partsupp := EXTERNAL_COLUMNS(
+        partsupp_id BIGINT#partsupp BIND TO partsupp_id,
+        ps_partkey BIGINT#parts,
+        ps_suppkey BIGINT#suppliers
+        FROM TABLE(partsupp_ck)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_brand VARCHAR,
+        p_type VARCHAR,
+        p_size BIGINT
+        FROM TABLE(part)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_comment VARCHAR
+        FROM TABLE(supplier)
+    ),
+    part_key := fct_partsupp[ps_partkey],
+    supp_key := fct_partsupp[ps_suppkey],
+    p_brand := part_key.RELATED(dim_part[p_brand]),
+    p_type := part_key.RELATED(dim_part[p_type]),
+    p_size := part_key.RELATED(dim_part[p_size]),
+    in_size := p_size IN (49, 14, 23, 45, 19, 3, 36, 9),
+    has_complaints := COALESCE(
+        supp_key.RELATED(dim_supplier[s_comment] LIKE &#x27;%Customer%Complaints%&#x27;),
+        FALSE
+    ),
+    supplier_cnt := COUNT(DISTINCT supp_key)
+    FILTER (WHERE NOT has_complaints)
+    GROUP BY (p_brand, p_type, p_size)
+RETURN
+    p_brand,
+    p_type,
+    p_size,
+    supplier_cnt
+FOR
+    partsupp_id := @BIND_KEYSET(fm.tpch_dbgen.partsupp_all)
+WHERE p_brand &lt;&gt; &#x27;Brand#45&#x27; AND NOT(p_type LIKE &#x27;MEDIUM POLISHED%&#x27;) AND in_size
+AND supplier_cnt &gt; 0
+ORDER BY
+    supplier_cnt DESC,
+    p_brand,
+    p_type,
+    p_size
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 13.46 ms, official 12.42 ms, ratio 1.05x (from 1.0506x to 1.1069x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    p_brand,
+    p_type,
+    p_size,
+    count(DISTINCT ps_suppkey) AS supplier_cnt
+FROM
+    partsupp,
+    part
+WHERE
+    p_partkey = ps_partkey
+    AND p_brand &lt;&gt; &#x27;Brand#45&#x27;
+    AND p_type NOT LIKE &#x27;MEDIUM POLISHED%&#x27;
+    AND p_size IN (49, 14, 23, 45, 19, 3, 36, 9)
+    AND ps_suppkey NOT IN (
+        SELECT
+            s_suppkey
+        FROM
+            supplier
+        WHERE
+            s_comment LIKE &#x27;%Customer%Complaints%&#x27;
+    )
+GROUP BY
+    (p_brand, p_type),
+    p_size
+ORDER BY
+    supplier_cnt DESC,
+    p_brand,
+    p_type,
+    p_size
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w3&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_BRAND,
+    P_TYPE,
+    P_SIZE
+  FROM part
+), CTE_4_base_related__w0 AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    CAST(S_COMMENT AS TEXT) LIKE &#x27;%Customer%Complaints%&#x27; AS &quot;UNNAMED_FEATURE_2G9UQS&quot;
+  FROM supplier
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) AS &quot;P_BRAND&quot;,
+    CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) AS &quot;P_TYPE&quot;,
+    CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS &quot;P_SIZE&quot;,
+    CAST(COUNT(DISTINCT CAST(partsupp_ck.PS_SUPPKEY AS BIGINT)) AS BIGINT) AS &quot;SUPPLIER_CNT&quot;
+  FROM partsupp_ck
+  JOIN &quot;_fm_isolated_DIM_PART_QUERY__w3&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(partsupp_ck.PS_PARTKEY AS BIGINT)
+  LEFT JOIN CTE_4_base_related__w0 AS base_rel
+    ON CAST(partsupp_ck.PS_SUPPKEY AS BIGINT) = base_rel.&quot;S_SUPPKEY&quot;
+  WHERE
+    (
+      (
+        CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) &lt;&gt; &#x27;Brand#45&#x27;
+        AND (
+          NOT (
+            CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT) LIKE &#x27;MEDIUM POLISHED%&#x27;
+          )
+        )
+      )
+      AND (
+        CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) IN (
+          CAST(49 AS BIGINT),
+          CAST(14 AS BIGINT),
+          CAST(23 AS BIGINT),
+          CAST(45 AS BIGINT),
+          CAST(19 AS BIGINT),
+          CAST(3 AS BIGINT),
+          CAST(36 AS BIGINT),
+          CAST(9 AS BIGINT)
+        )
+      )
+    )
+    AND (
+      NOT COALESCE(
+        CASE
+          WHEN base_rel.&quot;S_SUPPKEY&quot; IS NULL
+          THEN NULL
+          ELSE base_rel.&quot;UNNAMED_FEATURE_2G9UQS&quot;
+        END,
+        FALSE
+      )
+    )
+  GROUP BY
+    CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT),
+    CAST(&quot;DIM_PART&quot;.P_TYPE AS TEXT),
+    CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT)
+)
+SELECT
+  &quot;P_BRAND&quot;,
+  &quot;P_TYPE&quot;,
+  &quot;P_SIZE&quot;,
+  &quot;SUPPLIER_CNT&quot;
+FROM CTE_6_aggregation__w0
+WHERE
+  (
+    &quot;SUPPLIER_CNT&quot; &gt; CAST(0 AS BIGINT)
+  )
+ORDER BY
+  &quot;SUPPLIER_CNT&quot; DESC,
+  &quot;P_BRAND&quot; ASC,
+  &quot;P_TYPE&quot; ASC,
+  &quot;P_SIZE&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q17"><h2>Q17: small quantity</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    parts := fm.tpch_dbgen.parts,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    p_partkey := INPUT(BIGINT#parts),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_partkey BIGINT#parts,
+        l_quantity DECIMAL(15,2),
+        l_extendedprice DECIMAL(15,2)
+        FROM TABLE(lineitem_ck)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_brand VARCHAR,
+        p_container VARCHAR
+        FROM TABLE(part)
+    ),
+    part_brand := fct_lineitem[l_partkey].RELATED(dim_part[p_brand]),
+    part_container := fct_lineitem[l_partkey].RELATED(dim_part[p_container]),
+    is_target_part := part_brand = &#x27;Brand#23&#x27; AND part_container = &#x27;MED BOX&#x27;,
+    qty := fct_lineitem[l_quantity],
+    price := fct_lineitem[l_extendedprice],
+    part_fk := fct_lineitem[l_partkey],
+    avg_qty := AVG(qty) OVER (PARTITION BY part_fk),
+    is_small := qty::DOUBLE &lt;.9 (0.2e0 * avg_qty) AND is_target_part,
+    avg_yearly := SUM(price) FILTER (WHERE is_small) / 7
+RETURN
+    avg_yearly
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 8.03 ms, official 9.13 ms, ratio 0.88x (from 0.8489x to 0.8914x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    sum(l_extendedprice) / 7.0 AS avg_yearly
+FROM
+    lineitem,
+    part
+WHERE
+    p_partkey = l_partkey
+    AND p_brand = &#x27;Brand#23&#x27;
+    AND p_container = &#x27;MED BOX&#x27;
+    AND l_quantity &lt; (
+        SELECT
+            0.2 * avg(l_quantity)
+        FROM
+            lineitem
+        WHERE
+            l_partkey = p_partkey
+    )
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  UNNAMED_FEATURE_2DBGXD := SUM(PRICE) FILTER (WHERE IS_SMALL)
+  UNNAMED_FEATURE_2YDGTZ := 0.2e0 * AVG_QTY
+*/
+
+WITH &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_BRAND,
+    P_CONTAINER
+  FROM part
+), step_part_fk__w0 AS (
+  SELECT
+    CAST(lineitem_ck.L_PARTKEY AS BIGINT) AS &quot;PART_FK&quot;,
+    CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) AS &quot;PRICE&quot;,
+    CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) AS &quot;QTY&quot;,
+    CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) AS &quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot;,
+    CAST(&quot;DIM_PART&quot;.P_CONTAINER AS TEXT) AS &quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot;
+  FROM lineitem_ck
+  LEFT JOIN &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+), step_avg_qty__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(AVG(&quot;QTY&quot;) OVER (PARTITION BY &quot;PART_FK&quot;) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_QTY. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(AVG(&quot;QTY&quot;) OVER (PARTITION BY &quot;PART_FK&quot;) AS DOUBLE)
+    END AS &quot;AVG_QTY&quot;,
+    &quot;PRICE&quot;,
+    &quot;QTY&quot;,
+    &quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot; AS &quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot;,
+    &quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot; AS &quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot;
+  FROM step_part_fk__w0
+  WHERE
+    CAST(&quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot; AS TEXT) = &#x27;Brand#23&#x27;
+    AND (
+      CAST(&quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot; AS TEXT) = &#x27;MED BOX&#x27;
+    )
+), step_unnamed_feature_2ydgtz__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(CAST(&#x27;0.2&#x27; AS DOUBLE) * &quot;AVG_QTY&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 0.2e0 * AVG_QTY. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(&#x27;0.2&#x27; AS DOUBLE) * &quot;AVG_QTY&quot; AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2YDGTZ&quot;,
+    &quot;AVG_QTY&quot;,
+    &quot;PRICE&quot;,
+    &quot;QTY&quot;,
+    &quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot; AS &quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot;,
+    &quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot; AS &quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot;
+  FROM step_avg_qty__w0
+), step_is_small__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN TRY_CAST(CAST(&quot;QTY&quot; AS DOUBLE) AS DECIMAL(38, 9)) IS NULL
+        OR TRY_CAST(&quot;UNNAMED_FEATURE_2YDGTZ&quot; AS DECIMAL(38, 9)) IS NULL
+        THEN CAST(&quot;QTY&quot; AS DOUBLE) &lt; &quot;UNNAMED_FEATURE_2YDGTZ&quot;
+        ELSE TRY_CAST(CAST(&quot;QTY&quot; AS DOUBLE) AS DECIMAL(38, 9)) &lt; TRY_CAST(&quot;UNNAMED_FEATURE_2YDGTZ&quot; AS DECIMAL(38, 9))
+      END
+      AND (
+        CAST(&quot;RELATED_BATCH_2JASJB1B__related_batch_24uxn2gq&quot; AS TEXT) = &#x27;Brand#23&#x27;
+        AND CAST(&quot;RELATED_BATCH_2JASJB1B__related_batch_uhm92yf1&quot; AS TEXT) = &#x27;MED BOX&#x27;
+      )
+    ) AS &quot;IS_SMALL&quot;,
+    &quot;PRICE&quot;
+  FROM step_unnamed_feature_2ydgtz__w0
+  WHERE
+    CASE
+      WHEN TRY_CAST(CAST(&quot;QTY&quot; AS DOUBLE) AS DECIMAL(38, 9)) IS NULL
+      OR TRY_CAST(&quot;UNNAMED_FEATURE_2YDGTZ&quot; AS DECIMAL(38, 9)) IS NULL
+      THEN CAST(&quot;QTY&quot; AS DOUBLE) &lt; &quot;UNNAMED_FEATURE_2YDGTZ&quot;
+      ELSE TRY_CAST(CAST(&quot;QTY&quot; AS DOUBLE) AS DECIMAL(38, 9)) &lt; TRY_CAST(&quot;UNNAMED_FEATURE_2YDGTZ&quot; AS DECIMAL(38, 9))
+    END
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(&quot;PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_2DBGXD&quot;
+  FROM step_is_small__w0
+  WHERE
+    &quot;IS_SMALL&quot;
+)
+SELECT
+  CAST(CAST(&quot;UNNAMED_FEATURE_2DBGXD&quot; AS DOUBLE) / CAST(CAST(7 AS BIGINT) AS DOUBLE) AS DOUBLE) AS &quot;AVG_YEARLY&quot;
+FROM CTE_7_aggregation__w0
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q18"><h2>Q18: large volume</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    orders := fm.tpch_dbgen.orders,
+    customers := fm.tpch_dbgen.customers,
+    c_custkey := INPUT(BIGINT#customers),
+    lineitems := fm.tpch_dbgen.lineitems,
+    o_orderkey := INPUT(BIGINT#orders),
+    lineitem_id := INPUT(BIGINT#lineitems),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_name VARCHAR
+        FROM TABLE(customer)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers,
+        o_orderdate DATE,
+        o_totalprice DECIMAL(15,2)
+        FROM TABLE(orders)
+    ),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_quantity DECIMAL(15,2)
+        FROM TABLE(lineitem_ck)
+    ),
+    c_name := fct_orders[o_custkey].RELATED(dim_customer[c_name]),
+    c_custkey_out := fct_orders[o_custkey],
+    o_key := o_orderkey,
+    o_orderdate := fct_orders[o_orderdate],
+    o_totalprice := fct_orders[o_totalprice],
+    total_qty := o_orderkey.RELATED(
+        SUM(fct_lineitem[l_quantity]) GROUP BY (fct_lineitem[l_orderkey])
+    ),
+    qualifies := total_qty &gt; 300
+RETURN
+    c_name,
+    c_custkey_out,
+    o_key,
+    o_orderdate,
+    o_totalprice,
+    total_qty
+FOR
+    o_orderkey := @BIND_KEYSET(fm.tpch_dbgen.orders_all),
+    NESTED lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE qualifies
+ORDER BY
+    o_totalprice DESC,
+    o_orderdate
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 34.71 ms, official 17.65 ms, ratio 1.94x (from 1.8829x to 2.0486x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    c_name,
+    c_custkey,
+    o_orderkey,
+    o_orderdate,
+    o_totalprice,
+    sum(l_quantity)
+FROM
+    customer,
+    orders,
+    lineitem
+WHERE
+    o_orderkey IN (
+        SELECT
+            l_orderkey
+        FROM
+            lineitem
+        GROUP BY
+            (l_orderkey)
+        HAVING
+            sum(l_quantity) &gt; 300
+    )
+    AND c_custkey = o_custkey
+    AND o_orderkey = l_orderkey
+GROUP BY
+    (c_name, c_custkey),
+    o_orderkey,
+    o_orderdate,
+    o_totalprice
+ORDER BY
+    o_totalprice DESC,
+    o_orderdate
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w2&quot; AS (
+  SELECT
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;,
+    C_NAME
+  FROM customer
+), step_lineitem_id__w3 AS (
+  SELECT
+    CAST(LINEITEM_ID AS BIGINT) AS &quot;LINEITEM_ID&quot;,
+    CAST(L_QUANTITY AS DECIMAL(15, 2)) AS &quot;UNNAMED_FEATURE_2DB4TP&quot;,
+    CAST(L_ORDERKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_JXDTBM&quot;
+  FROM lineitem_ck
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;O_ORDERKEY&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_2FQQCE3F&quot;
+  FROM (
+    SELECT
+      _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot; AS _fm_fa_p0,
+      CAST(SUM(_fm_fa_h.&quot;UNNAMED_FEATURE_2DB4TP&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_RGBON_A_2FQQCE3F&quot;
+    FROM step_lineitem_id__w3 AS _fm_fa_h
+    INNER JOIN (
+      SELECT
+        CAST(o_orderkey AS BIGINT) AS _fm_fa_p0
+      FROM orders
+    ) AS _fm_fa_k
+      ON _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot; = _fm_fa_k._fm_fa_p0
+    GROUP BY
+      _fm_fa_h.&quot;UNNAMED_FEATURE_JXDTBM&quot;
+  ) AS _fm_fa_g
+), CTE_4__w0 AS (
+  SELECT
+    CAST(orders.O_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY_OUT&quot;,
+    CAST(orders.O_ORDERKEY AS BIGINT) AS &quot;O_KEY&quot;,
+    CAST(orders.O_ORDERDATE AS DATE) AS &quot;O_ORDERDATE&quot;,
+    CAST(orders.O_TOTALPRICE AS DECIMAL(15, 2)) AS &quot;O_TOTALPRICE&quot;,
+    CAST((
+      base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2FQQCE3F&quot; &gt; CAST(300 AS BIGINT)
+    ) AS BOOLEAN) AS &quot;QUALIFIES&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2FQQCE3F&quot; AS &quot;TOTAL_QTY&quot;,
+    CAST(&quot;DIM_CUSTOMER&quot;.C_NAME AS TEXT) AS &quot;C_NAME&quot;
+  FROM orders
+  JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(orders.O_ORDERKEY AS BIGINT) = base_agg.&quot;O_ORDERKEY&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_CUSTOMER_QUERY__w2&quot; AS &quot;DIM_CUSTOMER&quot;
+    ON &quot;DIM_CUSTOMER&quot;.&quot;C_CUSTKEY&quot; = CAST(orders.O_CUSTKEY AS BIGINT)
+  WHERE
+    base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2FQQCE3F&quot; &gt; CAST(300 AS BIGINT)
+)
+SELECT
+  &quot;C_NAME&quot;,
+  &quot;C_CUSTKEY_OUT&quot;,
+  &quot;O_KEY&quot;,
+  &quot;O_ORDERDATE&quot;,
+  &quot;O_TOTALPRICE&quot;,
+  &quot;TOTAL_QTY&quot;
+FROM CTE_4__w0
+ORDER BY
+  &quot;O_TOTALPRICE&quot; DESC,
+  &quot;O_ORDERDATE&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q19"><h2>Q19: discounted revenue</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    parts := fm.tpch_dbgen.parts,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    p_partkey := INPUT(BIGINT#parts),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_partkey BIGINT#parts,
+        l_quantity DECIMAL(15,2),
+        l_extendedprice DECIMAL(15,2),
+        l_discount DECIMAL(15,2),
+        l_shipmode VARCHAR,
+        l_shipinstruct VARCHAR
+        FROM TABLE(lineitem_ck)
+    ),
+    dim_part := EXTERNAL_COLUMNS(
+        p_partkey BIGINT#parts BIND TO p_partkey,
+        p_brand VARCHAR,
+        p_size BIGINT,
+        p_container VARCHAR
+        FROM TABLE(part)
+    ),
+    part_info := EXTEND(
+        ROW(fct_lineitem[l_partkey] AS p_partkey)
+        WITH dim_part[p_brand] AS p_brand,
+        dim_part[p_container] AS p_container,
+        dim_part[p_size] AS p_size
+        VIA p_partkey BIND TO p_partkey
+    ),
+    brand := part_info[p_brand],
+    container := part_info[p_container],
+    size := part_info[p_size],
+    qty := fct_lineitem[l_quantity],
+    shipmode := fct_lineitem[l_shipmode],
+    instruct := fct_lineitem[l_shipinstruct],
+    line_revenue := fct_lineitem[l_extendedprice]
+    * (1 - fct_lineitem[l_discount]),
+    air_ship := shipmode = &#x27;AIR&#x27; OR shipmode = &#x27;AIR REG&#x27;,
+    deliver := instruct = &#x27;DELIVER IN PERSON&#x27;,
+    cond1 := brand = &#x27;Brand#12&#x27;
+    AND container IN (&#x27;SM CASE&#x27;, &#x27;SM BOX&#x27;, &#x27;SM PACK&#x27;, &#x27;SM PKG&#x27;)
+    AND size &gt;= 1
+    AND size &lt;= 5
+    AND qty &gt;= 1
+    AND qty &lt;= 11
+    AND air_ship
+    AND deliver,
+    cond2 := brand = &#x27;Brand#23&#x27;
+    AND container IN (&#x27;MED BAG&#x27;, &#x27;MED BOX&#x27;, &#x27;MED PKG&#x27;, &#x27;MED PACK&#x27;)
+    AND size &gt;= 1
+    AND size &lt;= 10
+    AND qty &gt;= 10
+    AND qty &lt;= 20
+    AND air_ship
+    AND deliver,
+    cond3 := brand = &#x27;Brand#34&#x27;
+    AND container IN (&#x27;LG CASE&#x27;, &#x27;LG BOX&#x27;, &#x27;LG PACK&#x27;, &#x27;LG PKG&#x27;)
+    AND size &gt;= 1
+    AND size &lt;= 15
+    AND qty &gt;= 20
+    AND qty &lt;= 30
+    AND air_ship
+    AND deliver,
+    qualifies := cond1 OR cond2 OR cond3,
+    revenue := SUM(line_revenue) FILTER (WHERE qualifies)
+RETURN
+    revenue
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all),
+    NESTED p_partkey := @BIND_KEYSET(fm.tpch_dbgen.parts_all)
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 21.78 ms, official 18.68 ms, ratio 1.12x (from 1.1171x to 1.3312x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    sum(l_extendedprice * (1 - l_discount)) AS revenue
+FROM
+    lineitem,
+    part
+WHERE
+    (
+        p_partkey = l_partkey
+        AND p_brand = &#x27;Brand#12&#x27;
+        AND p_container IN (&#x27;SM CASE&#x27;, &#x27;SM BOX&#x27;, &#x27;SM PACK&#x27;, &#x27;SM PKG&#x27;)
+        AND l_quantity &gt;= 1
+        AND l_quantity &lt;= 1 + 10
+        AND p_size BETWEEN 1 AND 5
+        AND l_shipmode IN (&#x27;AIR&#x27;, &#x27;AIR REG&#x27;)
+        AND l_shipinstruct = &#x27;DELIVER IN PERSON&#x27;
+    )
+    OR (
+        p_partkey = l_partkey
+        AND p_brand = &#x27;Brand#23&#x27;
+        AND p_container IN (&#x27;MED BAG&#x27;, &#x27;MED BOX&#x27;, &#x27;MED PKG&#x27;, &#x27;MED PACK&#x27;)
+        AND l_quantity &gt;= 10
+        AND l_quantity &lt;= 10 + 10
+        AND p_size BETWEEN 1 AND 10
+        AND l_shipmode IN (&#x27;AIR&#x27;, &#x27;AIR REG&#x27;)
+        AND l_shipinstruct = &#x27;DELIVER IN PERSON&#x27;
+    )
+    OR (
+        p_partkey = l_partkey
+        AND p_brand = &#x27;Brand#34&#x27;
+        AND p_container IN (&#x27;LG CASE&#x27;, &#x27;LG BOX&#x27;, &#x27;LG PACK&#x27;, &#x27;LG PKG&#x27;)
+        AND l_quantity &gt;= 20
+        AND l_quantity &lt;= 20 + 10
+        AND p_size BETWEEN 1 AND 15
+        AND l_shipmode IN (&#x27;AIR&#x27;, &#x27;AIR REG&#x27;)
+        AND l_shipinstruct = &#x27;DELIVER IN PERSON&#x27;
+    )
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS (
+  SELECT
+    CAST(P_PARTKEY AS BIGINT) AS &quot;P_PARTKEY&quot;,
+    P_BRAND,
+    P_SIZE,
+    P_CONTAINER
+  FROM part
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(
+      CAST(CAST(lineitem_ck.L_EXTENDEDPRICE AS DECIMAL(15, 2)) * CAST(CAST(1 AS DECIMAL(1, 0)) - CAST(lineitem_ck.L_DISCOUNT AS DECIMAL(15, 2)) AS DECIMAL(16, 2)) AS DECIMAL(18, 4))
+    ) AS DECIMAL(38, 4)) AS &quot;REVENUE&quot;
+  FROM lineitem_ck
+  LEFT JOIN &quot;_fm_isolated_DIM_PART_QUERY__w2&quot; AS &quot;DIM_PART&quot;
+    ON &quot;DIM_PART&quot;.&quot;P_PARTKEY&quot; = CAST(lineitem_ck.L_PARTKEY AS BIGINT)
+  WHERE
+    (
+      (
+        CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR&#x27;
+        OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR REG&#x27;
+      )
+      AND (
+        CAST(lineitem_ck.L_SHIPINSTRUCT AS TEXT) = &#x27;DELIVER IN PERSON&#x27;
+      )
+    )
+    AND (
+      (
+        (
+          (
+            (
+              (
+                (
+                  (
+                    (
+                      CAST(CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) AS TEXT) = &#x27;Brand#12&#x27;
+                      AND CAST(CAST(&quot;DIM_PART&quot;.P_CONTAINER AS TEXT) AS TEXT) IN (&#x27;SM CASE&#x27;, &#x27;SM BOX&#x27;, &#x27;SM PACK&#x27;, &#x27;SM PKG&#x27;)
+                    )
+                    AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &gt;= CAST(1 AS BIGINT)
+                  )
+                  AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &lt;= CAST(5 AS BIGINT)
+                )
+                AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &gt;= CAST(1 AS BIGINT)
+              )
+              AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &lt;= CAST(11 AS BIGINT)
+            )
+            AND (
+              CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR&#x27;
+              OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR REG&#x27;
+            )
+          )
+          AND CAST(lineitem_ck.L_SHIPINSTRUCT AS TEXT) = &#x27;DELIVER IN PERSON&#x27;
+        )
+        OR (
+          (
+            (
+              (
+                (
+                  (
+                    (
+                      CAST(CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) AS TEXT) = &#x27;Brand#23&#x27;
+                      AND CAST(CAST(&quot;DIM_PART&quot;.P_CONTAINER AS TEXT) AS TEXT) IN (&#x27;MED BAG&#x27;, &#x27;MED BOX&#x27;, &#x27;MED PKG&#x27;, &#x27;MED PACK&#x27;)
+                    )
+                    AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &gt;= CAST(1 AS BIGINT)
+                  )
+                  AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &lt;= CAST(10 AS BIGINT)
+                )
+                AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &gt;= CAST(10 AS BIGINT)
+              )
+              AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &lt;= CAST(20 AS BIGINT)
+            )
+            AND (
+              CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR&#x27;
+              OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR REG&#x27;
+            )
+          )
+          AND CAST(lineitem_ck.L_SHIPINSTRUCT AS TEXT) = &#x27;DELIVER IN PERSON&#x27;
+        )
+      )
+      OR (
+        (
+          (
+            (
+              (
+                (
+                  (
+                    CAST(CAST(&quot;DIM_PART&quot;.P_BRAND AS TEXT) AS TEXT) = &#x27;Brand#34&#x27;
+                    AND CAST(CAST(&quot;DIM_PART&quot;.P_CONTAINER AS TEXT) AS TEXT) IN (&#x27;LG CASE&#x27;, &#x27;LG BOX&#x27;, &#x27;LG PACK&#x27;, &#x27;LG PKG&#x27;)
+                  )
+                  AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &gt;= CAST(1 AS BIGINT)
+                )
+                AND CAST(CAST(&quot;DIM_PART&quot;.P_SIZE AS BIGINT) AS BIGINT) &lt;= CAST(15 AS BIGINT)
+              )
+              AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &gt;= CAST(20 AS BIGINT)
+            )
+            AND CAST(lineitem_ck.L_QUANTITY AS DECIMAL(15, 2)) &lt;= CAST(30 AS BIGINT)
+          )
+          AND (
+            CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR&#x27;
+            OR CAST(lineitem_ck.L_SHIPMODE AS TEXT) = &#x27;AIR REG&#x27;
+          )
+        )
+        AND CAST(lineitem_ck.L_SHIPINSTRUCT AS TEXT) = &#x27;DELIVER IN PERSON&#x27;
+      )
+    )
+)
+SELECT
+  &quot;REVENUE&quot;
+FROM CTE_5_aggregation__w0
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q20"><h2>Q20: potential promotion</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    suppliers := fm.tpch_dbgen.suppliers,
+    parts := fm.tpch_dbgen.parts,
+    partsupp := fm.tpch_dbgen.partsupp,
+    nations := fm.tpch_dbgen.nations,
+    s_suppkey := INPUT(BIGINT#suppliers),
+    p_partkey := INPUT(BIGINT#parts),
+    partsupp_id := INPUT(BIGINT#partsupp),
+    n_nationkey := INPUT(BIGINT#nations),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_name VARCHAR,
+        s_address VARCHAR,
+        s_nationkey BIGINT#nations
+        FROM TABLE(supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    fct_partsupp := EXTERNAL_COLUMNS(
+        partsupp_id BIGINT#partsupp BIND TO partsupp_id,
+        ps_partkey BIGINT,
+        ps_suppkey BIGINT#suppliers,
+        ps_availqty BIGINT,
+        ps_part_name VARCHAR,
+        ps_shipped_1994 DOUBLE
+        FROM SQL(
+            SELECT
+                ps.partsupp_id,
+                ps.ps_partkey,
+                ps.ps_suppkey,
+                ps.ps_availqty,
+                p.p_name AS ps_part_name,
+                shipped.qty AS ps_shipped_1994
+            FROM partsupp_ck ps
+            JOIN part p ON ps.ps_partkey = p.p_partkey
+            LEFT JOIN (
+                SELECT l_partkey, l_suppkey, SUM(l_quantity) AS qty
+                FROM lineitem
+                WHERE l_shipdate &gt;= DATE &#x27;1994-01-01&#x27; AND l_shipdate &lt; DATE &#x27;1995-01-01&#x27;
+                GROUP BY l_partkey, l_suppkey
+            ) shipped ON shipped.l_partkey = ps.ps_partkey AND shipped.l_suppkey = ps.ps_suppkey
+        )
+    ),
+    supp_nation := s_suppkey.RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_nation[n_name]
+    ),
+    s_name := s_suppkey.RELATED(dim_supplier[s_name]),
+    s_address := s_suppkey.RELATED(dim_supplier[s_address]),
+    is_canada := supp_nation = &#x27;CANADA&#x27;,
+    any_excess := s_suppkey.RELATED(
+        BOOL_OR(
+            fct_partsupp[ps_availqty]::DOUBLE
+            &gt;.9 (0.5e0 * fct_partsupp[ps_shipped_1994])
+        )
+        FILTER (WHERE fct_partsupp[ps_part_name] LIKE &#x27;forest%&#x27;)
+        GROUP BY (fct_partsupp[ps_suppkey])
+    ),
+    qualifies := is_canada AND any_excess
+RETURN
+    s_name,
+    s_address
+FOR
+    s_suppkey := @BIND_KEYSET(fm.tpch_dbgen.suppliers_all),
+    NESTED p_partkey := @BIND_KEYSET(fm.tpch_dbgen.parts_all),
+    NESTED partsupp_id := @BIND_KEYSET(fm.tpch_dbgen.partsupp_all)
+WHERE qualifies
+ORDER BY s_name
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 21.26 ms, official 11.35 ms, ratio 1.87x (from 1.8676x to 1.8943x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    s_name,
+    s_address
+FROM
+    supplier,
+    nation
+WHERE
+    s_suppkey IN (
+        SELECT
+            ps_suppkey
+        FROM
+            partsupp
+        WHERE
+            ps_partkey IN (
+                SELECT
+                    p_partkey
+                FROM
+                    part
+                WHERE
+                    p_name LIKE &#x27;forest%&#x27;
+            )
+            AND ps_availqty &gt; (
+                SELECT
+                    0.5 * sum(l_quantity)
+                FROM
+                    lineitem
+                WHERE
+                    l_partkey = ps_partkey
+                    AND l_suppkey = ps_suppkey
+                    AND l_shipdate &gt;= CAST(&#x27;1994-01-01&#x27; AS date)
+                    AND l_shipdate &lt; CAST(&#x27;1995-01-01&#x27; AS date)
+            )
+    )
+    AND s_nationkey = n_nationkey
+    AND n_name = &#x27;CANADA&#x27;
+ORDER BY
+    s_name
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_PARTSUPP_QUERY__w4&quot; AS (
+  SELECT
+    CAST(_source.PARTSUPP_ID AS BIGINT) AS &quot;PARTSUPP_ID&quot;,
+    _source.PS_SUPPKEY AS &quot;PS_SUPPKEY&quot;,
+    _source.PS_AVAILQTY AS &quot;PS_AVAILQTY&quot;,
+    _source.PS_PART_NAME AS &quot;PS_PART_NAME&quot;,
+    _source.PS_SHIPPED_1994 AS &quot;PS_SHIPPED_1994&quot;,
+    CASE
+      WHEN _source.PS_SHIPPED_1994 - _source.PS_SHIPPED_1994 = 0
+      THEN _source.PS_SHIPPED_1994
+    END AS &quot;final_row__ps_shipped_1994&quot;
+  FROM (
+    SELECT
+      ps.partsupp_id,
+      ps.ps_partkey,
+      ps.ps_suppkey,
+      ps.ps_availqty,
+      p.p_name AS ps_part_name,
+      shipped.qty AS ps_shipped_1994
+    FROM partsupp_ck AS ps
+    JOIN part AS p
+      ON ps.ps_partkey = p.p_partkey
+    LEFT JOIN (
+      SELECT
+        l_partkey,
+        l_suppkey,
+        SUM(l_quantity) AS qty
+      FROM lineitem
+      WHERE
+        l_shipdate &gt;= CAST(&#x27;1994-01-01&#x27; AS DATE)
+        AND l_shipdate &lt; CAST(&#x27;1995-01-01&#x27; AS DATE)
+      GROUP BY
+        l_partkey,
+        l_suppkey
+    ) AS shipped
+      ON shipped.l_partkey = ps.ps_partkey AND shipped.l_suppkey = ps.ps_suppkey
+  ) AS _source
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w5&quot; AS (
+  SELECT
+    CAST(S_SUPPKEY AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    S_NAME,
+    S_ADDRESS,
+    S_NATIONKEY
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w6&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME
+  FROM nation
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;FCT_PARTSUPP&quot;.&quot;PS_SUPPKEY&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2PBUQB&quot;
+  FROM (
+    SELECT DISTINCT
+      partsupp_id AS &quot;PARTSUPP_ID&quot;
+    FROM partsupp_ck
+  ) AS &quot;source_UNNAMED_27A13B7M&quot;
+  JOIN &quot;_fm_isolated_FCT_PARTSUPP_QUERY__w4&quot; AS &quot;FCT_PARTSUPP&quot;
+    ON &quot;FCT_PARTSUPP&quot;.&quot;PARTSUPP_ID&quot; = &quot;source_UNNAMED_27A13B7M&quot;.&quot;PARTSUPP_ID&quot;
+  WHERE
+    CAST(&quot;FCT_PARTSUPP&quot;.&quot;PS_PART_NAME&quot; AS TEXT) LIKE &#x27;forest%&#x27;
+    AND CASE
+      WHEN TRY_CAST(CAST(CAST(&quot;FCT_PARTSUPP&quot;.&quot;PS_AVAILQTY&quot; AS BIGINT) AS DOUBLE) AS DECIMAL(38, 9)) IS NULL
+      OR TRY_CAST(CASE
+        WHEN NOT ISFINITE(
+          CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+        )
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 0.5e0 * FCT_PARTSUPP[ps_shipped_1994]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+      END AS DECIMAL(38, 9)) IS NULL
+      THEN CAST(CAST(&quot;FCT_PARTSUPP&quot;.&quot;PS_AVAILQTY&quot; AS BIGINT) AS DOUBLE) &gt; CASE
+        WHEN NOT ISFINITE(
+          CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+        )
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 0.5e0 * FCT_PARTSUPP[ps_shipped_1994]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+      END
+      ELSE TRY_CAST(CAST(CAST(&quot;FCT_PARTSUPP&quot;.&quot;PS_AVAILQTY&quot; AS BIGINT) AS DOUBLE) AS DECIMAL(38, 9)) &gt; TRY_CAST(CASE
+        WHEN NOT ISFINITE(
+          CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+        )
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 0.5e0 * FCT_PARTSUPP[ps_shipped_1994]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&#x27;0.5&#x27; AS DOUBLE) * CAST(&quot;FCT_PARTSUPP&quot;.&quot;final_row__ps_shipped_1994&quot; AS DOUBLE) AS DOUBLE)
+      END AS DECIMAL(38, 9))
+    END
+), step_s_suppkey__w0 AS (
+  SELECT
+    CAST(s_suppkey AS BIGINT) AS &quot;S_SUPPKEY&quot;
+  FROM supplier
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;S_SUPPKEY&quot;,
+    CASE
+      WHEN prev.&quot;S_SUPPKEY&quot; IS NULL
+      THEN NULL
+      ELSE EXISTS(
+        SELECT
+          1
+        FROM CTE_2_base_aggregation__w0 AS base_agg
+        WHERE
+          base_agg.&quot;UNNAMED_FEATURE_2PBUQB&quot; = prev.&quot;S_SUPPKEY&quot;
+      )
+    END AS &quot;ANY_EXCESS&quot;
+  FROM step_s_suppkey__w0 AS prev
+), step_qualifies__w0 AS (
+  SELECT
+    (
+      CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) = &#x27;CANADA&#x27;
+      AND CAST(CTE_2__w0.&quot;ANY_EXCESS&quot; AS BOOLEAN)
+    ) AS &quot;QUALIFIES&quot;,
+    CAST(&quot;DIM_SUPPLIER&quot;.S_ADDRESS AS TEXT) AS &quot;S_ADDRESS&quot;,
+    CAST(&quot;DIM_SUPPLIER&quot;.S_NAME AS TEXT) AS &quot;S_NAME&quot;
+  FROM CTE_2__w0
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w5&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CTE_2__w0.&quot;S_SUPPKEY&quot;
+  JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w6&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.S_NATIONKEY AS BIGINT)
+  WHERE
+    CTE_2__w0.&quot;ANY_EXCESS&quot; AND CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) = &#x27;CANADA&#x27;
+)
+SELECT
+  &quot;S_NAME&quot;,
+  &quot;S_ADDRESS&quot;
+FROM step_qualifies__w0
+ORDER BY
+  &quot;S_NAME&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q21"><h2>Q21: suppliers waiting</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    lineitems := fm.tpch_dbgen.lineitems,
+    orders := fm.tpch_dbgen.orders,
+    suppliers := fm.tpch_dbgen.suppliers,
+    nations := fm.tpch_dbgen.nations,
+    lineitem_id := INPUT(BIGINT#lineitems),
+    o_orderkey := INPUT(BIGINT#orders),
+    s_suppkey := INPUT(BIGINT#suppliers),
+    n_nationkey := INPUT(BIGINT#nations),
+    fct_lineitem := EXTERNAL_COLUMNS(
+        lineitem_id BIGINT#lineitems BIND TO lineitem_id,
+        l_orderkey BIGINT#orders,
+        l_suppkey BIGINT#suppliers,
+        l_commitdate DATE,
+        l_receiptdate DATE
+        FROM TABLE(lineitem_ck)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_orderstatus VARCHAR
+        FROM SQL(SELECT o_orderkey, o_orderstatus FROM orders WHERE o_orderstatus = &#x27;F&#x27;)
+    ),
+    dim_supplier := EXTERNAL_COLUMNS(
+        s_suppkey BIGINT#suppliers BIND TO s_suppkey,
+        s_name VARCHAR,
+        s_nationkey BIGINT#nations
+        FROM SQL(SELECT s_suppkey, s_name, s_nationkey FROM supplier)
+    ),
+    dim_nation := EXTERNAL_COLUMNS(
+        n_nationkey BIGINT#nations BIND TO n_nationkey,
+        n_name VARCHAR
+        FROM TABLE(nation)
+    ),
+    o_key := fct_lineitem[l_orderkey],
+    s_name := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_name]),
+    is_saudi := fct_lineitem[l_suppkey].RELATED(dim_supplier[s_nationkey]).RELATED(
+        dim_nation[n_name]
+    )
+    = &#x27;SAUDI ARABIA&#x27;,
+    is_f := o_key.RELATED(fct_orders[o_orderstatus]) = &#x27;F&#x27;,
+    is_late := fct_lineitem[l_commitdate] &lt; fct_lineitem[l_receiptdate],
+    order_supp_ids := o_key.RELATED(
+        ARRAY_AGG(fct_lineitem[l_suppkey]) GROUP BY (fct_lineitem[l_orderkey])
+    ),
+    order_late_supp_ids := o_key.RELATED(
+        ARRAY_AGG(fct_lineitem[l_suppkey])
+        FILTER (WHERE fct_lineitem[l_commitdate] &lt; fct_lineitem[l_receiptdate])
+        GROUP BY (fct_lineitem[l_orderkey])
+    ),
+    --IS_MULTI_SUPP := ARRAY_COUNT(ARRAY_DISTINCT(ORDER_SUPP_IDS)) &gt; 1,
+    --EXACTLY_ONE_LATE := ARRAY_COUNT(ARRAY_DISTINCT(ORDER_LATE_SUPP_IDS)) = 1,
+    qualifies := is_late AND is_f AND is_saudi AND is_multi_supp
+    AND exactly_one_late,
+    numwait := COUNT() FILTER (WHERE qualifies) GROUP BY (s_name),
+    -- Alternative implementation using native related aggregation functions
+    order_distinct_supp := o_key.RELATED(
+        COUNT(DISTINCT fct_lineitem[l_suppkey])
+        GROUP BY (fct_lineitem[l_orderkey])
+    )::_@FM.TPCH_DBGEN.SUPPLIERS,
+    order_distinct_late_supp := o_key.RELATED(
+        COUNT(DISTINCT fct_lineitem[l_suppkey])
+        FILTER (WHERE fct_lineitem[l_commitdate] &lt; fct_lineitem[l_receiptdate])
+        GROUP BY (fct_lineitem[l_orderkey])
+    )::_@FM.TPCH_DBGEN.SUPPLIERS,
+    is_multi_supp := order_distinct_supp &gt; 1::_@FM.TPCH_DBGEN.SUPPLIERS,
+    exactly_one_late := order_distinct_late_supp = 1::_@FM.TPCH_DBGEN.SUPPLIERS
+RETURN
+    s_name,
+    numwait
+FOR
+    lineitem_id := @BIND_KEYSET(fm.tpch_dbgen.lineitem_all)
+WHERE numwait &gt; 0
+ORDER BY
+    numwait DESC,
+    s_name
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 37.95 ms, official 20.48 ms, ratio 1.85x (from 1.8137x to 1.8861x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    s_name,
+    COUNT() AS numwait
+FROM
+    supplier,
+    lineitem l1,
+    orders,
+    nation
+WHERE
+    s_suppkey = l1.l_suppkey
+    AND o_orderkey = l1.l_orderkey
+    AND o_orderstatus = &#x27;F&#x27;
+    AND l1.l_receiptdate &gt; l1.l_commitdate
+    AND EXISTS (
+        SELECT
+            *
+        FROM
+            lineitem l2
+        WHERE
+            l2.l_orderkey = l1.l_orderkey
+            AND l2.l_suppkey &lt;&gt; l1.l_suppkey
+    )
+    AND NOT EXISTS (
+        SELECT
+            *
+        FROM
+            lineitem l3
+        WHERE
+            l3.l_orderkey = l1.l_orderkey
+            AND l3.l_suppkey &lt;&gt; l1.l_suppkey
+            AND l3.l_receiptdate &gt; l3.l_commitdate
+    )
+    AND s_nationkey = n_nationkey
+    AND n_name = &#x27;SAUDI ARABIA&#x27;
+GROUP BY
+    (s_name)
+ORDER BY
+    numwait DESC,
+    s_name
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w6&quot; AS (
+  SELECT
+    CAST(o_orderkey AS BIGINT) AS &quot;O_ORDERKEY&quot;,
+    o_orderstatus AS &quot;O_ORDERSTATUS&quot;,
+    o_orderstatus AS &quot;final_row__o_orderstatus&quot;
+  FROM orders
+  WHERE
+    o_orderstatus = &#x27;F&#x27;
+), &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w7&quot; AS (
+  SELECT
+    CAST(s_suppkey AS BIGINT) AS &quot;S_SUPPKEY&quot;,
+    s_name AS &quot;S_NAME&quot;,
+    s_nationkey AS &quot;S_NATIONKEY&quot;,
+    s_name AS &quot;final_row__s_name&quot;,
+    s_nationkey AS &quot;final_row__s_nationkey&quot;
+  FROM supplier
+), &quot;_fm_isolated_DIM_NATION_QUERY__w8&quot; AS (
+  SELECT
+    CAST(N_NATIONKEY AS BIGINT) AS &quot;N_NATIONKEY&quot;,
+    N_NAME,
+    N_NAME AS &quot;final_row__n_name&quot;
+  FROM nation
+), CTE_6_kept__w0 AS (
+  SELECT
+    CAST(lineitem_ck.L_ORDERKEY AS BIGINT) AS &quot;FCT_LINEITEM__l_orderkey&quot;,
+    CAST(lineitem_ck.L_SUPPKEY AS BIGINT) AS &quot;FCT_LINEITEM__l_suppkey&quot;,
+    CAST(lineitem_ck.L_COMMITDATE AS DATE) AS &quot;FCT_LINEITEM__l_commitdate&quot;,
+    CAST(lineitem_ck.L_RECEIPTDATE AS DATE) AS &quot;FCT_LINEITEM__l_receiptdate&quot;,
+    CAST(lineitem_ck.L_ORDERKEY AS BIGINT) AS &quot;O_KEY&quot;,
+    CAST(&quot;DIM_SUPPLIER&quot;.&quot;S_NAME&quot; AS TEXT) AS &quot;S_NAME&quot;,
+    CAST(&quot;FCT_ORDERS&quot;.&quot;O_ORDERSTATUS&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_23SUZR&quot;,
+    CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) AS &quot;UNNAMED_FEATURE_251Y33&quot;
+  FROM (
+    SELECT
+      *
+    FROM lineitem_ck
+  ) AS lineitem_ck
+  JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w6&quot; AS &quot;FCT_ORDERS&quot;
+    ON &quot;FCT_ORDERS&quot;.&quot;O_ORDERKEY&quot; = CAST(lineitem_ck.L_ORDERKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_SUPPLIER_QUERY__w7&quot; AS &quot;DIM_SUPPLIER&quot;
+    ON &quot;DIM_SUPPLIER&quot;.&quot;S_SUPPKEY&quot; = CAST(lineitem_ck.L_SUPPKEY AS BIGINT)
+  JOIN &quot;_fm_isolated_DIM_NATION_QUERY__w8&quot; AS &quot;DIM_NATION&quot;
+    ON &quot;DIM_NATION&quot;.&quot;N_NATIONKEY&quot; = CAST(&quot;DIM_SUPPLIER&quot;.&quot;S_NATIONKEY&quot; AS BIGINT)
+  WHERE
+    (
+      CAST(lineitem_ck.L_COMMITDATE AS DATE) &lt; CAST(lineitem_ck.L_RECEIPTDATE AS DATE)
+      AND CAST(&quot;FCT_ORDERS&quot;.&quot;O_ORDERSTATUS&quot; AS TEXT) = &#x27;F&#x27;
+    )
+    AND CAST(&quot;DIM_NATION&quot;.N_NAME AS TEXT) = &#x27;SAUDI ARABIA&#x27;
+), step_lineitem_id__w4 AS (
+  SELECT
+    CAST(LINEITEM_ID AS BIGINT) AS &quot;LINEITEM_ID&quot;,
+    CAST(L_ORDERKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    CAST(L_SUPPKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_PZADXH&quot;
+  FROM lineitem_ck
+), CTE_2_aggregation__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    CAST(COUNT(DISTINCT &quot;UNNAMED_FEATURE_PZADXH&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_2KZ4D1&quot;
+  FROM step_lineitem_id__w4
+  WHERE
+    &quot;UNNAMED_FEATURE_JXDTBM&quot; IN (
+      SELECT
+        &quot;O_KEY&quot;
+      FROM CTE_6_kept__w0
+    )
+  GROUP BY
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;
+), step_unnamed_feature_2wdrxg__w5 AS (
+  SELECT
+    CAST(L_COMMITDATE AS DATE) &lt; CAST(L_RECEIPTDATE AS DATE) AS &quot;UNNAMED_FEATURE_2WDRXG&quot;,
+    CAST(L_ORDERKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    CAST(L_SUPPKEY AS BIGINT) AS &quot;UNNAMED_FEATURE_PZADXH&quot;
+  FROM lineitem_ck
+  WHERE
+    (
+      CAST(L_COMMITDATE AS DATE) &lt; CAST(L_RECEIPTDATE AS DATE)
+    )
+), CTE_7_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    &quot;UNNAMED_FEATURE_2KZ4D1&quot;
+  FROM CTE_2_aggregation__w4
+), CTE_7_kept__w0 AS (
+  SELECT
+    prev.&quot;O_KEY&quot;,
+    prev.&quot;S_NAME&quot;,
+    CASE
+      WHEN prev.&quot;O_KEY&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2KZ4D1&quot;, 0)
+    END AS &quot;UNNAMED_FEATURE_RCF7AM&quot;
+  FROM CTE_6_kept__w0 AS prev
+  JOIN CTE_7_base_aggregation__w0 AS base_agg
+    ON prev.&quot;O_KEY&quot; = base_agg.&quot;UNNAMED_FEATURE_JXDTBM&quot;
+  WHERE
+    CAST(CASE
+      WHEN prev.&quot;O_KEY&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2KZ4D1&quot;, 0)
+    END AS BIGINT) &gt; CAST(1 AS BIGINT)
+), CTE_3_aggregation__w5 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    CAST(COUNT(DISTINCT &quot;UNNAMED_FEATURE_PZADXH&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_NGS7T3&quot;
+  FROM step_unnamed_feature_2wdrxg__w5
+  WHERE
+    &quot;UNNAMED_FEATURE_JXDTBM&quot; IN (
+      SELECT
+        &quot;O_KEY&quot;
+      FROM CTE_7_kept__w0
+    )
+  GROUP BY
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;
+), CTE_8_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_JXDTBM&quot;,
+    &quot;UNNAMED_FEATURE_NGS7T3&quot;
+  FROM CTE_3_aggregation__w5
+), CTE_10_aggregation__w0 AS (
+  SELECT
+    prev.&quot;S_NAME&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;NUMWAIT&quot;
+  FROM CTE_7_kept__w0 AS prev
+  JOIN CTE_8_base_aggregation__w0 AS base_agg
+    ON prev.&quot;O_KEY&quot; = base_agg.&quot;UNNAMED_FEATURE_JXDTBM&quot;
+  WHERE
+    CAST(CASE
+      WHEN prev.&quot;O_KEY&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_NGS7T3&quot;, 0)
+    END AS BIGINT) = CAST(1 AS BIGINT)
+  GROUP BY
+    prev.&quot;S_NAME&quot;
+)
+SELECT
+  &quot;S_NAME&quot;,
+  &quot;NUMWAIT&quot;
+FROM CTE_10_aggregation__w0
+WHERE
+  &quot;NUMWAIT&quot; &gt; CAST(0 AS BIGINT)
+ORDER BY
+  &quot;NUMWAIT&quot; DESC,
+  &quot;S_NAME&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+<section class=snippet id="Q22"><h2>Q22: global sales</h2>
+<h3>FeatureQL (same text on every engine)</h3><pre>DEFINE
+    customers := fm.tpch_dbgen.customers,
+    orders := fm.tpch_dbgen.orders,
+    c_custkey := INPUT(BIGINT#customers),
+    o_orderkey := INPUT(BIGINT#orders),
+    dim_customer := EXTERNAL_COLUMNS(
+        c_custkey BIGINT#customers BIND TO c_custkey,
+        c_phone VARCHAR,
+        c_acctbal DECIMAL(15,2)
+        FROM TABLE(customer)
+    ),
+    fct_orders := EXTERNAL_COLUMNS(
+        o_orderkey BIGINT#orders BIND TO o_orderkey,
+        o_custkey BIGINT#customers
+        FROM TABLE(orders)
+    ),
+    phone := dim_customer[c_phone],
+    acctbal := dim_customer[c_acctbal],
+    cntrycode := SUBSTR(phone, 1, 2),
+    in_codes := cntrycode IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;),
+    is_positive := acctbal &gt; 0,
+    pos_bal := CASE
+        WHEN in_codes AND is_positive THEN acctbal
+        ELSE NULL::DECIMAL(15,2)
+    END,
+    avg_bal := AVG(pos_bal) OVER (),
+    above_avg := acctbal::DOUBLE &gt;.9 avg_bal,
+    has_orders := c_custkey.RELATED(EXISTS() GROUP BY (fct_orders[o_custkey])),
+    has_no_orders := NOT has_orders,
+    qualifies := in_codes AND above_avg AND has_no_orders,
+    numcust := COUNT() FILTER (WHERE qualifies) GROUP BY (cntrycode),
+    totacctbal := SUM(acctbal) FILTER (WHERE qualifies) GROUP BY (cntrycode)
+RETURN
+    cntrycode,
+    numcust,
+    totacctbal
+FOR
+    c_custkey := @BIND_KEYSET(fm.tpch_dbgen.customers_all),
+    NESTED o_orderkey := @BIND_KEYSET(fm.tpch_dbgen.orders_all)
+WHERE numcust &gt; 0
+ORDER BY cntrycode
+LIMIT 20
+;</pre>
+<p>DuckDB: FeatureQL 16.78 ms, official 17.75 ms, ratio 0.94x (from 0.9237x to 0.9542x over 5 runs).</p>
+<h3>Official TPC-H query, DuckDB (formatted for reading; whitespace only)</h3><pre>SELECT
+    cntrycode,
+    COUNT() AS numcust,
+    sum(c_acctbal) AS totacctbal
+FROM
+    (
+        SELECT
+            substring(c_phone FROM 1 FOR 2) AS cntrycode,
+            c_acctbal
+        FROM
+            customer
+        WHERE
+            substring(c_phone FROM 1 FOR 2) IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+            AND c_acctbal &gt; (
+                SELECT
+                    avg(c_acctbal)
+                FROM
+                    customer
+                WHERE
+                    c_acctbal &gt; 0.00
+                    AND substring(c_phone FROM 1 FOR 2) IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+            )
+            AND NOT EXISTS (
+                SELECT
+                    *
+                FROM
+                    orders
+                WHERE
+                    o_custkey = c_custkey
+            )
+    ) AS custsale
+GROUP BY
+    (cntrycode)
+ORDER BY
+    cntrycode
+LIMIT 20;</pre>
+<h3>SQL generated from FeatureQL, DuckDB</h3><pre>WITH source_external_with_bindings_3dw8hj6q__w0 AS (
+  SELECT
+    C_PHONE AS &quot;PHONE&quot;, /*  */
+    C_ACCTBAL AS &quot;ACCTBAL&quot;,
+    CAST(C_CUSTKEY AS BIGINT) AS &quot;C_CUSTKEY&quot;
+  FROM customer
+), step_acctbal__w0 AS (
+  SELECT
+    CAST(&quot;ACCTBAL&quot; AS DECIMAL(15, 2)) AS &quot;ACCTBAL&quot;,
+    &quot;C_CUSTKEY&quot;,
+    CAST(&quot;PHONE&quot; AS TEXT) AS &quot;PHONE&quot;
+  FROM source_external_with_bindings_3dw8hj6q__w0
+), step_acctbal_kept__w0 AS (
+  SELECT
+    &quot;ACCTBAL&quot;,
+    &quot;C_CUSTKEY&quot;,
+    &quot;PHONE&quot;
+  FROM step_acctbal__w0
+  WHERE
+    CASE
+      WHEN CAST(2 AS BIGINT) IS NULL
+      THEN NULL
+      WHEN CAST(2 AS BIGINT) &lt; 0
+      THEN NULL
+      WHEN CAST(2 AS BIGINT) = 0
+      THEN &#x27;&#x27;
+      ELSE SUBSTRING(&quot;PHONE&quot;, CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+    END IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;C_CUSTKEY&quot;,
+    CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_YK1F3M8K&quot; AS BOOLEAN) AS &quot;UNNAMED_FEATURE_RGBON_A_YK1F3M8K&quot;
+  FROM (
+    SELECT
+      CAST(orders.O_CUSTKEY AS BIGINT) AS _fm_fa_p0,
+      COALESCE(CAST(BOOL_OR(CAST(TRUE AS BOOLEAN)) AS BOOLEAN), FALSE) AS &quot;UNNAMED_FEATURE_RGBON_A_YK1F3M8K&quot;
+    FROM orders
+    INNER JOIN (
+      SELECT
+        _fm_fa_q1.&quot;C_CUSTKEY&quot; AS _fm_fa_p0
+      FROM (
+        SELECT DISTINCT
+          &quot;C_CUSTKEY&quot;
+        FROM step_acctbal_kept__w0
+      ) AS _fm_fa_q1
+    ) AS _fm_fa_k
+      ON CAST(orders.O_CUSTKEY AS BIGINT) = _fm_fa_k._fm_fa_p0
+    GROUP BY
+      CAST(orders.O_CUSTKEY AS BIGINT)
+  ) AS _fm_fa_g
+), step_pos_bal__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN (
+        prev.&quot;_FM_SHARED_1&quot; IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+        AND prev.&quot;ACCTBAL&quot; &gt; CAST(0 AS BIGINT)
+      )
+      THEN prev.&quot;ACCTBAL&quot;
+      ELSE CAST(ROUND(NULL, 2) AS DECIMAL(15, 2))
+    END AS &quot;POS_BAL&quot;,
+    prev.&quot;ACCTBAL&quot;,
+    prev.&quot;_FM_SHARED_1&quot; AS &quot;CNTRYCODE&quot;,
+    CASE
+      WHEN prev.&quot;C_CUSTKEY&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_YK1F3M8K&quot;, FALSE)
+    END AS &quot;HAS_ORDERS&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(2 AS BIGINT) IS NULL
+        THEN NULL
+        WHEN CAST(2 AS BIGINT) &lt; 0
+        THEN NULL
+        WHEN CAST(2 AS BIGINT) = 0
+        THEN &#x27;&#x27;
+        ELSE SUBSTRING(prev.&quot;PHONE&quot;, CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_acctbal_kept__w0 AS prev
+  ) AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;C_CUSTKEY&quot; = base_agg.&quot;C_CUSTKEY&quot;
+), &quot;step_pos_bal__w0_fm_noj&quot; AS (
+  SELECT
+    CASE
+      WHEN (
+        CASE
+          WHEN CAST(2 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN CAST(2 AS BIGINT) &lt; 0
+          THEN NULL
+          WHEN CAST(2 AS BIGINT) = 0
+          THEN &#x27;&#x27;
+          ELSE SUBSTRING(prev.&quot;PHONE&quot;, CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+        END IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+        AND prev.&quot;ACCTBAL&quot; &gt; CAST(0 AS BIGINT)
+      )
+      THEN prev.&quot;ACCTBAL&quot;
+      ELSE CAST(ROUND(NULL, 2) AS DECIMAL(15, 2))
+    END AS &quot;POS_BAL&quot;
+  FROM step_acctbal_kept__w0 AS prev
+), step_avg_bal__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_BAL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE)
+    END AS &quot;AVG_BAL&quot;,
+    &quot;ACCTBAL&quot;,
+    &quot;CNTRYCODE&quot;,
+    &quot;HAS_ORDERS&quot;
+  FROM step_pos_bal__w0
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;POS_BAL&quot;) AS &quot;_fm_global_0&quot;
+    FROM &quot;step_pos_bal__w0_fm_noj&quot; AS &quot;step_pos_bal__w0&quot;
+  ) AS &quot;_fm_global&quot;
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;CNTRYCODE&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_CXGTRVC3__feature_or_field_2errcbty&quot;,
+    CAST(SUM(&quot;ACCTBAL&quot;) AS DECIMAL(38, 2)) AS &quot;AGGREGATE_CXGTRVC3__feature_or_field_2h284s92&quot;
+  FROM step_avg_bal__w0
+  WHERE
+    (
+      (
+        &quot;CNTRYCODE&quot; IN (&#x27;13&#x27;, &#x27;31&#x27;, &#x27;23&#x27;, &#x27;29&#x27;, &#x27;30&#x27;, &#x27;18&#x27;, &#x27;17&#x27;)
+        AND CASE
+          WHEN TRY_CAST(CAST(&quot;ACCTBAL&quot; AS DOUBLE) AS DECIMAL(38, 9)) IS NULL
+          OR TRY_CAST(&quot;AVG_BAL&quot; AS DECIMAL(38, 9)) IS NULL
+          THEN CAST(&quot;ACCTBAL&quot; AS DOUBLE) &gt; &quot;AVG_BAL&quot;
+          ELSE TRY_CAST(CAST(&quot;ACCTBAL&quot; AS DOUBLE) AS DECIMAL(38, 9)) &gt; TRY_CAST(&quot;AVG_BAL&quot; AS DECIMAL(38, 9))
+        END
+      )
+      AND (
+        NOT &quot;HAS_ORDERS&quot;
+      )
+    )
+  GROUP BY
+    &quot;CNTRYCODE&quot;
+), step_numcust__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_CXGTRVC3__feature_or_field_2errcbty&quot; AS BIGINT) AS &quot;NUMCUST&quot;,
+    CAST(&quot;AGGREGATE_CXGTRVC3__feature_or_field_2h284s92&quot; AS DECIMAL(38, 2)) AS &quot;TOTACCTBAL&quot;,
+    &quot;CNTRYCODE&quot;,
+    &quot;AGGREGATE_CXGTRVC3__feature_or_field_2errcbty&quot; AS &quot;AGGREGATE_CXGTRVC3__feature_or_field_2errcbty&quot;,
+    &quot;AGGREGATE_CXGTRVC3__feature_or_field_2h284s92&quot; AS &quot;AGGREGATE_CXGTRVC3__feature_or_field_2h284s92&quot;
+  FROM CTE_6_aggregation__w0
+)
+SELECT
+  &quot;CNTRYCODE&quot;,
+  &quot;NUMCUST&quot;,
+  &quot;TOTACCTBAL&quot;
+FROM step_numcust__w0
+WHERE
+  &quot;NUMCUST&quot; &gt; CAST(0 AS BIGINT)
+ORDER BY
+  &quot;CNTRYCODE&quot; ASC
+LIMIT CAST(20 AS BIGINT)</pre>
+</section>
+</body>
+</html>

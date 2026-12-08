@@ -274,7 +274,7 @@ def test_serving_rows_keep_p50_p99_and_ratio_only_when_both_sides_agree():
 
 def test_serving_summary():
     rows = ar.serving_rows(_serving_records(), sf="0.001", member="serving@embedded", reference="code@rust", sections=SECTIONS)
-    assert ar.serving_summary(rows) == {"serving": {"tasks": 3, "timed": 1, "median_ratio": 3.0}}
+    assert ar.serving_summary(rows) == {"embedded": {"tasks": 3, "timed": 1, "median_ratio": 3.0}}
 
 
 def _serving_lock(lock_path: Path) -> dict:
@@ -298,7 +298,7 @@ def test_export_writes_serving_rows_and_smoke_accepts_a_partial_run(tmp_path: Pa
     data = json.loads((tmp_path / "o2" / "bench" / "fe_patterns.json").read_text())
     assert data["columns"] == ar.SERVING_COLUMNS and len(data["rows"]) == 3
     assert manifest["smoke"] is True
-    assert manifest["summary"]["bench"]["fe_patterns"]["serving"]["timed"] == 1
+    assert manifest["summary"]["bench"]["fe_patterns"]["embedded"]["timed"] == 1
 
 
 
@@ -326,3 +326,29 @@ def test_featuremeshd_only_scope_skips_markers_and_their_dependents_on_serving()
     assert [r["status"] for r in ar.scope_rows(rows, "serving", scope)] == ["SKIP", "FAIL"]
     assert ar.status_char(ar.scope_rows(rows, "serving", scope)[0]) == "S"
     assert ar.scope_rows(rows, "duckdb", scope) == rows
+
+
+def test_a_corpus_that_gates_featuremeshd_only_snippets_needs_no_scope():
+    snippets = {
+        "docs/t.slt#002.hook_events": {"content": "skipif exclude-featuremeshd-only: hooks\nevents FM.T.HOOK.PAYMENTS\n{}", "depends": []},
+        "docs/t.slt#003.hook_read": {"content": "skipif exclude-featuremeshd-only: reads hook_events\nprepared FM.T.PS X:I\n{}", "depends": ["hook_events"]},
+    }
+    assert ar.featuremeshd_only(snippets) == set()
+
+
+def test_a_failure_that_passes_on_its_own_counts_as_passed(tmp_path: Path):
+    """A rerun of the failing snippets (one worker): a pass replaces F, the first run stays in first_run; a second
+    failure, a snippet that passed in the full run, and a missing rerun file change nothing."""
+    index = ar.test_index(["docs/a.slt#001.a_one", "docs/a.slt#002.a_two", "docs/a.slt#003.a_three"])
+    rerun = tmp_path / "correctness.featuremeshd.rerun.jsonl"
+    _write_raw(rerun, "featuremeshd", [row("a_one", "docs/a.slt", "PASS", "data"), row("a_two", "docs/a.slt", "FAIL", message="again"),
+                                       row("a_three", "docs/a.slt", "FAIL", message="flaky")], sample=3)
+    status, messages, first = ar.apply_reruns(index, "FFP", {"0": "504", "1": "wrong rows"}, rerun)
+    assert (status, messages, first) == ("PFP", {"1": "wrong rows"}, {"0": "F: 504"})
+    assert ar.apply_reruns(index, "FFP", {"0": "504"}, tmp_path / "none.jsonl") == ("FFP", {"0": "504"}, {})
+
+
+def test_a_warnings_only_mismatch_counts_as_passed():
+    """The harness compares warnings only once the rows matched: a warnings-only FAIL is a pass with a note."""
+    assert ar.status_char(row("a", "docs/a.slt", "FAIL", message="  Warnings mismatch (sorted by code, message):\n  Expected: X")) == "P"
+    assert ar.status_char(row("a", "docs/a.slt", "FAIL", message="Expected 1 row, got 2")) == "F"

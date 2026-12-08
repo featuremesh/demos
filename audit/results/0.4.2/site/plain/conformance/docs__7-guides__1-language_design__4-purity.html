@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purity (docs/7-guides/1-language_design/4-purity.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/1-language_design/4-purity.slt</code></p><h1>Purity</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/language_design/purity">https://docs.featuremesh.com/docs/guides/language_design/purity</a>. 3 snippets.</p><ul><li><a href="#random_rejected_outside_staging">random_rejected_outside_staging</a>: DuckDB refused as expected, PostgreSQL refused as expected, Trino refused as expected, ClickHouse refused as expected, Serving refused as expected</li><li><a href="#hash01_repeats">hash01_repeats</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#determinism_tie_warns">determinism_tie_warns</a>: DuckDB pass, PostgreSQL known bug, Trino known bug, ClickHouse pass, Serving known bug</li></ul><section class=snippet id="random_rejected_outside_staging"><h2>random_rejected_outside_staging</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-purity.slt#001.random_rejected_outside_staging</code></p>
+<h3>Statement</h3><pre>DEFINE
+    a := INPUT(BIGINT),
+    jitter := a + RANDOM()
+RETURN
+    jitter
+FOR
+    a := BIND_VALUE(1)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/FUNCTION-NOT-SUPPORTED RANDOM() is only supported in constant-evaluation contexts when defining unnamed feature defined with RANDOM(). Wrap it in @eval_as_literal(RANDOM()) to evaluate it once at compile time.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>refused as expected</td><td>UE/FUNCTION-NOT-SUPPORTED</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/FUNCTION-NOT-SUPPORTED</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-SUPPORTED</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/FUNCTION-NOT-SUPPORTED</td></tr><tr><td>Serving</td><td>refused as expected</td><td>UE/FUNCTION-NOT-SUPPORTED</td></tr></table>
+</section>
+<section class=snippet id="hash01_repeats"><h2>hash01_repeats</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-purity.slt#002.hash01_repeats</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customer_id := INPUT(BIGINT),
+    bucket := HASH01(customer_id::VARCHAR),
+    in_test := bucket &lt;.3 0.77e0
+RETURN
+    customer_id,
+    in_test
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3, 4))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>IN_TEST <span class=muted>BOOLEAN</span></th></tr><tr><td>1</td><td>TRUE</td></tr><tr><td>2</td><td>FALSE</td></tr><tr><td>3</td><td>FALSE</td></tr><tr><td>4</td><td>TRUE</td></tr><tr><td>==== mysql/core</td></tr><tr><td>ERROR UE/HASH01-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2y35dzda__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2y35dzda__w0
+), step_in_test__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR TRY_CAST(CAST(&#x27;0.77&#x27; AS DOUBLE) AS DECIMAL(38, 3)) IS NULL
+      THEN CASE
+        WHEN NOT ISFINITE(
+          CAST(CAST(&#x27;0x&#x27; || SUBSTRING(MD5(CAST(&quot;CUSTOMER_ID&quot; AS TEXT)), 1, 15) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+        )
+        THEN ERROR(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&#x27;0x&#x27; || SUBSTRING(MD5(CAST(&quot;CUSTOMER_ID&quot; AS TEXT)), 1, 15) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+      END &lt; CAST(&#x27;0.77&#x27; AS DOUBLE)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; TRY_CAST(CAST(&#x27;0.77&#x27; AS DOUBLE) AS DECIMAL(38, 3))
+    END AS &quot;IN_TEST&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      TRY_CAST(CASE
+        WHEN NOT ISFINITE(&quot;_FM_SHARED_2&quot;)
+        THEN ERROR(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE &quot;_FM_SHARED_2&quot;
+      END AS DECIMAL(38, 3)) AS &quot;_FM_SHARED_1&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(CAST(&#x27;0x&#x27; || SUBSTRING(MD5(CAST(&quot;CUSTOMER_ID&quot; AS TEXT)), 1, 15) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_2&quot;
+      FROM step_customer_id__w0
+    ) AS step_customer_id__w0
+  ) AS step_customer_id__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;IN_TEST&quot; AS &quot;IN_TEST&quot;
+FROM step_in_test__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2y35dzda__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2y35dzda__w0
+), step_bucket__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_2&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;BUCKET&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST(CAST(&#x27;x&#x27; || SUBSTRING(MD5(CAST(&quot;CUSTOMER_ID&quot; AS VARCHAR)) FROM CAST(1 AS INT) FOR CAST(15 AS INT)) AS BIT(60)) AS BIGINT) AS DOUBLE PRECISION) / POWER(2, 60) AS &quot;_FM_SHARED_2&quot;
+    FROM step_customer_id__w0
+  ) AS step_customer_id__w0
+), step_in_test__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;0.77&#x27; AS DOUBLE PRECISION)) &lt; 1e35
+        THEN CAST(CAST(&#x27;0.77&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 3))
+      END IS NULL
+      THEN &quot;BUCKET&quot; &lt; CAST(&#x27;0.77&#x27; AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; CASE
+        WHEN ABS(CAST(&#x27;0.77&#x27; AS DOUBLE PRECISION)) &lt; 1e35
+        THEN CAST(CAST(&#x27;0.77&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 3))
+      END
+    END AS &quot;IN_TEST&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE WHEN ABS(&quot;BUCKET&quot;) &lt; 1e35 THEN CAST(&quot;BUCKET&quot; AS DECIMAL(38, 3)) END AS &quot;_FM_SHARED_1&quot;
+    FROM step_bucket__w0
+  ) AS step_bucket__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;IN_TEST&quot; AS &quot;IN_TEST&quot;
+FROM step_in_test__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_2y35dzda__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2y35dzda__w0
+), step_in_test__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR TRY_CAST(CAST(&#x27;0.77&#x27; AS DOUBLE) AS DECIMAL(38, 3)) IS NULL
+      THEN CASE
+        WHEN NOT IS_FINITE(
+          CAST(CAST(FROM_BASE(
+            SUBSTR(LOWER(TO_HEX(MD5(CAST(CAST(&quot;CUSTOMER_ID&quot; AS VARCHAR) AS VARBINARY)))), 1, 15),
+            16
+          ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+        )
+        THEN FAIL(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(FROM_BASE(
+          SUBSTR(LOWER(TO_HEX(MD5(CAST(CAST(&quot;CUSTOMER_ID&quot; AS VARCHAR) AS VARBINARY)))), 1, 15),
+          16
+        ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+      END &lt; CAST(&#x27;0.77&#x27; AS DOUBLE)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; TRY_CAST(CAST(&#x27;0.77&#x27; AS DOUBLE) AS DECIMAL(38, 3))
+    END AS &quot;IN_TEST&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      TRY_CAST(CASE
+        WHEN NOT IS_FINITE(&quot;_FM_SHARED_2&quot;)
+        THEN FAIL(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE &quot;_FM_SHARED_2&quot;
+      END AS DECIMAL(38, 3)) AS &quot;_FM_SHARED_1&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(CAST(FROM_BASE(
+          SUBSTR(LOWER(TO_HEX(MD5(CAST(CAST(&quot;CUSTOMER_ID&quot; AS VARCHAR) AS VARBINARY)))), 1, 15),
+          16
+        ) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_2&quot;
+      FROM step_customer_id__w0
+    ) AS step_customer_id__w0
+  ) AS step_customer_id__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;IN_TEST&quot; AS &quot;IN_TEST&quot;
+FROM step_in_test__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_2y35dzda__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2y35dzda__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2y35dzda__w0
+), step_in_test__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN toDecimal128OrNull(toString(&quot;_FM_SHARED_1&quot;), 3) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;0.77&#x27; AS Nullable(Float64))), 3) IS NULL
+      THEN &quot;_FM_SHARED_1&quot; &lt; CAST(&#x27;0.77&#x27; AS Nullable(Float64))
+      ELSE toDecimal128OrNull(toString(ROUND(&quot;_FM_SHARED_1&quot;, 3)), 3) &lt; toDecimal128OrNull(toString(ROUND(CAST(&#x27;0.77&#x27; AS Nullable(Float64)), 3)), 3)
+    END AS Nullable(Bool)) AS &quot;IN_TEST&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN NOT isFinite(&quot;_FM_SHARED_2&quot;)
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE &quot;_FM_SHARED_2&quot;
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM (
+      SELECT
+        *,
+        toFloat64(
+          reinterpretAsUInt64(
+            reverse(
+              unhex(CONCAT(&#x27;0&#x27;, SUBSTRING(HEX(MD5(CAST(&quot;CUSTOMER_ID&quot; AS Nullable(String)))), 1, 15)))
+            )
+          )
+        ) / pow(2, 60) AS &quot;_FM_SHARED_2&quot;
+      FROM step_customer_id__w0
+    ) AS step_customer_id__w0
+  ) AS step_customer_id__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;IN_TEST&quot; AS &quot;IN_TEST&quot;
+FROM step_in_test__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_2y35dzda__w0 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint))) as &quot;customer_id&quot;
+  ) as t
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_2y35dzda__w0
+), step_in_test__w0 as (
+  select
+    case
+      when &quot;_fm_shared_1&quot; is null
+      or try_cast(cast(&#x27;0.77&#x27; as double) as decimal(38, 3)) is null
+      then case
+        when isnan(hash01(cast(&quot;customer_id&quot; as varchar)))
+        or isinf(hash01(cast(&quot;customer_id&quot; as varchar)))
+        then cast(featuremesh_raise(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else hash01(cast(&quot;customer_id&quot; as varchar))
+      end &lt; cast(&#x27;0.77&#x27; as double)
+      else &quot;_fm_shared_1&quot; &lt; try_cast(cast(&#x27;0.77&#x27; as double) as decimal(38, 3))
+    end as &quot;in_test&quot;,
+    &quot;customer_id&quot;
+  from (
+    select
+      *,
+      try_cast(case
+        when isnan(hash01(cast(&quot;customer_id&quot; as varchar)))
+        or isinf(hash01(cast(&quot;customer_id&quot; as varchar)))
+        then cast(featuremesh_raise(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BUCKET. Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else hash01(cast(&quot;customer_id&quot; as varchar))
+      end as decimal(38, 3)) as &quot;_fm_shared_1&quot;
+    from step_customer_id__w0
+  ) as step_customer_id__w0
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;in_test&quot; as &quot;in_test&quot;
+from step_in_test__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="determinism_tie_warns"><h2>determinism_tie_warns</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-purity.slt#003.determinism_tie_warns</code></p>
+<p>Gates:</p><pre>skipif (serving OR postgres OR databricks OR trino) AND exclude-bugs: MAX_BY inside a tie returns the engine&#x27;s pick (store) where DuckDB returns web; design_principles §6.1 requires the same language-defined row on every backend</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    ord := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        day DATE,
+        channel VARCHAR
+        FROM JSON([
+            {&quot;order_id&quot;: 101, &quot;customer_id&quot;: 1, &quot;day&quot;: &quot;2026-01-02&quot;, &quot;channel&quot;: &quot;web&quot;},
+            {&quot;order_id&quot;: 102, &quot;customer_id&quot;: 1, &quot;day&quot;: &quot;2026-01-02&quot;, &quot;channel&quot;: &quot;store&quot;}
+        ])
+    ),
+    last_channel := customer_id.RELATED(
+        MAX_BY(ord[channel], ord[day]) GROUP BY (ord[customer_id])
+    ),
+    some_channel := customer_id.RELATED(
+        ANY_VALUE(ord[channel]) GROUP BY (ord[customer_id])
+    ),
+    channels := customer_id.RELATED(
+        ARRAY_AGG(ord[channel]) GROUP BY (ord[customer_id])
+    )
+RETURN
+    customer_id,
+    last_channel,
+    some_channel,
+    channels
+FOR
+    customer_id := BIND_VALUE(1),
+    NESTED order_id := BIND_VALUES(ARRAY(101, 102))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>LAST_CHANNEL <span class=muted>VARCHAR</span></th><th>SOME_CHANNEL <span class=muted>VARCHAR</span></th><th>CHANNELS <span class=muted>ARRAY</span></th></tr><tr><td>1</td><td>web</td><td>store</td><td>[store, web]</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE_2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>known bug</td><td>skipif (serving OR postgres OR databricks OR trino) AND exclude-bugs: MAX_BY inside a tie returns the engine&#x27;s pick (store) where DuckDB returns web; design_principles §6.1 requires the same language-defined row on every backend</td></tr><tr><td>Trino</td><td>known bug</td><td>skipif (serving OR postgres OR databricks OR trino) AND exclude-bugs: MAX_BY inside a tie returns the engine&#x27;s pick (store) where DuckDB returns web; design_principles §6.1 requires the same language-defined row on every backend</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>known bug</td><td>skipif (serving OR postgres OR databricks OR trino) AND exclude-bugs: MAX_BY inside a tie returns the engine&#x27;s pick (store) where DuckDB returns web; design_principles §6.1 requires the same language-defined row on every backend</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;channel&quot; AS &quot;final_row__channel&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;CHANNEL&quot; AS TEXT) AS &quot;CHANNEL&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;web&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;store&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;DAY&quot;, &quot;CHANNEL&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORD_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;channel&quot; AS &quot;final_row__channel&quot;,
+    &quot;day&quot; AS &quot;final_row__day&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;CHANNEL&quot; AS TEXT) AS &quot;CHANNEL&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;web&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;store&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;DAY&quot;, &quot;CHANNEL&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2qact72x__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_order_id__w5 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_2qact72x__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COALESCE(
+      LIST_SORT(
+        ARRAY_AGG(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS TEXT)),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      CAST([] AS TEXT[])
+    ) AS &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_2QACT72X_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2QACT72X_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MIN(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS TEXT)) AS TEXT) AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    CAST(ARG_MAX_NULL(
+      CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS TEXT),
+      CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__day&quot; AS DATE)
+    ) AS TEXT) AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5 AS step_order_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_2QACT72X_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2QACT72X_2.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_WE652S&quot; AS &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM CTE_2__w1
+), step_related_batch_row_xzzqqd2a__w2 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS TEXT) AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot;,
+    CAST(&quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS TEXT) AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot;,
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_WE652S&quot; AS TEXT[]), CAST([] AS TEXT[]))
+    END AS &quot;CHANNELS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot; AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot;,
+    &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot; AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot;
+  FROM step_related_batch_row_xzzqqd2a__w2
+), step_last_channel__w0 AS (
+  SELECT
+    CAST(base_agg.&quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot; AS TEXT) AS &quot;LAST_CHANNEL&quot;,
+    CAST(base_agg.&quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot; AS TEXT) AS &quot;SOME_CHANNEL&quot;,
+    prev.&quot;CHANNELS&quot; AS &quot;CHANNELS&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;LAST_CHANNEL&quot; AS &quot;LAST_CHANNEL&quot;,
+  &quot;SOME_CHANNEL&quot; AS &quot;SOME_CHANNEL&quot;,
+  &quot;CHANNELS&quot; AS &quot;CHANNELS&quot;
+FROM step_last_channel__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CHANNEL&quot;) AS &quot;final_row__channel&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;DAY&quot; AS Nullable(Date32)) AS &quot;DAY&quot;,
+      CAST(_source_1.&quot;CHANNEL&quot; AS Nullable(String)) AS &quot;CHANNEL&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;CHANNEL&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;web&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;store&#x27;)]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORD_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CHANNEL&quot;) AS &quot;final_row__channel&quot;,
+    toNullable(&quot;DAY&quot;) AS &quot;final_row__day&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_2.&quot;DAY&quot; AS Nullable(Date32)) AS &quot;DAY&quot;,
+      CAST(_source_2.&quot;CHANNEL&quot; AS Nullable(String)) AS &quot;CHANNEL&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;CHANNEL&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;web&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;2026-01-02&#x27;, &#x27;store&#x27;)]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_2qact72x__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(101 AS Nullable(Int64)), CAST(102 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_1
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), step_order_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_2qact72x__w5.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_2qact72x__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+          groupArray(
+            tuple(
+              CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS Nullable(String)),
+              isNull(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS Nullable(String))),
+              CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS Nullable(String))
+            )
+          )
+        )
+      ),
+      CAST([] AS Array(Nullable(String)))
+    ) AS &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_2QACT72X_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2QACT72X_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MIN(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS Nullable(String)))) AS Nullable(String)) AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    CAST(tupleElement(
+      argMax(
+        tuple(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__channel&quot; AS Nullable(String))),
+        CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__day&quot; AS Nullable(Date32))
+      ),
+      1
+    ) AS Nullable(String)) AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5 AS step_order_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_2QACT72X_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2QACT72X_2.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_WE652S&quot; AS &quot;UNNAMED_FEATURE_WE652S&quot;
+  FROM CTE_2__w1
+), step_related_batch_row_xzzqqd2a__w2 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS Nullable(String)) AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot;,
+    CAST(&quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS Nullable(String)) AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot;,
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_pezzc4kd&quot;,
+    &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot; AS &quot;AGGREGATE_2F4895TK__feature_or_field_26ardhqk&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_WE652S&quot; AS Array(Nullable(String))),
+        CAST([] AS Array(Nullable(String)))
+      )
+    END AS &quot;CHANNELS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot; AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot;,
+    &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot; AS &quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot;
+  FROM step_related_batch_row_xzzqqd2a__w2
+), step_last_channel__w0 AS (
+  SELECT
+    CAST(base_agg.&quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_26ardhqk&quot; AS Nullable(String)) AS &quot;LAST_CHANNEL&quot;,
+    CAST(base_agg.&quot;RELATED_BATCH_ROW_XZZQQD2A__related_batch_pezzc4kd&quot; AS Nullable(String)) AS &quot;SOME_CHANNEL&quot;,
+    prev.&quot;CHANNELS&quot; AS &quot;CHANNELS&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;LAST_CHANNEL&quot; AS &quot;LAST_CHANNEL&quot;,
+  &quot;SOME_CHANNEL&quot; AS &quot;SOME_CHANNEL&quot;,
+  &quot;CHANNELS&quot; AS &quot;CHANNELS&quot;
+FROM step_last_channel__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+</section>
+</body>
+</html>

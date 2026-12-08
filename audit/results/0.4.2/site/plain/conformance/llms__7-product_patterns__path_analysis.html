@@ -1,0 +1,2878 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Path analysis (llms/7-product_patterns/path_analysis.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Product patterns · <code>llms/7-product_patterns/path_analysis.slt</code></p><h1>Path analysis</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/path_analysis.md">https://docs.featuremesh.com/llms/path_analysis.md</a>. 2 snippets.</p><ul><li><a href="#help_path_analysis_sequence">help_path_analysis_sequence</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_path_analysis_top_paths">help_path_analysis_top_paths</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_path_analysis_sequence"><h2>help_path_analysis_sequence</h2>
+<p class=muted>Id <code>llms/7-product_patterns/path_analysis.slt#001.help_path_analysis_sequence</code>; tags: path_analysis, page_sequence, sequence_extraction</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    events := ZIP(
+        ARRAY(&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;) AS event_type,
+        ARRAY(&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;) AS page,
+        ARRAY(&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;) AS session_id,
+        ARRAY(
+            TIMESTAMP &#x27;2024-01-01 09:01:00&#x27;,
+            TIMESTAMP &#x27;2024-01-01 09:03:00&#x27;,
+            TIMESTAMP &#x27;2024-01-01 09:05:00&#x27;,
+            TIMESTAMP &#x27;2024-01-02 10:00:00&#x27;
+        ) AS ts
+    ),
+    first_session := events.TRANSFORM(
+        RETURN session_id
+        ORDER BY ts
+        LIMIT 1
+    ).UNWRAP_ONE(),
+    with_fs := CARRY(first_session AS first_sess INTO events),
+    pages := with_fs.TRANSFORM(
+        RETURN page
+        WHERE event_type = &#x27;page_view&#x27; AND session_id = first_sess
+        ORDER BY ts
+        LIMIT 3
+    ),
+    sequence := ARRAY_JOIN(UNWRAP(pages), &#x27; -&gt; &#x27;)
+RETURN
+    sequence
+;</pre>
+<h3>Expected result</h3><table><tr><th>SEQUENCE <span class=muted>VARCHAR</span></th></tr><tr><td>home -&gt; onboarding -&gt; home</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          CAST([&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS TEXT[]) IS NULL
+          OR CAST([&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS TEXT[]) IS NULL
+        )
+        OR CAST([&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS TEXT[]) IS NULL
+      )
+      OR CAST([
+        CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+      ] AS TIMESTAMP(3)[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(CAST([&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(CAST([&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(CAST([&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(CAST([&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;event_type&quot; TEXT, &quot;page&quot; TEXT, &quot;session_id&quot; TEXT, &quot;ts&quot; TIMESTAMP(3))[])
+    END AS &quot;EVENTS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;EVENTS&quot;,
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_TRANSFORM(
+          LIST_SELECT(
+            &quot;EVENTS&quot;,
+            LIST_TRANSFORM(
+              LIST_SORT(
+                LIST_TRANSFORM(
+                  &quot;EVENTS&quot;,
+                  LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                ),
+                &#x27;ASC&#x27;
+              ),
+              LAMBDA _fm_e : _fm_e.p
+            )
+          ),
+          LAMBDA _fm_t : {&#x27;session_id&#x27;: CAST(_fm_t.&quot;session_id&quot; AS TEXT)}
+        ),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;UNNAMED_FEATURE_25QGUD&quot;
+  FROM step_events__w0 AS s
+), step_with_fs__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      &quot;EVENTS&quot;,
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;first_sess&quot; := LIST_ELEMENT(&quot;UNNAMED_FEATURE_25QGUD&quot;, 1).&quot;session_id&quot;)
+    ) AS STRUCT(
+      &quot;event_type&quot; TEXT,
+      &quot;page&quot; TEXT,
+      &quot;session_id&quot; TEXT,
+      &quot;ts&quot; TIMESTAMP(3),
+      &quot;first_sess&quot; TEXT
+    )[]) AS &quot;WITH_FS&quot;
+  FROM CTE_1__w0
+), CTE_3__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_TRANSFORM(
+          LIST_EXTRACT(
+            LIST_TRANSFORM(
+              [
+                LIST_FILTER(
+                  &quot;WITH_FS&quot;,
+                  LAMBDA _fm_t : (
+                    CAST(_fm_t.&quot;event_type&quot; AS TEXT) = &#x27;page_view&#x27;
+                    AND CAST(_fm_t.&quot;session_id&quot; AS TEXT) = CAST(_fm_t.&quot;first_sess&quot; AS TEXT)
+                  )
+                )
+              ],
+              LAMBDA _fm_s1 : LIST_SELECT(
+                _fm_s1,
+                LIST_TRANSFORM(
+                  LIST_SORT(
+                    LIST_TRANSFORM(
+                      _fm_s1,
+                      LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                    ),
+                    &#x27;ASC&#x27;
+                  ),
+                  LAMBDA _fm_e : _fm_e.p
+                )
+              )
+            ),
+            1
+          ),
+          LAMBDA _fm_t : {&#x27;page&#x27;: CAST(_fm_t.&quot;page&quot; AS TEXT)}
+        ),
+        1,
+        CAST(3 AS BIGINT)
+      )
+    END AS &quot;PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    CASE
+      WHEN COALESCE(ARRAY_CONTAINS(LIST_TRANSFORM(&quot;PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27;&#x27;), FALSE)
+      THEN CASE
+        WHEN LIST_TRANSFORM(&quot;PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;) IS NULL
+        THEN NULL
+        ELSE COALESCE(ARRAY_TO_STRING(LIST_TRANSFORM(&quot;PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+      END
+      ELSE NULLIF(
+        CASE
+          WHEN LIST_TRANSFORM(&quot;PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;) IS NULL
+          THEN NULL
+          ELSE COALESCE(ARRAY_TO_STRING(LIST_TRANSFORM(&quot;PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;
+FROM step_sequence__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_events__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+      ] AS TIMESTAMP(3)[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;event_type&#x27;,
+          (
+            CAST(ARRAY[&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;page&#x27;,
+          (
+            CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;session_id&#x27;,
+          (
+            CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;ts&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(CAST(ARRAY[&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS VARCHAR[]), 1),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS VARCHAR[]), 1),
+            0
+          ),
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;EVENTS&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;EVENTS&quot;,
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;session_id&#x27;, CAST(_fm_t -&gt;&gt; &#x27;session_id&#x27; AS VARCHAR))
+        FROM UNNEST(&quot;EVENTS&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+        ORDER BY
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)) AS TIMESTAMP(3)) ASC,
+          _fm_o)
+      )[1:CAST(1 AS BIGINT)]
+    END AS &quot;UNNAMED_FEATURE_25QGUD&quot;
+  FROM step_events__w0 AS s
+), step_with_fs__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;event_type&#x27;,
+          _fm_x -&gt; &#x27;event_type&#x27;,
+          &#x27;page&#x27;,
+          _fm_x -&gt; &#x27;page&#x27;,
+          &#x27;session_id&#x27;,
+          _fm_x -&gt; &#x27;session_id&#x27;,
+          &#x27;ts&#x27;,
+          _fm_x -&gt; &#x27;ts&#x27;,
+          &#x27;first_sess&#x27;,
+          (
+            &quot;UNNAMED_FEATURE_25QGUD&quot;
+          )[CASE
+            WHEN (
+              1
+            ) &lt; 0
+            THEN (
+              CARDINALITY(&quot;UNNAMED_FEATURE_25QGUD&quot;)
+            ) + (
+              1
+            ) + 1
+            ELSE 1
+          END] -&gt; &#x27;session_id&#x27;
+        )
+      FROM UNNEST(&quot;EVENTS&quot;) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;WITH_FS&quot;
+  FROM CTE_1__w0
+), CTE_3__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;page&#x27;, CAST(_fm_t -&gt;&gt; &#x27;page&#x27; AS VARCHAR))
+        FROM UNNEST(&quot;WITH_FS&quot;) WITH ORDINALITY AS _t2(_fm_t, _fm_o)
+        WHERE
+          (
+            CAST(_fm_t -&gt;&gt; &#x27;event_type&#x27; AS VARCHAR) = &#x27;page_view&#x27;
+            AND CAST(_fm_t -&gt;&gt; &#x27;session_id&#x27; AS VARCHAR) = CAST(_fm_t -&gt;&gt; &#x27;first_sess&#x27; AS VARCHAR)
+          )
+        ORDER BY
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)) AS TIMESTAMP(3)) ASC,
+          _fm_o)
+      )[1:CAST(3 AS BIGINT)]
+    END AS &quot;PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN COALESCE(
+        CASE
+          WHEN &#x27;&#x27; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            &#x27;&#x27; = ANY(
+              CASE
+                WHEN &quot;PAGES&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;page&#x27;
+                FROM UNNEST(&quot;PAGES&quot;) WITH ORDINALITY AS _t3(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END
+            ),
+            FALSE
+          )
+        END,
+        FALSE
+      )
+      THEN CASE
+        WHEN CASE
+          WHEN &quot;PAGES&quot; IS NULL
+          THEN NULL
+          ELSE ARRAY(SELECT
+            _fm_x -&gt;&gt; &#x27;page&#x27;
+          FROM UNNEST(&quot;PAGES&quot;) WITH ORDINALITY AS _t4(_fm_x, _fm_o)
+          ORDER BY
+            _fm_o)
+        END IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          ARRAY_TO_STRING(
+            CASE
+              WHEN &quot;PAGES&quot; IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;page&#x27;
+              FROM UNNEST(&quot;PAGES&quot;) WITH ORDINALITY AS _t5(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END,
+            &#x27; -&gt; &#x27;
+          ),
+          &#x27;&#x27;
+        )
+      END
+      ELSE NULLIF(
+        CASE
+          WHEN CASE
+            WHEN &quot;PAGES&quot; IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;page&#x27;
+            FROM UNNEST(&quot;PAGES&quot;) WITH ORDINALITY AS _t6(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            ARRAY_TO_STRING(
+              CASE
+                WHEN &quot;PAGES&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;page&#x27;
+                FROM UNNEST(&quot;PAGES&quot;) WITH ORDINALITY AS _t7(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END,
+              &#x27; -&gt; &#x27;
+            ),
+            &#x27;&#x27;
+          )
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;
+FROM step_sequence__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_2mpb39__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(&#x27;2024-01-01 09:01:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 09:03:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 09:05:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-02 10:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3))) AS &quot;UNNAMED_FEATURE_2MPB39&quot;
+), step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          &quot;_FM_SHARED_1&quot; IS NULL
+          OR CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS ARRAY(VARCHAR)) IS NULL
+        )
+        OR CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS ARRAY(VARCHAR)) IS NULL
+      )
+      OR &quot;UNNAMED_FEATURE_2MPB39&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(&quot;_FM_SHARED_1&quot;),
+          CARDINALITY(CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(&quot;UNNAMED_FEATURE_2MPB39&quot;)
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(&quot;_FM_SHARED_1&quot;),
+              CARDINALITY(CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(&quot;UNNAMED_FEATURE_2MPB39&quot;)
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS ARRAY(VARCHAR)),
+              _fm_i
+            ),
+            ELEMENT_AT(CAST(ARRAY[&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(CAST(ARRAY[&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_2MPB39&quot;, _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3))))
+    END AS &quot;EVENTS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(ARRAY[&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS ARRAY(VARCHAR)) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_2mpb39__w0
+  ) AS step_unnamed_feature_2mpb39__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;EVENTS&quot;,
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE SLICE(
+        TRANSFORM(
+          ARRAY_SORT(
+            &quot;EVENTS&quot;,
+            (_fm_a, _fm_b) -&gt; CASE
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) IS NULL
+              AND (CAST(_fm_b.ts AS TIMESTAMP(3)) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.ts AS TIMESTAMP(3)) IS NOT NULL)
+              AND CAST(_fm_b.ts AS TIMESTAMP(3)) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &lt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &gt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN 1
+              ELSE 0
+            END
+          ),
+          _fm_t -&gt; CAST(ROW(CAST(_fm_t.session_id AS VARCHAR)) AS ROW(session_id VARCHAR))
+        ),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;UNNAMED_FEATURE_25QGUD&quot;
+  FROM step_events__w0 AS s
+), step_with_fs__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      &quot;EVENTS&quot;,
+      _fm_x -&gt; ROW(
+        _fm_x[1],
+        _fm_x[2],
+        _fm_x[3],
+        _fm_x[4],
+        ELEMENT_AT(&quot;UNNAMED_FEATURE_25QGUD&quot;, 1).session_id
+      )
+    ) AS ARRAY(
+      ROW(
+        event_type VARCHAR,
+        page VARCHAR,
+        session_id VARCHAR,
+        ts TIMESTAMP(3),
+        first_sess VARCHAR
+      )
+    )) AS &quot;WITH_FS&quot;
+  FROM CTE_2__w0
+), CTE_4__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE SLICE(
+        TRANSFORM(
+          ARRAY_SORT(
+            FILTER(
+              &quot;WITH_FS&quot;,
+              _fm_t -&gt; (
+                CAST(_fm_t.event_type AS VARCHAR) = &#x27;page_view&#x27;
+                AND CAST(_fm_t.session_id AS VARCHAR) = CAST(_fm_t.first_sess AS VARCHAR)
+              )
+            ),
+            (_fm_a, _fm_b) -&gt; CASE
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) IS NULL
+              AND (CAST(_fm_b.ts AS TIMESTAMP(3)) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.ts AS TIMESTAMP(3)) IS NOT NULL)
+              AND CAST(_fm_b.ts AS TIMESTAMP(3)) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &lt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &gt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN 1
+              ELSE 0
+            END
+          ),
+          _fm_t -&gt; CAST(ROW(CAST(_fm_t.page AS VARCHAR)) AS ROW(page VARCHAR))
+        ),
+        1,
+        CAST(3 AS BIGINT)
+      )
+    END AS &quot;PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    ELEMENT_AT(
+      TRANSFORM(
+        ARRAY[TRANSFORM(&quot;PAGES&quot;, _fm_x -&gt; _fm_x.page)],
+        _fm_aj -&gt; CASE
+          WHEN CONTAINS(FILTER(_fm_aj, _fm_x -&gt; (_fm_x IS NOT NULL)), &#x27;&#x27;)
+          THEN CASE WHEN _fm_aj IS NULL THEN NULL ELSE COALESCE(ARRAY_JOIN(_fm_aj, &#x27; -&gt; &#x27;), &#x27;&#x27;) END
+          ELSE NULLIF(
+            CASE WHEN _fm_aj IS NULL THEN NULL ELSE COALESCE(ARRAY_JOIN(_fm_aj, &#x27; -&gt; &#x27;), &#x27;&#x27;) END,
+            &#x27;&#x27;
+          )
+        END
+      ),
+      1
+    ) AS &quot;SEQUENCE&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;
+FROM step_sequence__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS Array(Nullable(String))),
+          _fm_i
+        ),
+        arrayElementOrNull(CAST([&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(CAST([&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-01-01 09:01:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-01-01 09:03:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-01-01 09:05:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-01-02 10:00:00&#x27; AS Nullable(DateTime64(6)))
+          ] AS Array(Nullable(DateTime64(3)))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;] AS Array(Nullable(String)))
+              ),
+              LENGTH(CAST([&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;] AS Array(Nullable(String)))),
+              LENGTH(CAST([&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-01 09:01:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-01-01 09:03:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-01-01 09:05:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-01-02 10:00:00&#x27; AS Nullable(DateTime64(6)))
+                ] AS Array(Nullable(DateTime64(3))))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(
+      Nullable(Tuple(Nullable(String), Nullable(String), Nullable(String), Nullable(DateTime64(3))))
+    )) AS Array(
+      Nullable(Tuple(
+        event_type Nullable(String),
+        page Nullable(String),
+        session_id Nullable(String),
+        ts Nullable(DateTime64(3))
+      ))
+    )) AS &quot;EVENTS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;EVENTS&quot;,
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;EVENTS&quot;)
+        THEN NULL
+        ELSE arraySlice(
+          arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.session_id AS Nullable(String))) AS Nullable(Tuple(&quot;session_id&quot; Nullable(String)))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))) IS NULL,
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))),
+                _fm_i
+              ),
+              CAST(&quot;EVENTS&quot;, replaceRegexpOne(toTypeName(&quot;EVENTS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+              arrayEnumerate(
+                CAST(&quot;EVENTS&quot;, replaceRegexpOne(toTypeName(&quot;EVENTS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+              )
+            )
+          ),
+          1,
+          CAST(1 AS Nullable(Int64))
+        )
+      END
+    END AS &quot;UNNAMED_FEATURE_25QGUD&quot;
+  FROM step_events__w0 AS s
+), step_with_fs__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;EVENTS&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; tuple(
+          tupleElement(_fm_x, 1),
+          tupleElement(_fm_x, 2),
+          tupleElement(_fm_x, 3),
+          tupleElement(_fm_x, 4),
+          arrayElementOrNull(
+            CAST(
+              &quot;UNNAMED_FEATURE_25QGUD&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_25QGUD&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            1
+          ).session_id
+        ),
+        CAST(&quot;EVENTS&quot;, replaceRegexpOne(toTypeName(&quot;EVENTS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+      ) AS Array(
+        Nullable(Tuple(
+          Nullable(String),
+          Nullable(String),
+          Nullable(String),
+          Nullable(DateTime64(3)),
+          Nullable(String)
+        ))
+      )) AS Array(
+        Nullable(Tuple(
+          event_type Nullable(String),
+          page Nullable(String),
+          session_id Nullable(String),
+          ts Nullable(DateTime64(3)),
+          first_sess Nullable(String)
+        ))
+      ))
+    END AS &quot;WITH_FS&quot;
+  FROM CTE_1__w0
+), CTE_3__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;WITH_FS&quot;)
+        THEN NULL
+        ELSE arraySlice(
+          arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.page AS Nullable(String))) AS Nullable(Tuple(&quot;page&quot; Nullable(String)))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))) IS NULL,
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))),
+                _fm_i
+              ),
+              arrayFilter(
+                _fm_t -&gt; (
+                  CAST(_fm_t.event_type AS Nullable(String)) = &#x27;page_view&#x27;
+                  AND CAST(_fm_t.session_id AS Nullable(String)) = CAST(_fm_t.first_sess AS Nullable(String))
+                ),
+                CAST(&quot;WITH_FS&quot;, replaceRegexpOne(toTypeName(&quot;WITH_FS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+              ),
+              arrayEnumerate(
+                arrayFilter(
+                  _fm_t -&gt; (
+                    CAST(_fm_t.event_type AS Nullable(String)) = &#x27;page_view&#x27;
+                    AND CAST(_fm_t.session_id AS Nullable(String)) = CAST(_fm_t.first_sess AS Nullable(String))
+                  ),
+                  CAST(&quot;WITH_FS&quot;, replaceRegexpOne(toTypeName(&quot;WITH_FS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                )
+              )
+            )
+          ),
+          1,
+          CAST(3 AS Nullable(Int64))
+        )
+      END
+    END AS &quot;PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN isNull(&quot;PAGES&quot;)
+        THEN NULL
+        ELSE has(
+          arrayMap(
+            _fm_x -&gt; _fm_x.page,
+            CAST(&quot;PAGES&quot;, replaceRegexpOne(toTypeName(&quot;PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+          ),
+          &#x27;&#x27;
+        )
+      END
+      THEN CASE
+        WHEN CASE
+          WHEN isNull(&quot;PAGES&quot;)
+          THEN NULL
+          ELSE arrayMap(
+            _fm_x -&gt; _fm_x.page,
+            CAST(&quot;PAGES&quot;, replaceRegexpOne(toTypeName(&quot;PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+          )
+        END IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          CASE
+            WHEN isNull(&quot;PAGES&quot;)
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              arrayMap(
+                _fm_x -&gt; _fm_x.page,
+                CAST(&quot;PAGES&quot;, replaceRegexpOne(toTypeName(&quot;PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+              ),
+              &#x27; -&gt; &#x27;
+            )
+          END,
+          &#x27;&#x27;
+        )
+      END
+      ELSE nullIf(
+        CASE
+          WHEN CASE
+            WHEN isNull(&quot;PAGES&quot;)
+            THEN NULL
+            ELSE arrayMap(
+              _fm_x -&gt; _fm_x.page,
+              CAST(&quot;PAGES&quot;, replaceRegexpOne(toTypeName(&quot;PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            )
+          END IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CASE
+              WHEN isNull(&quot;PAGES&quot;)
+              THEN NULL
+              ELSE ARRAY_TO_STRING(
+                arrayMap(
+                  _fm_x -&gt; _fm_x.page,
+                  CAST(&quot;PAGES&quot;, replaceRegexpOne(toTypeName(&quot;PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                ),
+                &#x27; -&gt; &#x27;
+              )
+            END,
+            &#x27;&#x27;
+          )
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;
+FROM step_sequence__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_events__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(&#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;, &#x27;page_view&#x27;), &#x27;event_type&#x27;),
+      array_to_structs(make_array(&#x27;home&#x27;, &#x27;onboarding&#x27;, &#x27;home&#x27;, &#x27;settings&#x27;), &#x27;page&#x27;),
+      array_to_structs(make_array(&#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s1&#x27;, &#x27;s2&#x27;), &#x27;session_id&#x27;),
+      array_to_structs(
+        make_array(
+          cast(&#x27;2024-01-01 09:01:00&#x27; as timestamp),
+          cast(&#x27;2024-01-01 09:03:00&#x27; as timestamp),
+          cast(&#x27;2024-01-01 09:05:00&#x27; as timestamp),
+          cast(&#x27;2024-01-02 10:00:00&#x27; as timestamp)
+        ),
+        &#x27;ts&#x27;
+      )
+    ) as &quot;events&quot;
+), cte_source_unnamed_feature_25qgud__w0 as (
+  select
+    &quot;st&quot;[&#x27;event_type&#x27;] as &quot;event_type&quot;,
+    &quot;st&quot;[&#x27;page&#x27;] as &quot;page&quot;,
+    &quot;st&quot;[&#x27;session_id&#x27;] as &quot;session_id&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;events&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;events&quot;) ignore nulls as &quot;events&quot;
+      from step_events__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), keys_source_import__w1 as (
+  select
+    t2.&quot;event_type&quot; as &quot;event_type&quot;,
+    t2.&quot;page&quot; as &quot;page&quot;,
+    t2.&quot;session_id&quot; as &quot;session_id&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;event_type&quot;,
+      &quot;page&quot;,
+      &quot;session_id&quot;,
+      &quot;ts&quot;,
+      &quot;xord&quot;
+    from cte_source_unnamed_feature_25qgud__w0
+  ) as t2
+), step_event_type__w1 as (
+  select
+    cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+    cast(&quot;page&quot; as varchar) as &quot;page&quot;,
+    cast(&quot;session_id&quot; as varchar) as &quot;session_id&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;session_id&quot; as &quot;session_id&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_event_type__w1
+  order by
+    &quot;ts&quot; asc
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(&#x27;k0_0&#x27;, &quot;ts&quot;, &#x27;k1_0&#x27;, &quot;xord&quot;, &#x27;v_0&#x27;, named_struct(&#x27;session_id&#x27;, &quot;session_id&quot;))
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(cast(1 as bigint) as int)
+    ) as &quot;unnamed_feature_25qgud&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    s.&quot;events&quot;,
+    case
+      when s.&quot;events&quot; is null
+      then null
+      else coalesce(
+        p.&quot;unnamed_feature_25qgud&quot;,
+        array_slice(make_array(named_struct(&#x27;session_id&#x27;, cast(null as varchar))), 1, 0)
+      )
+    end as &quot;unnamed_feature_25qgud&quot;
+  from step_events__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), step_with_fs__w0 as (
+  select
+    zip_merge(
+      &quot;events&quot;,
+      array_repeat(
+        named_struct(
+          &#x27;first_sess&#x27;,
+          array_element(&quot;unnamed_feature_25qgud&quot;, cast(1 as int))[&#x27;session_id&#x27;]
+        ),
+        array_length(&quot;events&quot;, 1)
+      )
+    ) as &quot;with_fs&quot;
+  from cte_1__w0
+), cte_source_pages__w0 as (
+  select
+    &quot;st&quot;[&#x27;event_type&#x27;] as &quot;event_type&quot;,
+    &quot;st&quot;[&#x27;page&#x27;] as &quot;page&quot;,
+    &quot;st&quot;[&#x27;session_id&#x27;] as &quot;session_id&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;first_sess&#x27;] as &quot;first_sess&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;with_fs&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;with_fs&quot;) ignore nulls as &quot;with_fs&quot;
+      from step_with_fs__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), keys_source_import__w2 as (
+  select
+    t2.&quot;event_type&quot; as &quot;event_type&quot;,
+    t2.&quot;page&quot; as &quot;page&quot;,
+    t2.&quot;session_id&quot; as &quot;session_id&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;first_sess&quot; as &quot;first_sess&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;event_type&quot;,
+      &quot;page&quot;,
+      &quot;session_id&quot;,
+      &quot;ts&quot;,
+      &quot;first_sess&quot;,
+      &quot;xord&quot;
+    from cte_source_pages__w0
+  ) as t2
+), step_event_type__w2 as (
+  select
+    cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+    cast(&quot;first_sess&quot; as varchar) as &quot;first_sess&quot;,
+    cast(&quot;page&quot; as varchar) as &quot;page&quot;,
+    cast(&quot;session_id&quot; as varchar) as &quot;session_id&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), step_unnamed_feature_2e5mp3__w2 as (
+  select
+    (
+      (&quot;event_type&quot; = &#x27;page_view&#x27;) and (&quot;session_id&quot; = &quot;first_sess&quot;)
+    ) as &quot;unnamed_feature_2e5mp3&quot;,
+    &quot;page&quot;,
+    &quot;ts&quot;,
+    &quot;xord&quot;
+  from step_event_type__w2
+), cte_3_transformation__w0 as (
+  select
+    &quot;page&quot; as &quot;page&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_unnamed_feature_2e5mp3__w2
+  where
+    &quot;unnamed_feature_2e5mp3&quot;
+  order by
+    &quot;ts&quot; asc
+), cte_3_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(named_struct(&#x27;k0_1&#x27;, &quot;ts&quot;, &#x27;k1_1&#x27;, &quot;xord&quot;, &#x27;v_1&#x27;, named_struct(&#x27;page&#x27;, &quot;page&quot;))),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(cast(3 as bigint) as int)
+    ) as &quot;pages&quot;
+  from cte_3_transformation__w0
+), cte_3__w0 as (
+  select
+    case
+      when s.&quot;with_fs&quot; is null
+      then null
+      else coalesce(
+        p.&quot;pages&quot;,
+        array_slice(make_array(named_struct(&#x27;page&#x27;, cast(null as varchar))), 1, 0)
+      )
+    end as &quot;pages&quot;
+  from step_with_fs__w0 as s
+  left join cte_3_packing__w0 as p
+    on true
+), step_sequence__w0 as (
+  select
+    case
+      when coalesce(case when &#x27;&#x27; is null then null else array_contains(unwrap(&quot;pages&quot;), &#x27;&#x27;) end, false)
+      then case
+        when unwrap(&quot;pages&quot;) is null
+        then null
+        else coalesce(array_to_string(unwrap(&quot;pages&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+      end
+      else nullif(
+        case
+          when unwrap(&quot;pages&quot;) is null
+          then null
+          else coalesce(array_to_string(unwrap(&quot;pages&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+        end,
+        &#x27;&#x27;
+      )
+    end as &quot;sequence&quot;
+  from cte_3__w0
+)
+select
+  &quot;sequence&quot; as &quot;sequence&quot;
+from step_sequence__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_path_analysis_top_paths"><h2>help_path_analysis_top_paths</h2>
+<p class=muted>Id <code>llms/7-product_patterns/path_analysis.slt#002.help_path_analysis_top_paths</code>; tags: path_analysis, sequence_extraction</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    events_keys := ENTITY(),
+    events_key := INPUT(BIGINT#events_keys),
+    events := INLINE_COLUMNS(
+        events_key BIGINT#events_keys BIND TO events_key,
+        user_id BIGINT,
+        event_type VARCHAR,
+        page VARCHAR,
+        session_id VARCHAR,
+        ts TIMESTAMP
+        FROM CSV(
+            events_key,user_id,event_type,page,session_id,ts
+            1,1,page_view,home,s1,2024-01-01 09:01:00
+            2,1,page_view,onboarding,s1,2024-01-01 09:03:00
+            3,2,page_view,home,s2,2024-01-01 10:01:00
+            4,3,page_view,home,s3,2024-01-03 08:01:00
+            5,3,page_view,onboarding,s3,2024-01-03 08:05:00
+        )
+    ),
+    all_events := user_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                events[event_type] AS event_type,
+                events[page] AS page,
+                events[session_id] AS session_id,
+                events[ts] AS ts
+            )
+        )
+        GROUP BY (events[user_id])
+    ),
+    first_session := all_events.TRANSFORM(
+        RETURN session_id
+        ORDER BY ts
+        LIMIT 1
+    ).UNWRAP_ONE(),
+    with_fs := CARRY(first_session AS first_sess INTO all_events),
+    first_pages := with_fs.TRANSFORM(
+        RETURN page
+        WHERE event_type = &#x27;page_view&#x27; AND session_id = first_sess
+        ORDER BY ts
+        LIMIT 3
+    ),
+    sequence := ARRAY_JOIN(UNWRAP(first_pages), &#x27; -&gt; &#x27;),
+    user_count := COUNT() GROUP BY (sequence)
+RETURN
+    sequence,
+    user_count
+FOR
+    user_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED events_key := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>SEQUENCE <span class=muted>VARCHAR</span></th><th>USER_COUNT <span class=muted>BIGINT</span></th></tr><tr><td>home</td><td>1</td></tr><tr><td>home -&gt; onboarding</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;page&quot; AS &quot;final_row__page&quot;,
+    &quot;session_id&quot; AS &quot;final_row__session_id&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS TEXT) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;PAGE&quot; AS TEXT) AS &quot;PAGE&quot;,
+      CAST(&quot;SESSION_ID&quot; AS TEXT) AS &quot;SESSION_ID&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:01:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:03:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s2&#x27;, &#x27;2024-01-01 10:01:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:01:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:05:00&#x27;)) AS _source_1(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;PAGE&quot;, &quot;SESSION_ID&quot;, &quot;TS&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2z9uwqw1__w7 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_m3t1mchd__w4 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), step_events_key__w1 AS (
+  SELECT
+    CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__event_type&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__page&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__session_id&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__ts&quot; AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM keys_unnamed_2z9uwqw1__w7
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS &quot;source_EVENTS_QUERY&quot;
+    ON &quot;source_EVENTS_QUERY&quot;.&quot;EVENTS_KEY&quot; = CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT)
+), step_user_id__w4 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_m3t1mchd__w4
+), step_unnamed_feature_211hhu__w1 AS (
+  SELECT
+    {&#x27;event_type&#x27;: &quot;UNNAMED_FEATURE_2EQ86C&quot;, &#x27;page&#x27;: &quot;UNNAMED_FEATURE_2FWEVS&quot;, &#x27;session_id&#x27;: &quot;UNNAMED_FEATURE_2GVFY8&quot;, &#x27;ts&#x27;: &quot;UNNAMED_FEATURE_2TS3RB&quot;} AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1
+), step_unnamed_feature_row61n7w4sw__w2 AS (
+  SELECT
+    {&#x27;session_id&#x27;: &quot;UNNAMED_FEATURE_2GVFY8&quot;} AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+    &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1 AS step_events_key__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS STRUCT(&quot;event_type&quot; TEXT, &quot;page&quot; TEXT, &quot;session_id&quot; TEXT, &quot;ts&quot; TIMESTAMP(3))[]) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          LIST_SORT(ARRAY_AGG(&quot;UNNAMED_FEATURE_211HHU&quot;), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          CAST([] AS STRUCT(&quot;event_type&quot; TEXT, &quot;page&quot; TEXT, &quot;session_id&quot; TEXT, &quot;ts&quot; TIMESTAMP(3))[])
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_211HHU&quot; AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_211hhu__w1
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS STRUCT(&quot;session_id&quot; TEXT)[]) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          LIST_TRANSFORM(
+            MIN_BY(
+              {&#x27;v&#x27;: &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;},
+              {&#x27;k0&#x27;: &quot;UNNAMED_FEATURE_2TS3RB&quot;, &#x27;k1&#x27;: &quot;UNNAMED_FEATURE_2EQ86C&quot;, &#x27;k2&#x27;: &quot;UNNAMED_FEATURE_2FWEVS&quot;, &#x27;k3&#x27;: &quot;UNNAMED_FEATURE_2GVFY8&quot;, &#x27;k4&#x27;: &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;},
+              1
+            ),
+            LAMBDA _fm_e : _fm_e.v
+          ),
+          CAST([] AS STRUCT(&quot;session_id&quot; TEXT)[])
+        ) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2GVFY8&quot; AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+          &quot;UNNAMED_FEATURE_2FWEVS&quot; AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+          &quot;UNNAMED_FEATURE_2EQ86C&quot; AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+          &quot;UNNAMED_FEATURE_2TS3RB&quot; AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+          &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_row61n7w4sw__w2
+      ) AS _fm_fa_h_2
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4 AS step_user_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    CASE
+      WHEN prev.&quot;USER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS STRUCT(&quot;event_type&quot; TEXT, &quot;page&quot; TEXT, &quot;session_id&quot; TEXT, &quot;ts&quot; TIMESTAMP(3))[]),
+        CAST([] AS STRUCT(&quot;event_type&quot; TEXT, &quot;page&quot; TEXT, &quot;session_id&quot; TEXT, &quot;ts&quot; TIMESTAMP(3))[])
+      )
+    END AS &quot;ALL_EVENTS&quot;
+  FROM step_user_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), step_with_fs__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      prev.&quot;ALL_EVENTS&quot;,
+      LAMBDA _fm_x : STRUCT_INSERT(
+        _fm_x,
+        &quot;first_sess&quot; := LIST_ELEMENT(
+          (
+            CASE
+              WHEN prev.&quot;USER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(
+                CAST(base_agg.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS STRUCT(&quot;session_id&quot; TEXT)[]),
+                CAST([] AS STRUCT(&quot;session_id&quot; TEXT)[])
+              )
+            END
+          ),
+          1
+        ).&quot;session_id&quot;
+      )
+    ) AS STRUCT(
+      &quot;event_type&quot; TEXT,
+      &quot;page&quot; TEXT,
+      &quot;session_id&quot; TEXT,
+      &quot;ts&quot; TIMESTAMP(3),
+      &quot;first_sess&quot; TEXT
+    )[]) AS &quot;WITH_FS&quot;,
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;USER_ID&quot;,
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_TRANSFORM(
+          LIST_EXTRACT(
+            LIST_TRANSFORM(
+              [
+                LIST_FILTER(
+                  &quot;WITH_FS&quot;,
+                  LAMBDA _fm_t : (
+                    CAST(_fm_t.&quot;event_type&quot; AS TEXT) = &#x27;page_view&#x27;
+                    AND CAST(_fm_t.&quot;session_id&quot; AS TEXT) = CAST(_fm_t.&quot;first_sess&quot; AS TEXT)
+                  )
+                )
+              ],
+              LAMBDA _fm_s1 : LIST_SELECT(
+                _fm_s1,
+                LIST_TRANSFORM(
+                  LIST_SORT(
+                    LIST_TRANSFORM(
+                      _fm_s1,
+                      LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                    ),
+                    &#x27;ASC&#x27;
+                  ),
+                  LAMBDA _fm_e : _fm_e.p
+                )
+              )
+            ),
+            1
+          ),
+          LAMBDA _fm_t : {&#x27;page&#x27;: CAST(_fm_t.&quot;page&quot; AS TEXT)}
+        ),
+        1,
+        CAST(3 AS BIGINT)
+      )
+    END AS &quot;FIRST_PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    CASE
+      WHEN COALESCE(
+        ARRAY_CONTAINS(LIST_TRANSFORM(&quot;FIRST_PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27;&#x27;),
+        FALSE
+      )
+      THEN CASE
+        WHEN LIST_TRANSFORM(&quot;FIRST_PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;) IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          ARRAY_TO_STRING(LIST_TRANSFORM(&quot;FIRST_PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27; -&gt; &#x27;),
+          &#x27;&#x27;
+        )
+      END
+      ELSE NULLIF(
+        CASE
+          WHEN LIST_TRANSFORM(&quot;FIRST_PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;) IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            ARRAY_TO_STRING(LIST_TRANSFORM(&quot;FIRST_PAGES&quot;, LAMBDA _fm_x : _fm_x.&quot;page&quot;), &#x27; -&gt; &#x27;),
+            &#x27;&#x27;
+          )
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;USER_COUNT&quot;
+  FROM step_sequence__w0
+  GROUP BY
+    &quot;SEQUENCE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot;,
+    &quot;USER_COUNT&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+  &quot;USER_COUNT&quot; AS &quot;USER_COUNT&quot;
+FROM CTE_7__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;EVENT_TYPE&quot; AS &quot;final_row__event_type&quot;,
+    &quot;PAGE&quot; AS &quot;final_row__page&quot;,
+    &quot;SESSION_ID&quot; AS &quot;final_row__session_id&quot;,
+    &quot;TS&quot; AS &quot;final_row__ts&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;PAGE&quot; AS VARCHAR) AS &quot;PAGE&quot;,
+      CAST(&quot;SESSION_ID&quot; AS VARCHAR) AS &quot;SESSION_ID&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:01:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:03:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s2&#x27;, &#x27;2024-01-01 10:01:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:01:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:05:00&#x27;)) AS _source_1(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;PAGE&quot;, &quot;SESSION_ID&quot;, &quot;TS&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2z9uwqw1__w7 AS (
+  SELECT
+    CAST(t_4.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_4(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_m3t1mchd__w4 AS (
+  SELECT
+    CAST(t_2.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_2(&quot;USER_ID&quot;)
+), step_events_key__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__event_type&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__page&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__session_id&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__ts&quot; AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM keys_unnamed_2z9uwqw1__w7
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS &quot;source_EVENTS_QUERY&quot;
+    ON &quot;source_EVENTS_QUERY&quot;.&quot;EVENTS_KEY&quot; = CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT)
+), step_user_id__w4 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_m3t1mchd__w4
+), step_unnamed_feature_211hhu__w1 AS NOT MATERIALIZED (
+  SELECT
+    JSONB_BUILD_OBJECT(
+      &#x27;event_type&#x27;,
+      &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+      &#x27;page&#x27;,
+      &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+      &#x27;session_id&#x27;,
+      &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+      &#x27;ts&#x27;,
+      &quot;UNNAMED_FEATURE_2TS3RB&quot;
+    ) AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1
+), step_unnamed_feature_row61n7w4sw__w2 AS NOT MATERIALIZED (
+  SELECT
+    JSONB_BUILD_OBJECT(&#x27;session_id&#x27;, &quot;UNNAMED_FEATURE_2GVFY8&quot;) AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+    &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1 AS step_events_key__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS JSONB[]) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(
+            &quot;UNNAMED_FEATURE_211HHU&quot; ORDER BY &quot;UNNAMED_FEATURE_211HHU&quot; IS NULL ASC, CAST(&quot;UNNAMED_FEATURE_211HHU&quot; -&gt;&gt; &#x27;event_type&#x27; AS VARCHAR) ASC, CAST(&quot;UNNAMED_FEATURE_211HHU&quot; -&gt;&gt; &#x27;page&#x27; AS VARCHAR) ASC, CAST(&quot;UNNAMED_FEATURE_211HHU&quot; -&gt;&gt; &#x27;session_id&#x27; AS VARCHAR) ASC, CAST(&quot;UNNAMED_FEATURE_211HHU&quot; -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)) ASC
+          ),
+          CAST(ARRAY[] AS JSONB[])
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_211HHU&quot; AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_211hhu__w1
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS JSONB[]) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          (
+            ARRAY_AGG(
+              &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; ORDER BY &quot;UNNAMED_FEATURE_2TS3RB&quot; ASC, &quot;UNNAMED_FEATURE_2EQ86C&quot; ASC, &quot;UNNAMED_FEATURE_2FWEVS&quot; ASC, &quot;UNNAMED_FEATURE_2GVFY8&quot; ASC, &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; IS NULL ASC, CAST(&quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; -&gt;&gt; &#x27;session_id&#x27; AS VARCHAR) ASC
+            )
+          )[1:CAST(1 AS BIGINT)],
+          CAST(ARRAY[] AS JSONB[])
+        ) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2GVFY8&quot; AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+          &quot;UNNAMED_FEATURE_2FWEVS&quot; AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+          &quot;UNNAMED_FEATURE_2EQ86C&quot; AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+          &quot;UNNAMED_FEATURE_2TS3RB&quot; AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+          &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_row61n7w4sw__w2
+      ) AS _fm_fa_h_2
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4 AS step_user_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    CASE
+      WHEN prev.&quot;USER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS JSONB[]),
+        CAST(ARRAY[] AS JSONB[])
+      )
+    END AS &quot;ALL_EVENTS&quot;
+  FROM step_user_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), step_with_fs__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN prev.&quot;ALL_EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;event_type&#x27;,
+          _fm_x -&gt; &#x27;event_type&#x27;,
+          &#x27;page&#x27;,
+          _fm_x -&gt; &#x27;page&#x27;,
+          &#x27;session_id&#x27;,
+          _fm_x -&gt; &#x27;session_id&#x27;,
+          &#x27;ts&#x27;,
+          _fm_x -&gt; &#x27;ts&#x27;,
+          &#x27;first_sess&#x27;,
+          (
+            (
+              CASE
+                WHEN prev.&quot;USER_ID&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+              END
+            )
+          )[CASE
+            WHEN (
+              1
+            ) &lt; 0
+            THEN (
+              CARDINALITY(
+                (
+                  CASE
+                    WHEN prev.&quot;USER_ID&quot; IS NULL
+                    THEN NULL
+                    ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+                  END
+                )
+              )
+            ) + (
+              1
+            ) + 1
+            ELSE 1
+          END] -&gt; &#x27;session_id&#x27;
+        )
+      FROM UNNEST(prev.&quot;ALL_EVENTS&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;WITH_FS&quot;,
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_5__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;USER_ID&quot;,
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;page&#x27;, CAST(_fm_t -&gt;&gt; &#x27;page&#x27; AS VARCHAR))
+        FROM UNNEST(&quot;WITH_FS&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+        WHERE
+          (
+            CAST(_fm_t -&gt;&gt; &#x27;event_type&#x27; AS VARCHAR) = &#x27;page_view&#x27;
+            AND CAST(_fm_t -&gt;&gt; &#x27;session_id&#x27; AS VARCHAR) = CAST(_fm_t -&gt;&gt; &#x27;first_sess&#x27; AS VARCHAR)
+          )
+        ORDER BY
+          CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)) ASC,
+          _fm_o)
+      )[1:CAST(3 AS BIGINT)]
+    END AS &quot;FIRST_PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN COALESCE(
+        CASE
+          WHEN &#x27;&#x27; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            &#x27;&#x27; = ANY(
+              CASE
+                WHEN &quot;FIRST_PAGES&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;page&#x27;
+                FROM UNNEST(&quot;FIRST_PAGES&quot;) WITH ORDINALITY AS _t2(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END
+            ),
+            FALSE
+          )
+        END,
+        FALSE
+      )
+      THEN CASE
+        WHEN CASE
+          WHEN &quot;FIRST_PAGES&quot; IS NULL
+          THEN NULL
+          ELSE ARRAY(SELECT
+            _fm_x -&gt;&gt; &#x27;page&#x27;
+          FROM UNNEST(&quot;FIRST_PAGES&quot;) WITH ORDINALITY AS _t3(_fm_x, _fm_o)
+          ORDER BY
+            _fm_o)
+        END IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          ARRAY_TO_STRING(
+            CASE
+              WHEN &quot;FIRST_PAGES&quot; IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;page&#x27;
+              FROM UNNEST(&quot;FIRST_PAGES&quot;) WITH ORDINALITY AS _t4(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END,
+            &#x27; -&gt; &#x27;
+          ),
+          &#x27;&#x27;
+        )
+      END
+      ELSE NULLIF(
+        CASE
+          WHEN CASE
+            WHEN &quot;FIRST_PAGES&quot; IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;page&#x27;
+            FROM UNNEST(&quot;FIRST_PAGES&quot;) WITH ORDINALITY AS _t5(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            ARRAY_TO_STRING(
+              CASE
+                WHEN &quot;FIRST_PAGES&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;page&#x27;
+                FROM UNNEST(&quot;FIRST_PAGES&quot;) WITH ORDINALITY AS _t6(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END,
+              &#x27; -&gt; &#x27;
+            ),
+            &#x27;&#x27;
+          )
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;USER_COUNT&quot;
+  FROM step_sequence__w0
+  GROUP BY
+    &quot;SEQUENCE&quot;
+), CTE_7__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SEQUENCE&quot;,
+    &quot;USER_COUNT&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+  &quot;USER_COUNT&quot; AS &quot;USER_COUNT&quot;
+FROM CTE_7__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;page&quot; AS &quot;final_row__page&quot;,
+    &quot;session_id&quot; AS &quot;final_row__session_id&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;PAGE&quot; AS VARCHAR) AS &quot;PAGE&quot;,
+      CAST(&quot;SESSION_ID&quot; AS VARCHAR) AS &quot;SESSION_ID&quot;,
+      CAST(REPLACE(&quot;TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:01:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:03:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s2&#x27;, &#x27;2024-01-01 10:01:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:01:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:05:00&#x27;)) AS _source_1(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;PAGE&quot;, &quot;SESSION_ID&quot;, &quot;TS&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2z9uwqw1__w7 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_m3t1mchd__w4 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), step_events_key__w1 AS (
+  SELECT
+    CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__event_type&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__page&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__session_id&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__ts&quot; AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM keys_unnamed_2z9uwqw1__w7
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS &quot;source_EVENTS_QUERY&quot;
+    ON &quot;source_EVENTS_QUERY&quot;.&quot;EVENTS_KEY&quot; = CAST(keys_unnamed_2z9uwqw1__w7.&quot;EVENTS_KEY&quot; AS BIGINT)
+), step_user_id__w4 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_m3t1mchd__w4
+), step_unnamed_feature_211hhu__w1 AS (
+  SELECT
+    CAST(ROW(
+      &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+      &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+      &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+      &quot;UNNAMED_FEATURE_2TS3RB&quot;
+    ) AS ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3))) AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1
+), step_unnamed_feature_row61n7w4sw__w2 AS (
+  SELECT
+    CAST(ROW(&quot;UNNAMED_FEATURE_2GVFY8&quot;) AS ROW(session_id VARCHAR)) AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+    &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;
+  FROM step_events_key__w1 AS step_events_key__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS ARRAY(ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3)))) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(
+            &quot;UNNAMED_FEATURE_211HHU&quot; ORDER BY &quot;UNNAMED_FEATURE_211HHU&quot; IS NULL ASC, &quot;UNNAMED_FEATURE_211HHU&quot;.event_type ASC, &quot;UNNAMED_FEATURE_211HHU&quot;.page ASC, &quot;UNNAMED_FEATURE_211HHU&quot;.session_id ASC, &quot;UNNAMED_FEATURE_211HHU&quot;.ts ASC
+          ),
+          CAST(ARRAY[] AS ARRAY(ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3))))
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_211HHU&quot; AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_211hhu__w1
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS ARRAY(ROW(session_id VARCHAR))) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+    FROM (
+      SELECT
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; AS _fm_fa_p0,
+        COALESCE(
+          SLICE(
+            ARRAY_AGG(
+              &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; ORDER BY &quot;UNNAMED_FEATURE_2TS3RB&quot; ASC, &quot;UNNAMED_FEATURE_2EQ86C&quot; ASC, &quot;UNNAMED_FEATURE_2FWEVS&quot; ASC, &quot;UNNAMED_FEATURE_2GVFY8&quot; ASC, &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; IS NULL ASC, &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;.session_id ASC
+            ),
+            1,
+            CAST(1 AS BIGINT)
+          ),
+          CAST(ARRAY[] AS ARRAY(ROW(session_id VARCHAR)))
+        ) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2GVFY8&quot; AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+          &quot;UNNAMED_FEATURE_2FWEVS&quot; AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+          &quot;UNNAMED_FEATURE_2EQ86C&quot; AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+          &quot;UNNAMED_FEATURE_2TS3RB&quot; AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+          &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+          &quot;UNNAMED_FEATURE_QAYVPX&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;
+        FROM step_unnamed_feature_row61n7w4sw__w2
+      ) AS _fm_fa_h_2
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w4 AS step_user_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot; = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_2.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    CASE
+      WHEN prev.&quot;USER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS ARRAY(ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3)))),
+        CAST(ARRAY[] AS ARRAY(ROW(event_type VARCHAR, page VARCHAR, session_id VARCHAR, ts TIMESTAMP(3))))
+      )
+    END AS &quot;ALL_EVENTS&quot;
+  FROM step_user_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), step_with_fs__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      prev.&quot;ALL_EVENTS&quot;,
+      _fm_x -&gt; ROW(
+        _fm_x[1],
+        _fm_x[2],
+        _fm_x[3],
+        _fm_x[4],
+        ELEMENT_AT(
+          (
+            CASE
+              WHEN prev.&quot;USER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(
+                CAST(base_agg.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS ARRAY(ROW(session_id VARCHAR))),
+                CAST(ARRAY[] AS ARRAY(ROW(session_id VARCHAR)))
+              )
+            END
+          ),
+          1
+        ).session_id
+      )
+    ) AS ARRAY(
+      ROW(
+        event_type VARCHAR,
+        page VARCHAR,
+        session_id VARCHAR,
+        ts TIMESTAMP(3),
+        first_sess VARCHAR
+      )
+    )) AS &quot;WITH_FS&quot;,
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;USER_ID&quot;,
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE SLICE(
+        TRANSFORM(
+          ARRAY_SORT(
+            FILTER(
+              &quot;WITH_FS&quot;,
+              _fm_t -&gt; (
+                CAST(_fm_t.event_type AS VARCHAR) = &#x27;page_view&#x27;
+                AND CAST(_fm_t.session_id AS VARCHAR) = CAST(_fm_t.first_sess AS VARCHAR)
+              )
+            ),
+            (_fm_a, _fm_b) -&gt; CASE
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) IS NULL
+              AND (CAST(_fm_b.ts AS TIMESTAMP(3)) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.ts AS TIMESTAMP(3)) IS NOT NULL)
+              AND CAST(_fm_b.ts AS TIMESTAMP(3)) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &lt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN -1
+              WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &gt; CAST(_fm_b.ts AS TIMESTAMP(3))
+              THEN 1
+              ELSE 0
+            END
+          ),
+          _fm_t -&gt; CAST(ROW(CAST(_fm_t.page AS VARCHAR)) AS ROW(page VARCHAR))
+        ),
+        1,
+        CAST(3 AS BIGINT)
+      )
+    END AS &quot;FIRST_PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    ELEMENT_AT(
+      TRANSFORM(
+        ARRAY[TRANSFORM(&quot;FIRST_PAGES&quot;, _fm_x -&gt; _fm_x.page)],
+        _fm_aj -&gt; CASE
+          WHEN CONTAINS(FILTER(_fm_aj, _fm_x -&gt; (_fm_x IS NOT NULL)), &#x27;&#x27;)
+          THEN CASE WHEN _fm_aj IS NULL THEN NULL ELSE COALESCE(ARRAY_JOIN(_fm_aj, &#x27; -&gt; &#x27;), &#x27;&#x27;) END
+          ELSE NULLIF(
+            CASE WHEN _fm_aj IS NULL THEN NULL ELSE COALESCE(ARRAY_JOIN(_fm_aj, &#x27; -&gt; &#x27;), &#x27;&#x27;) END,
+            &#x27;&#x27;
+          )
+        END
+      ),
+      1
+    ) AS &quot;SEQUENCE&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;USER_COUNT&quot;
+  FROM step_sequence__w0
+  GROUP BY
+    &quot;SEQUENCE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot;,
+    &quot;USER_COUNT&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+  &quot;USER_COUNT&quot; AS &quot;USER_COUNT&quot;
+FROM CTE_7__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;EVENT_TYPE&quot;) AS &quot;final_row__event_type&quot;,
+    toNullable(&quot;PAGE&quot;) AS &quot;final_row__page&quot;,
+    toNullable(&quot;SESSION_ID&quot;) AS &quot;final_row__session_id&quot;,
+    toNullable(&quot;TS&quot;) AS &quot;final_row__ts&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;,
+      CAST(_source_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source_1.&quot;EVENT_TYPE&quot; AS Nullable(String)) AS &quot;EVENT_TYPE&quot;,
+      CAST(_source_1.&quot;PAGE&quot; AS Nullable(String)) AS &quot;PAGE&quot;,
+      CAST(_source_1.&quot;SESSION_ID&quot; AS Nullable(String)) AS &quot;SESSION_ID&quot;,
+      CAST(_source_1.&quot;TS&quot; AS Nullable(DateTime64(3))) AS &quot;TS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENTS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;EVENT_TYPE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;PAGE&quot;,
+        tupleElement(_fm_t, 5) AS &quot;SESSION_ID&quot;,
+        tupleElement(_fm_t, 6) AS &quot;TS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:01:00&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:03:00&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s2&#x27;, &#x27;2024-01-01 10:01:00&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:01:00&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:05:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_m3t1mchd__w5 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t_1
+), keys_unnamed_2z9uwqw1__w6 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENTS_KEY&quot;
+  ) AS t_2
+), keys_unnamed_m3t1mchd__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), step_user_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_m3t1mchd__w5.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_m3t1mchd__w5
+), step_events_key__w6 AS (
+  SELECT
+    CAST(keys_unnamed_2z9uwqw1__w6.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;
+  FROM keys_unnamed_2z9uwqw1__w6
+), step_events_key__w1 AS (
+  SELECT
+    CAST(source_UNNAMED_2Z9UWQW1_1.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__page&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__session_id&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3))) AS &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    CAST(&quot;source_EVENTS_QUERY&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(source_UNNAMED_M3T1MCHD_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+      FROM step_user_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_M3T1MCHD_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENTS_KEY&quot; AS &quot;EVENTS_KEY&quot;
+      FROM step_events_key__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_2Z9UWQW1_1
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w3&quot; AS &quot;source_EVENTS_QUERY&quot;
+    ON &quot;source_EVENTS_QUERY&quot;.&quot;EVENTS_KEY&quot; = source_UNNAMED_2Z9UWQW1_1.&quot;EVENTS_KEY&quot;
+), step_unnamed_feature_211hhu__w1 AS (
+  SELECT
+    tuple(
+      &quot;UNNAMED_FEATURE_2EQ86C&quot; AS &quot;event_type&quot;,
+      &quot;UNNAMED_FEATURE_2FWEVS&quot; AS &quot;page&quot;,
+      &quot;UNNAMED_FEATURE_2GVFY8&quot; AS &quot;session_id&quot;,
+      &quot;UNNAMED_FEATURE_2TS3RB&quot; AS &quot;ts&quot;
+    ) AS &quot;UNNAMED_FEATURE_211HHU&quot;,
+    CAST(&quot;UNNAMED_FEATURE_QAYVPX&quot; = &quot;USER_ID&quot; AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_RGBON_P_2JVHN4BY&quot;,
+    &quot;USER_ID&quot;
+  FROM step_events_key__w1
+), step_unnamed_feature_rgbon_p_2jvhn4by__w2 AS (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_QAYVPX&quot; = &quot;USER_ID&quot; AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_RGBON_P_2JVHN4BY&quot;,
+    tuple(&quot;UNNAMED_FEATURE_2GVFY8&quot; AS &quot;session_id&quot;) AS &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+    &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+    &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+    &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+    &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+    &quot;USER_ID&quot;
+  FROM step_events_key__w1 AS step_events_key__w2
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7),
+            tupleElement(_fm_p, 8),
+            tupleElement(_fm_p, 9),
+            tupleElement(_fm_p, 10),
+            tupleElement(_fm_p, 11)
+          ),
+          groupArray(
+            tuple(
+              &quot;UNNAMED_FEATURE_211HHU&quot;,
+              isNull(&quot;UNNAMED_FEATURE_211HHU&quot; IS NULL),
+              &quot;UNNAMED_FEATURE_211HHU&quot; IS NULL,
+              isNull(&quot;UNNAMED_FEATURE_211HHU&quot;.event_type),
+              &quot;UNNAMED_FEATURE_211HHU&quot;.event_type,
+              isNull(&quot;UNNAMED_FEATURE_211HHU&quot;.page),
+              &quot;UNNAMED_FEATURE_211HHU&quot;.page,
+              isNull(&quot;UNNAMED_FEATURE_211HHU&quot;.session_id),
+              &quot;UNNAMED_FEATURE_211HHU&quot;.session_id,
+              isNull(&quot;UNNAMED_FEATURE_211HHU&quot;.ts),
+              &quot;UNNAMED_FEATURE_211HHU&quot;.ts
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(
+        Nullable(Tuple(Nullable(String), Nullable(String), Nullable(String), Nullable(DateTime64(3))))
+      )) AS Array(
+        Nullable(Tuple(
+          event_type Nullable(String),
+          page Nullable(String),
+          session_id Nullable(String),
+          ts Nullable(DateTime64(3))
+        ))
+      ))
+    ) AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM step_unnamed_feature_211hhu__w1
+  WHERE
+    &quot;UNNAMED_FEATURE_RGBON_P_2JVHN4BY&quot;
+  GROUP BY
+    &quot;USER_ID&quot;
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    COALESCE(
+      arraySlice(
+        arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(
+              tupleElement(_fm_p, 2),
+              tupleElement(_fm_p, 3),
+              tupleElement(_fm_p, 4),
+              tupleElement(_fm_p, 5),
+              tupleElement(_fm_p, 6),
+              tupleElement(_fm_p, 7),
+              tupleElement(_fm_p, 8),
+              tupleElement(_fm_p, 9),
+              tupleElement(_fm_p, 10),
+              tupleElement(_fm_p, 11),
+              tupleElement(_fm_p, 12),
+              tupleElement(_fm_p, 13)
+            ),
+            groupArray(
+              tuple(
+                &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;,
+                isNull(&quot;UNNAMED_FEATURE_2TS3RB&quot;),
+                &quot;UNNAMED_FEATURE_2TS3RB&quot;,
+                isNull(&quot;UNNAMED_FEATURE_2EQ86C&quot;),
+                &quot;UNNAMED_FEATURE_2EQ86C&quot;,
+                isNull(&quot;UNNAMED_FEATURE_2FWEVS&quot;),
+                &quot;UNNAMED_FEATURE_2FWEVS&quot;,
+                isNull(&quot;UNNAMED_FEATURE_2GVFY8&quot;),
+                &quot;UNNAMED_FEATURE_2GVFY8&quot;,
+                isNull(&quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; IS NULL),
+                &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot; IS NULL,
+                isNull(&quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;.session_id),
+                &quot;UNNAMED_FEATURE_ROW61N7W4SW&quot;.session_id
+              )
+            )
+          )
+        ),
+        1,
+        CAST(1 AS Nullable(Int64))
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String))))) AS Array(Nullable(Tuple(session_id Nullable(String)))))
+    ) AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM step_unnamed_feature_rgbon_p_2jvhn4by__w2
+  WHERE
+    &quot;UNNAMED_FEATURE_RGBON_P_2JVHN4BY&quot;
+  GROUP BY
+    &quot;USER_ID&quot;
+), CTE_3__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w2 AS (
+  SELECT
+    &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot;
+  FROM CTE_3__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS &quot;UNNAMED_FEATURE_ROA61N7W4SW&quot;
+  FROM CTE_3__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_m3t1mchd__w0.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_m3t1mchd__w0.&quot;USER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2JVHN4BY&quot; AS Array(
+          Nullable(Tuple(Nullable(String), Nullable(String), Nullable(String), Nullable(DateTime64(3))))
+        )) AS Array(
+          Nullable(Tuple(
+            event_type Nullable(String),
+            page Nullable(String),
+            session_id Nullable(String),
+            ts Nullable(DateTime64(3))
+          ))
+        )),
+        CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(String), Nullable(String), Nullable(String), Nullable(DateTime64(3))))
+        )) AS Array(
+          Nullable(Tuple(
+            event_type Nullable(String),
+            page Nullable(String),
+            session_id Nullable(String),
+            ts Nullable(DateTime64(3))
+          ))
+        ))
+      )
+    END AS &quot;ALL_EVENTS&quot;
+  FROM keys_unnamed_m3t1mchd__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_m3t1mchd__w0.&quot;USER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;USER_ID&quot;
+), step_with_fs__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(prev.&quot;ALL_EVENTS&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; tuple(
+          tupleElement(_fm_x, 1),
+          tupleElement(_fm_x, 2),
+          tupleElement(_fm_x, 3),
+          tupleElement(_fm_x, 4),
+          CASE
+            WHEN prev.&quot;USER_ID&quot; IS NULL
+            THEN NULL
+            ELSE arrayElementOrNull(
+              COALESCE(
+                CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_ROA61N7W4SW&quot; AS Array(Nullable(Tuple(Nullable(String))))) AS Array(Nullable(Tuple(session_id Nullable(String))))),
+                CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String))))) AS Array(Nullable(Tuple(session_id Nullable(String)))))
+              ),
+              1
+            )
+          END.session_id
+        ),
+        CAST(
+          prev.&quot;ALL_EVENTS&quot;,
+          replaceRegexpOne(toTypeName(prev.&quot;ALL_EVENTS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ) AS Array(
+        Nullable(Tuple(
+          Nullable(String),
+          Nullable(String),
+          Nullable(String),
+          Nullable(DateTime64(3)),
+          Nullable(String)
+        ))
+      )) AS Array(
+        Nullable(Tuple(
+          event_type Nullable(String),
+          page Nullable(String),
+          session_id Nullable(String),
+          ts Nullable(DateTime64(3)),
+          first_sess Nullable(String)
+        ))
+      ))
+    END AS &quot;WITH_FS&quot;,
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;USER_ID&quot;,
+    CASE
+      WHEN &quot;WITH_FS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;WITH_FS&quot;)
+        THEN NULL
+        ELSE arraySlice(
+          arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.page AS Nullable(String))) AS Nullable(Tuple(&quot;page&quot; Nullable(String)))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))) IS NULL,
+                CAST(_fm_t.ts AS Nullable(DateTime64(3))),
+                _fm_i
+              ),
+              arrayFilter(
+                _fm_t -&gt; (
+                  CAST(_fm_t.event_type AS Nullable(String)) = &#x27;page_view&#x27;
+                  AND CAST(_fm_t.session_id AS Nullable(String)) = CAST(_fm_t.first_sess AS Nullable(String))
+                ),
+                CAST(&quot;WITH_FS&quot;, replaceRegexpOne(toTypeName(&quot;WITH_FS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+              ),
+              arrayEnumerate(
+                arrayFilter(
+                  _fm_t -&gt; (
+                    CAST(_fm_t.event_type AS Nullable(String)) = &#x27;page_view&#x27;
+                    AND CAST(_fm_t.session_id AS Nullable(String)) = CAST(_fm_t.first_sess AS Nullable(String))
+                  ),
+                  CAST(&quot;WITH_FS&quot;, replaceRegexpOne(toTypeName(&quot;WITH_FS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                )
+              )
+            )
+          ),
+          1,
+          CAST(3 AS Nullable(Int64))
+        )
+      END
+    END AS &quot;FIRST_PAGES&quot;
+  FROM step_with_fs__w0 AS s
+), step_sequence__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN isNull(&quot;FIRST_PAGES&quot;)
+        THEN NULL
+        ELSE has(
+          arrayMap(
+            _fm_x -&gt; _fm_x.page,
+            CAST(
+              &quot;FIRST_PAGES&quot;,
+              replaceRegexpOne(toTypeName(&quot;FIRST_PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          ),
+          &#x27;&#x27;
+        )
+      END
+      THEN CASE
+        WHEN CASE
+          WHEN isNull(&quot;FIRST_PAGES&quot;)
+          THEN NULL
+          ELSE arrayMap(
+            _fm_x -&gt; _fm_x.page,
+            CAST(
+              &quot;FIRST_PAGES&quot;,
+              replaceRegexpOne(toTypeName(&quot;FIRST_PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        END IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          CASE
+            WHEN isNull(&quot;FIRST_PAGES&quot;)
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              arrayMap(
+                _fm_x -&gt; _fm_x.page,
+                CAST(
+                  &quot;FIRST_PAGES&quot;,
+                  replaceRegexpOne(toTypeName(&quot;FIRST_PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              ),
+              &#x27; -&gt; &#x27;
+            )
+          END,
+          &#x27;&#x27;
+        )
+      END
+      ELSE nullIf(
+        CASE
+          WHEN CASE
+            WHEN isNull(&quot;FIRST_PAGES&quot;)
+            THEN NULL
+            ELSE arrayMap(
+              _fm_x -&gt; _fm_x.page,
+              CAST(
+                &quot;FIRST_PAGES&quot;,
+                replaceRegexpOne(toTypeName(&quot;FIRST_PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          END IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CASE
+              WHEN isNull(&quot;FIRST_PAGES&quot;)
+              THEN NULL
+              ELSE ARRAY_TO_STRING(
+                arrayMap(
+                  _fm_x -&gt; _fm_x.page,
+                  CAST(
+                    &quot;FIRST_PAGES&quot;,
+                    replaceRegexpOne(toTypeName(&quot;FIRST_PAGES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                ),
+                &#x27; -&gt; &#x27;
+              )
+            END,
+            &#x27;&#x27;
+          )
+        END,
+        &#x27;&#x27;
+      )
+    END AS &quot;SEQUENCE&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;USER_COUNT&quot;
+  FROM step_sequence__w0
+  GROUP BY
+    &quot;SEQUENCE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;SEQUENCE&quot;,
+    &quot;USER_COUNT&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;SEQUENCE&quot; AS &quot;SEQUENCE&quot;,
+  &quot;USER_COUNT&quot; AS &quot;USER_COUNT&quot;
+FROM CTE_7__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_events_query__w4&quot; as (
+  select
+    *,
+    &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+    &quot;page&quot; as &quot;final_row__page&quot;,
+    &quot;session_id&quot; as &quot;final_row__session_id&quot;,
+    &quot;ts&quot; as &quot;final_row__ts&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+      cast(&quot;page&quot; as varchar) as &quot;page&quot;,
+      cast(&quot;session_id&quot; as varchar) as &quot;session_id&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:01:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s1&#x27;, &#x27;2024-01-01 09:03:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s2&#x27;, &#x27;2024-01-01 10:01:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;home&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:01:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;page_view&#x27;, &#x27;onboarding&#x27;, &#x27;s3&#x27;, &#x27;2024-01-03 08:05:00&#x27;)) as _source_1(&quot;events_key&quot;, &quot;user_id&quot;, &quot;event_type&quot;, &quot;page&quot;, &quot;session_id&quot;, &quot;ts&quot;)
+  ) as _wrapped_1
+), keys_unnamed_m3t1mchd__w6 as (
+  select
+    &quot;user_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;user_id&quot;
+  ) as t_1
+), keys_unnamed_2z9uwqw1__w7 as (
+  select
+    &quot;events_key&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;events_key&quot;
+  ) as t_2
+), step_user_id__w6 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from keys_unnamed_m3t1mchd__w6
+), step_events_key__w7 as (
+  select
+    cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;
+  from keys_unnamed_2z9uwqw1__w7
+), source_external_with_bindings_2vx82trd__w1 as (
+  select
+    source_unnamed_m3t1mchd_1.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    source_unnamed_2z9uwqw1_1.&quot;events_key&quot; as &quot;events_key&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_2eq86c&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__page&quot; as &quot;unnamed_feature_2fwevs&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__session_id&quot; as &quot;unnamed_feature_2gvfy8&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__ts&quot; as &quot;unnamed_feature_2ts3rb&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_qayvpx&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;user_id&quot; as &quot;user_id&quot;
+      from step_user_id__w6
+    ) as _distinct_keys_1
+  ) as source_unnamed_m3t1mchd_1
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;events_key&quot; as &quot;events_key&quot;
+      from step_events_key__w7
+    ) as _distinct_keys_2
+  ) as source_unnamed_2z9uwqw1_1
+  left join &quot;_fm_isolated_events_query__w4&quot; as &quot;source_events_query&quot;
+    on &quot;source_events_query&quot;.&quot;events_key&quot; = source_unnamed_2z9uwqw1_1.&quot;events_key&quot;
+), step_events_key__w1 as (
+  select
+    cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;,
+    cast(&quot;unnamed_feature_2eq86c&quot; as varchar) as &quot;unnamed_feature_2eq86c&quot;,
+    cast(&quot;unnamed_feature_2fwevs&quot; as varchar) as &quot;unnamed_feature_2fwevs&quot;,
+    cast(&quot;unnamed_feature_2gvfy8&quot; as varchar) as &quot;unnamed_feature_2gvfy8&quot;,
+    cast(&quot;unnamed_feature_2ts3rb&quot; as timestamp(3)) as &quot;unnamed_feature_2ts3rb&quot;,
+    cast(&quot;unnamed_feature_qayvpx&quot; as bigint) as &quot;unnamed_feature_qayvpx&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_2vx82trd__w1
+), step_unnamed_feature_211hhu__w1 as (
+  select
+    named_struct(
+      &#x27;event_type&#x27;,
+      &quot;unnamed_feature_2eq86c&quot;,
+      &#x27;page&#x27;,
+      &quot;unnamed_feature_2fwevs&quot;,
+      &#x27;session_id&#x27;,
+      &quot;unnamed_feature_2gvfy8&quot;,
+      &#x27;ts&#x27;,
+      &quot;unnamed_feature_2ts3rb&quot;
+    ) as &quot;unnamed_feature_211hhu&quot;,
+    &quot;unnamed_feature_qayvpx&quot; = &quot;user_id&quot; as &quot;unnamed_feature_rgbon_p_2jvhn4by&quot;,
+    &quot;user_id&quot;
+  from step_events_key__w1
+), step_unnamed_feature_rgbon_p_2jvhn4by__w2 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot; = &quot;user_id&quot; as &quot;unnamed_feature_rgbon_p_2jvhn4by&quot;,
+    named_struct(&#x27;session_id&#x27;, &quot;unnamed_feature_2gvfy8&quot;) as &quot;unnamed_feature_row61n7w4sw&quot;,
+    &quot;unnamed_feature_2eq86c&quot;,
+    &quot;unnamed_feature_2fwevs&quot;,
+    &quot;unnamed_feature_2gvfy8&quot;,
+    &quot;unnamed_feature_2ts3rb&quot;,
+    &quot;user_id&quot;
+  from step_events_key__w1 as step_events_key__w2
+), cte_3_aggregation__w1 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    coalesce(
+      array_agg(
+        &quot;unnamed_feature_211hhu&quot; order by &quot;unnamed_feature_211hhu&quot; is null asc, extract_field(&quot;unnamed_feature_211hhu&quot;, named_struct(&#x27;event_type&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_211hhu&quot;, named_struct(&#x27;page&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_211hhu&quot;, named_struct(&#x27;session_id&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_211hhu&quot;, named_struct(&#x27;ts&#x27;, &#x27;_&#x27;)) asc
+      ),
+      array_slice(
+        make_array(
+          named_struct(
+            &#x27;event_type&#x27;,
+            cast(null as varchar),
+            &#x27;page&#x27;,
+            cast(null as varchar),
+            &#x27;session_id&#x27;,
+            cast(null as varchar),
+            &#x27;ts&#x27;,
+            cast(null as timestamp(3))
+          )
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_rgbon_a_2jvhn4by&quot;
+  from step_unnamed_feature_211hhu__w1
+  where
+    &quot;unnamed_feature_rgbon_p_2jvhn4by&quot;
+  group by
+    &quot;user_id&quot;
+), cte_3_aggregation__w2 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    coalesce(
+      array_slice(
+        array_agg(
+          &quot;unnamed_feature_row61n7w4sw&quot; order by &quot;unnamed_feature_2ts3rb&quot; asc, &quot;unnamed_feature_2eq86c&quot; asc, &quot;unnamed_feature_2fwevs&quot; asc, &quot;unnamed_feature_2gvfy8&quot; asc, &quot;unnamed_feature_row61n7w4sw&quot; is null asc, extract_field(&quot;unnamed_feature_row61n7w4sw&quot;, named_struct(&#x27;session_id&#x27;, &#x27;_&#x27;)) asc
+        ),
+        cast(1 as int),
+        cast(cast(1 as bigint) as int)
+      ),
+      array_slice(make_array(named_struct(&#x27;session_id&#x27;, cast(null as varchar))), 1, 0)
+    ) as &quot;unnamed_feature_roa61n7w4sw&quot;
+  from step_unnamed_feature_rgbon_p_2jvhn4by__w2
+  where
+    &quot;unnamed_feature_rgbon_p_2jvhn4by&quot;
+  group by
+    &quot;user_id&quot;
+), cte_3__w1 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_rgbon_a_2jvhn4by&quot;
+  from cte_3_aggregation__w1
+), cte_3__w2 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_roa61n7w4sw&quot;
+  from cte_3_aggregation__w2
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;unnamed_feature_rgbon_a_2jvhn4by&quot; as &quot;unnamed_feature_rgbon_a_2jvhn4by&quot;
+  from cte_3__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;unnamed_feature_roa61n7w4sw&quot; as &quot;unnamed_feature_roa61n7w4sw&quot;
+  from cte_3__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    case
+      when prev.&quot;user_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_rgbon_a_2jvhn4by&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;event_type&#x27;,
+              cast(null as varchar),
+              &#x27;page&#x27;,
+              cast(null as varchar),
+              &#x27;session_id&#x27;,
+              cast(null as varchar),
+              &#x27;ts&#x27;,
+              cast(null as timestamp(3))
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;all_events&quot;
+  from step_user_id__w6 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;all_events&quot; as &quot;all_events&quot;,
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    case
+      when prev.&quot;user_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_roa61n7w4sw&quot;,
+        array_slice(make_array(named_struct(&#x27;session_id&#x27;, cast(null as varchar))), 1, 0)
+      )
+    end as &quot;unnamed_feature_2ehsz1&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), step_with_fs__w0 as (
+  select
+    zip_merge(
+      &quot;all_events&quot;,
+      array_repeat(
+        named_struct(
+          &#x27;first_sess&#x27;,
+          array_element(&quot;unnamed_feature_2ehsz1&quot;, cast(1 as int))[&#x27;session_id&#x27;]
+        ),
+        array_length(&quot;all_events&quot;, 1)
+      )
+    ) as &quot;with_fs&quot;,
+    &quot;user_id&quot;
+  from cte_3__w0
+), cte_source_first_pages__w0 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;st&quot;[&#x27;event_type&#x27;] as &quot;event_type&quot;,
+    &quot;st&quot;[&#x27;page&#x27;] as &quot;page&quot;,
+    &quot;st&quot;[&#x27;session_id&#x27;] as &quot;session_id&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;first_sess&#x27;] as &quot;first_sess&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      _source_keys.&quot;user_id&quot; as &quot;user_id&quot;,
+      unnest(_source_keys.&quot;with_fs&quot;) as &quot;st&quot;
+    from (
+      select
+        &quot;user_id&quot; as &quot;user_id&quot;,
+        first_value(&quot;with_fs&quot;) ignore nulls as &quot;with_fs&quot;
+      from step_with_fs__w0
+      group by
+        &quot;user_id&quot;
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w3 as (
+  select
+    t2.&quot;user_id&quot; as &quot;user_id&quot;,
+    t2.&quot;event_type&quot; as &quot;event_type&quot;,
+    t2.&quot;page&quot; as &quot;page&quot;,
+    t2.&quot;session_id&quot; as &quot;session_id&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;first_sess&quot; as &quot;first_sess&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;user_id&quot;,
+      &quot;event_type&quot;,
+      &quot;page&quot;,
+      &quot;session_id&quot;,
+      &quot;ts&quot;,
+      &quot;first_sess&quot;,
+      &quot;xord&quot;
+    from cte_source_first_pages__w0
+  ) as t2
+), step_event_type__w3 as (
+  select
+    cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+    cast(&quot;first_sess&quot; as varchar) as &quot;first_sess&quot;,
+    cast(&quot;page&quot; as varchar) as &quot;page&quot;,
+    cast(&quot;session_id&quot; as varchar) as &quot;session_id&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w3
+), step_unnamed_feature_2e5mp3__w3 as (
+  select
+    (
+      (&quot;event_type&quot; = &#x27;page_view&#x27;) and (&quot;session_id&quot; = &quot;first_sess&quot;)
+    ) as &quot;unnamed_feature_2e5mp3&quot;,
+    &quot;page&quot;,
+    &quot;ts&quot;,
+    &quot;user_id&quot;,
+    &quot;xord&quot;
+  from step_event_type__w3
+), cte_5_transformation__w0 as (
+  select
+    &quot;page&quot; as &quot;page&quot;,
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_unnamed_feature_2e5mp3__w3
+  where
+    &quot;unnamed_feature_2e5mp3&quot;
+  order by
+    &quot;ts&quot; asc
+), cte_5_packing__w0 as (
+  select
+    &quot;user_id&quot;,
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(named_struct(&#x27;k0_0&#x27;, &quot;ts&quot;, &#x27;k1_0&#x27;, &quot;xord&quot;, &#x27;v_0&#x27;, named_struct(&#x27;page&#x27;, &quot;page&quot;))),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(cast(3 as bigint) as int)
+    ) as &quot;first_pages&quot;
+  from cte_5_transformation__w0
+  group by
+    &quot;user_id&quot;
+), cte_5__w0 as (
+  select
+    s.&quot;user_id&quot;,
+    case
+      when s.&quot;with_fs&quot; is null
+      then null
+      else coalesce(
+        p.&quot;first_pages&quot;,
+        array_slice(make_array(named_struct(&#x27;page&#x27;, cast(null as varchar))), 1, 0)
+      )
+    end as &quot;first_pages&quot;
+  from step_with_fs__w0 as s
+  left join cte_5_packing__w0 as p
+    on p.&quot;user_id&quot; = s.&quot;user_id&quot;
+), step_sequence__w0 as (
+  select
+    case
+      when coalesce(
+        case when &#x27;&#x27; is null then null else array_contains(unwrap(&quot;first_pages&quot;), &#x27;&#x27;) end,
+        false
+      )
+      then case
+        when unwrap(&quot;first_pages&quot;) is null
+        then null
+        else coalesce(array_to_string(unwrap(&quot;first_pages&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+      end
+      else nullif(
+        case
+          when unwrap(&quot;first_pages&quot;) is null
+          then null
+          else coalesce(array_to_string(unwrap(&quot;first_pages&quot;), &#x27; -&gt; &#x27;), &#x27;&#x27;)
+        end,
+        &#x27;&#x27;
+      )
+    end as &quot;sequence&quot;
+  from cte_5__w0
+), cte_7_aggregation__w0 as (
+  select
+    &quot;sequence&quot; as &quot;sequence&quot;,
+    cast(count(*) as bigint) as &quot;user_count&quot;
+  from step_sequence__w0
+  group by
+    &quot;sequence&quot;
+), cte_7__w0 as (
+  select
+    &quot;sequence&quot;,
+    &quot;user_count&quot;
+  from cte_7_aggregation__w0
+)
+select
+  &quot;sequence&quot; as &quot;sequence&quot;,
+  &quot;user_count&quot; as &quot;user_count&quot;
+from cte_7__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

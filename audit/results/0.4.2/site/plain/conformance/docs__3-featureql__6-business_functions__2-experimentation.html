@@ -1,0 +1,3457 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Experimentation (docs/3-featureql/6-business_functions/2-experimentation.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/6-business_functions/2-experimentation.slt</code></p><h1>Experimentation</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/business_functions/experimentation">https://docs.featuremesh.com/docs/featureql/business_functions/experimentation</a>. 3 snippets.</p><ul><li><a href="#experimentation">experimentation</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#experimentation_gradual_rollout">experimentation_gradual_rollout</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#gradual_rollout_square">gradual_rollout_square</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="experimentation"><h2>experimentation</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/2-experimentation.slt#001.experimentation</code>; tags: experiment_activation</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    user_id := INPUT(BIGINT),
+    user_country := &#x27;ES&#x27;,
+    is_new_customer := FALSE,
+    salt_lt_holdout := &#x27;SALT_LTHO&#x27;,
+    salt_experiment := &#x27;SALT_EXP1&#x27;
+RETURN
+    user_id,
+    in_lt_holdout := HASH01((user_id::VARCHAR) || salt_lt_holdout) &lt;.5 0.05e0,
+    in_feature_toggle := user_country IN (&#x27;ES&#x27;, &#x27;IT&#x27;) AND NOT is_new_customer,
+    in_stat_exposure := HASH01((user_id::VARCHAR) || salt_experiment)
+    BETWEEN.5 0.3e0
+    AND 0.4e0,
+    exposed_to_experiment := NOT in_lt_holdout AND in_feature_toggle
+    AND in_stat_exposure
+FOR
+    user_id := BIND_VALUES(SEQUENCE(35, 40))
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>IN_LT_HOLDOUT <span class=muted>BOOLEAN</span></th><th>IN_FEATURE_TOGGLE <span class=muted>BOOLEAN</span></th><th>IN_STAT_EXPOSURE <span class=muted>BOOLEAN</span></th><th>EXPOSED_TO_EXPERIMENT <span class=muted>BOOLEAN</span></th></tr><tr><td>35</td><td>false</td><td>true</td><td>true</td><td>true</td></tr><tr><td>36</td><td>false</td><td>true</td><td>false</td><td>false</td></tr><tr><td>37</td><td>false</td><td>true</td><td>true</td><td>true</td></tr><tr><td>38</td><td>true</td><td>true</td><td>true</td><td>false</td></tr><tr><td>39</td><td>false</td><td>true</td><td>false</td><td>false</td></tr><tr><td>40</td><td>false</td><td>true</td><td>false</td><td>false</td></tr><tr><td>==== mysql/core</td></tr><tr><td>ERROR UE/HASH01-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_wpy424rc__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(35 AS BIGINT), CAST(40 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+), step_in_feature_toggle__w0 AS (
+  SELECT
+    (
+      &#x27;ES&#x27; IN (&#x27;ES&#x27;, &#x27;IT&#x27;) AND (
+        NOT (
+          FALSE
+        )
+      )
+    ) AS &quot;IN_FEATURE_TOGGLE&quot;,
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wpy424rc__w0
+), step_in_lt_holdout__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR TRY_CAST(CAST(&#x27;0.05&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN CASE
+        WHEN NOT ISFINITE(
+          CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+            MD5(
+              CASE
+                WHEN (
+                  CAST(&quot;USER_ID&quot; AS TEXT)
+                ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                THEN NULL
+                ELSE ARRAY_TO_STRING([(
+                    CAST(&quot;USER_ID&quot; AS TEXT)
+                ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+              END
+            ),
+            1,
+            15
+          ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+        )
+        THEN ERROR(
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+          MD5(
+            CASE
+              WHEN (
+                CAST(&quot;USER_ID&quot; AS TEXT)
+              ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+              THEN NULL
+              ELSE ARRAY_TO_STRING([(
+                  CAST(&quot;USER_ID&quot; AS TEXT)
+              ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+            END
+          ),
+          1,
+          15
+        ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+      END &lt; CAST(&#x27;0.05&#x27; AS DOUBLE)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; TRY_CAST(CAST(&#x27;0.05&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END AS &quot;IN_LT_HOLDOUT&quot;,
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_2&quot;)
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_EXPERIMENT). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_3BF3KM&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+        MD5(
+          CASE
+            WHEN (
+              CAST(&quot;USER_ID&quot; AS TEXT)
+            ) IS NULL OR &#x27;SALT_EXP1&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING([(
+                CAST(&quot;USER_ID&quot; AS TEXT)
+            ), &#x27;SALT_EXP1&#x27;], &#x27;&#x27;)
+          END
+        ),
+        1,
+        15
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        TRY_CAST(CASE
+          WHEN NOT ISFINITE(&quot;_FM_SHARED_3&quot;)
+          THEN ERROR(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE &quot;_FM_SHARED_3&quot;
+        END AS DECIMAL(38, 5)) AS &quot;_FM_SHARED_1&quot;
+      FROM (
+        SELECT
+          *,
+          CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+            MD5(
+              CASE
+                WHEN (
+                  CAST(&quot;USER_ID&quot; AS TEXT)
+                ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                THEN NULL
+                ELSE ARRAY_TO_STRING([(
+                    CAST(&quot;USER_ID&quot; AS TEXT)
+                ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+              END
+            ),
+            1,
+            15
+          ) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_3&quot;
+        FROM step_in_feature_toggle__w0
+      ) AS step_in_feature_toggle__w0
+    ) AS step_in_feature_toggle__w0
+  ) AS step_in_feature_toggle__w0
+), step_in_stat_exposure__w0 AS (
+  SELECT
+    CASE
+      WHEN TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.3&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.4&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN &quot;UNNAMED_FEATURE_3BF3KM&quot; &gt;= CAST(&#x27;0.3&#x27; AS DOUBLE)
+      AND &quot;UNNAMED_FEATURE_3BF3KM&quot; &lt;= CAST(&#x27;0.4&#x27; AS DOUBLE)
+      ELSE TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) &gt;= TRY_CAST(CAST(&#x27;0.3&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+      AND TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) &lt;= TRY_CAST(CAST(&#x27;0.4&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END AS &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_lt_holdout__w0
+), step_exposed_to_experiment__w0 AS (
+  SELECT
+    (
+      (
+        (
+          NOT (
+            &quot;IN_LT_HOLDOUT&quot;
+          )
+        ) AND &quot;IN_FEATURE_TOGGLE&quot;
+      )
+      AND &quot;IN_STAT_EXPOSURE&quot;
+    ) AS &quot;EXPOSED_TO_EXPERIMENT&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_stat_exposure__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;IN_LT_HOLDOUT&quot; AS &quot;IN_LT_HOLDOUT&quot;,
+  &quot;IN_FEATURE_TOGGLE&quot; AS &quot;IN_FEATURE_TOGGLE&quot;,
+  &quot;IN_STAT_EXPOSURE&quot; AS &quot;IN_STAT_EXPOSURE&quot;,
+  &quot;EXPOSED_TO_EXPERIMENT&quot; AS &quot;EXPOSED_TO_EXPERIMENT&quot;
+FROM step_exposed_to_experiment__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_wpy424rc__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(35 AS BIGINT), CAST(40 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+), step_in_feature_toggle__w0 AS NOT MATERIALIZED (
+  SELECT
+    (
+      &#x27;ES&#x27; IN (&#x27;ES&#x27;, &#x27;IT&#x27;) AND (
+        NOT (
+          FALSE
+        )
+      )
+    ) AS &quot;IN_FEATURE_TOGGLE&quot;,
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wpy424rc__w0
+), step_unnamed_feature_2qd1sp__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_3&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_3&quot;
+    END AS &quot;UNNAMED_FEATURE_2QD1SP&quot;,
+    CASE
+      WHEN &quot;_FM_SHARED_4&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_EXPERIMENT). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_4&quot;
+    END AS &quot;UNNAMED_FEATURE_3BF3KM&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST(CAST(&#x27;x&#x27; || SUBSTRING(MD5(
+        CASE
+          WHEN (
+            CAST(&quot;USER_ID&quot; AS VARCHAR)
+          ) IS NULL OR &#x27;SALT_EXP1&#x27; IS NULL
+          THEN NULL
+          ELSE ARRAY_TO_STRING(ARRAY[(
+              CAST(&quot;USER_ID&quot; AS VARCHAR)
+          ), &#x27;SALT_EXP1&#x27;], &#x27;&#x27;)
+        END
+      ) FROM CAST(1 AS INT) FOR CAST(15 AS INT)) AS BIT(60)) AS BIGINT) AS DOUBLE PRECISION) / POWER(2, 60) AS &quot;_FM_SHARED_4&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(CAST(CAST(&#x27;x&#x27; || SUBSTRING(MD5(
+          CASE
+            WHEN (
+              CAST(&quot;USER_ID&quot; AS VARCHAR)
+            ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(ARRAY[(
+                CAST(&quot;USER_ID&quot; AS VARCHAR)
+            ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+          END
+        ) FROM CAST(1 AS INT) FOR CAST(15 AS INT)) AS BIT(60)) AS BIGINT) AS DOUBLE PRECISION) / POWER(2, 60) AS &quot;_FM_SHARED_3&quot;
+      FROM step_in_feature_toggle__w0
+    ) AS step_in_feature_toggle__w0
+  ) AS step_in_feature_toggle__w0
+), step_in_lt_holdout__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;0.05&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.05&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END IS NULL
+      THEN &quot;UNNAMED_FEATURE_2QD1SP&quot; &lt; CAST(&#x27;0.05&#x27; AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; CASE
+        WHEN ABS(CAST(&#x27;0.05&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.05&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END
+    END AS &quot;IN_LT_HOLDOUT&quot;,
+    CASE
+      WHEN &quot;_FM_SHARED_2&quot; IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;0.3&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.3&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;0.4&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.4&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END IS NULL
+      THEN &quot;UNNAMED_FEATURE_3BF3KM&quot; &gt;= CAST(&#x27;0.3&#x27; AS DOUBLE PRECISION)
+      AND &quot;UNNAMED_FEATURE_3BF3KM&quot; &lt;= CAST(&#x27;0.4&#x27; AS DOUBLE PRECISION)
+      ELSE &quot;_FM_SHARED_2&quot; &gt;= CASE
+        WHEN ABS(CAST(&#x27;0.3&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.3&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END
+      AND &quot;_FM_SHARED_2&quot; &lt;= CASE
+        WHEN ABS(CAST(&#x27;0.4&#x27; AS DOUBLE PRECISION)) &lt; 1e33
+        THEN CAST(CAST(&#x27;0.4&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 5))
+      END
+    END AS &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN ABS(&quot;UNNAMED_FEATURE_3BF3KM&quot;) &lt; 1e33
+        THEN CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5))
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CASE
+          WHEN ABS(&quot;UNNAMED_FEATURE_2QD1SP&quot;) &lt; 1e33
+          THEN CAST(&quot;UNNAMED_FEATURE_2QD1SP&quot; AS DECIMAL(38, 5))
+        END AS &quot;_FM_SHARED_1&quot;
+      FROM step_unnamed_feature_2qd1sp__w0
+    ) AS step_unnamed_feature_2qd1sp__w0
+  ) AS step_unnamed_feature_2qd1sp__w0
+), step_exposed_to_experiment__w0 AS NOT MATERIALIZED (
+  SELECT
+    (
+      (
+        (
+          NOT (
+            &quot;IN_LT_HOLDOUT&quot;
+          )
+        ) AND &quot;IN_FEATURE_TOGGLE&quot;
+      )
+      AND &quot;IN_STAT_EXPOSURE&quot;
+    ) AS &quot;EXPOSED_TO_EXPERIMENT&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_lt_holdout__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;IN_LT_HOLDOUT&quot; AS &quot;IN_LT_HOLDOUT&quot;,
+  &quot;IN_FEATURE_TOGGLE&quot; AS &quot;IN_FEATURE_TOGGLE&quot;,
+  &quot;IN_STAT_EXPOSURE&quot; AS &quot;IN_STAT_EXPOSURE&quot;,
+  &quot;EXPOSED_TO_EXPERIMENT&quot; AS &quot;EXPOSED_TO_EXPERIMENT&quot;
+FROM step_exposed_to_experiment__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_wpy424rc__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(IF(
+    CAST(35 AS BIGINT) = CAST(40 AS BIGINT),
+    ARRAY[CAST(35 AS BIGINT)],
+    IF(
+      CAST(CEIL((
+        CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+      ) * 1E0 / 1) AS BIGINT) &lt; 1,
+      FILTER(ARRAY[CAST(35 AS BIGINT)], _fm_x -&gt; FALSE),
+      FILTER(
+        TRANSFORM(
+          ARRAY_UNION(
+            FLATTEN(
+              TRANSFORM(
+                SEQUENCE(
+                  0,
+                  CAST(CEIL(
+                    CAST(CEIL((
+                      CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT) / CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    )
+                  ) AS BIGINT) - 1
+                ),
+                _fm_i -&gt; TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_j -&gt; _fm_i * CAST(CEIL(
+                    SQRT(CAST(CEIL((
+                      CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT))
+                  ) AS BIGINT) + _fm_j
+                )
+              )
+            ),
+            ARRAY[CAST(CEIL((
+              CAST(40 AS BIGINT) - CAST(35 AS BIGINT)
+            ) * 1E0 / 1) AS BIGINT)]
+          ),
+          _fm_x -&gt; CAST(35 AS BIGINT) + _fm_x * 1
+        ),
+        _fm_x -&gt; CASE
+          WHEN CAST(40 AS BIGINT) &lt; CAST(35 AS BIGINT)
+          THEN _fm_x &gt;= CAST(40 AS BIGINT) AND _fm_x &lt;= CAST(35 AS BIGINT)
+          ELSE _fm_x &gt;= CAST(35 AS BIGINT) AND _fm_x &lt;= CAST(40 AS BIGINT)
+        END
+      )
+    )
+  ) AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), step_in_feature_toggle__w0 AS (
+  SELECT
+    (
+      &#x27;ES&#x27; IN (&#x27;ES&#x27;, &#x27;IT&#x27;) AND (
+        NOT (
+          FALSE
+        )
+      )
+    ) AS &quot;IN_FEATURE_TOGGLE&quot;,
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wpy424rc__w0
+), step_in_lt_holdout__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL
+      OR TRY_CAST(CAST(&#x27;0.05&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN CASE
+        WHEN NOT IS_FINITE(
+          CAST(CAST(FROM_BASE(
+            SUBSTR(
+              LOWER(
+                TO_HEX(
+                  MD5(
+                    CAST(CASE
+                      WHEN (
+                        CAST(&quot;USER_ID&quot; AS VARCHAR)
+                      ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                      THEN NULL
+                      ELSE ARRAY_JOIN(ARRAY[(
+                        CAST(&quot;USER_ID&quot; AS VARCHAR)
+                      ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+                    END AS VARBINARY)
+                  )
+                )
+              ),
+              1,
+              15
+            ),
+            16
+          ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+        )
+        THEN FAIL(
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(FROM_BASE(
+          SUBSTR(
+            LOWER(
+              TO_HEX(
+                MD5(
+                  CAST(CASE
+                    WHEN (
+                      CAST(&quot;USER_ID&quot; AS VARCHAR)
+                    ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                    THEN NULL
+                    ELSE ARRAY_JOIN(ARRAY[(
+                      CAST(&quot;USER_ID&quot; AS VARCHAR)
+                    ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+                  END AS VARBINARY)
+                )
+              )
+            ),
+            1,
+            15
+          ),
+          16
+        ) AS BIGINT) AS DOUBLE) / POWER(2, 60)
+      END &lt; CAST(&#x27;0.05&#x27; AS DOUBLE)
+      ELSE &quot;_FM_SHARED_1&quot; &lt; TRY_CAST(CAST(&#x27;0.05&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END AS &quot;IN_LT_HOLDOUT&quot;,
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_2&quot;)
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_EXPERIMENT). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_3BF3KM&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST(FROM_BASE(
+        SUBSTR(
+          LOWER(
+            TO_HEX(
+              MD5(
+                CAST(CASE
+                  WHEN (
+                    CAST(&quot;USER_ID&quot; AS VARCHAR)
+                  ) IS NULL OR &#x27;SALT_EXP1&#x27; IS NULL
+                  THEN NULL
+                  ELSE ARRAY_JOIN(ARRAY[(
+                    CAST(&quot;USER_ID&quot; AS VARCHAR)
+                  ), &#x27;SALT_EXP1&#x27;], &#x27;&#x27;)
+                END AS VARBINARY)
+              )
+            )
+          ),
+          1,
+          15
+        ),
+        16
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        TRY_CAST(CASE
+          WHEN NOT IS_FINITE(&quot;_FM_SHARED_3&quot;)
+          THEN FAIL(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE &quot;_FM_SHARED_3&quot;
+        END AS DECIMAL(38, 5)) AS &quot;_FM_SHARED_1&quot;
+      FROM (
+        SELECT
+          *,
+          CAST(CAST(FROM_BASE(
+            SUBSTR(
+              LOWER(
+                TO_HEX(
+                  MD5(
+                    CAST(CASE
+                      WHEN (
+                        CAST(&quot;USER_ID&quot; AS VARCHAR)
+                      ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                      THEN NULL
+                      ELSE ARRAY_JOIN(ARRAY[(
+                        CAST(&quot;USER_ID&quot; AS VARCHAR)
+                      ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+                    END AS VARBINARY)
+                  )
+                )
+              ),
+              1,
+              15
+            ),
+            16
+          ) AS BIGINT) AS DOUBLE) / POWER(2, 60) AS &quot;_FM_SHARED_3&quot;
+        FROM step_in_feature_toggle__w0
+      ) AS step_in_feature_toggle__w0
+    ) AS step_in_feature_toggle__w0
+  ) AS step_in_feature_toggle__w0
+), step_in_stat_exposure__w0 AS (
+  SELECT
+    CASE
+      WHEN TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.3&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      OR TRY_CAST(CAST(&#x27;0.4&#x27; AS DOUBLE) AS DECIMAL(38, 5)) IS NULL
+      THEN &quot;UNNAMED_FEATURE_3BF3KM&quot; &gt;= CAST(&#x27;0.3&#x27; AS DOUBLE)
+      AND &quot;UNNAMED_FEATURE_3BF3KM&quot; &lt;= CAST(&#x27;0.4&#x27; AS DOUBLE)
+      ELSE TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) &gt;= TRY_CAST(CAST(&#x27;0.3&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+      AND TRY_CAST(&quot;UNNAMED_FEATURE_3BF3KM&quot; AS DECIMAL(38, 5)) &lt;= TRY_CAST(CAST(&#x27;0.4&#x27; AS DOUBLE) AS DECIMAL(38, 5))
+    END AS &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_lt_holdout__w0
+), step_exposed_to_experiment__w0 AS (
+  SELECT
+    (
+      (
+        (
+          NOT (
+            &quot;IN_LT_HOLDOUT&quot;
+          )
+        ) AND &quot;IN_FEATURE_TOGGLE&quot;
+      )
+      AND &quot;IN_STAT_EXPOSURE&quot;
+    ) AS &quot;EXPOSED_TO_EXPERIMENT&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_stat_exposure__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;IN_LT_HOLDOUT&quot; AS &quot;IN_LT_HOLDOUT&quot;,
+  &quot;IN_FEATURE_TOGGLE&quot; AS &quot;IN_FEATURE_TOGGLE&quot;,
+  &quot;IN_STAT_EXPOSURE&quot; AS &quot;IN_STAT_EXPOSURE&quot;,
+  &quot;EXPOSED_TO_EXPERIMENT&quot; AS &quot;EXPOSED_TO_EXPERIMENT&quot;
+FROM step_exposed_to_experiment__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_wpy424rc__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST(range(
+          toInt64(ifNull(CAST(35 AS Nullable(Int64)), 0)),
+          assumeNotNull(
+            CASE
+              WHEN CAST(35 AS Nullable(Int64)) IS NULL
+              OR CAST(40 AS Nullable(Int64)) IS NULL
+              OR 1 IS NULL
+              THEN toInt64(ifNull(CAST(35 AS Nullable(Int64)), 0))
+              ELSE toInt64(CAST(40 AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END)
+            END
+          ),
+          toInt64(ifNull(1, 1))
+        ) AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), step_in_feature_toggle__w0 AS (
+  SELECT
+    CAST((
+      (
+        &#x27;ES&#x27; = &#x27;ES&#x27; OR &#x27;ES&#x27; = &#x27;IT&#x27;
+      ) AND (
+        NOT (
+          FALSE
+        )
+      )
+    ) AS Nullable(Bool)) AS &quot;IN_FEATURE_TOGGLE&quot;,
+    CAST(keys_unnamed_wpy424rc__w0.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wpy424rc__w0
+), step_in_lt_holdout__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN toDecimal128OrNull(toString(&quot;_FM_SHARED_1&quot;), 5) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;0.05&#x27; AS Nullable(Float64))), 5) IS NULL
+      THEN &quot;_FM_SHARED_1&quot; &lt; CAST(&#x27;0.05&#x27; AS Nullable(Float64))
+      ELSE toDecimal128OrNull(toString(ROUND(&quot;_FM_SHARED_1&quot;, 5)), 5) &lt; toDecimal128OrNull(toString(ROUND(CAST(&#x27;0.05&#x27; AS Nullable(Float64)), 5)), 5)
+    END AS Nullable(Bool)) AS &quot;IN_LT_HOLDOUT&quot;,
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_2&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_EXPERIMENT). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_3BF3KM&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      toFloat64(
+        reinterpretAsUInt64(
+          reverse(
+            unhex(
+              CONCAT(
+                &#x27;0&#x27;,
+                SUBSTRING(
+                  HEX(
+                    MD5(
+                      CASE
+                        WHEN (
+                          CAST(&quot;USER_ID&quot; AS Nullable(String))
+                        ) IS NULL OR &#x27;SALT_EXP1&#x27; IS NULL
+                        THEN NULL
+                        ELSE ARRAY_TO_STRING([(
+                            CAST(&quot;USER_ID&quot; AS Nullable(String))
+                        ), &#x27;SALT_EXP1&#x27;], &#x27;&#x27;)
+                      END
+                    )
+                  ),
+                  1,
+                  15
+                )
+              )
+            )
+          )
+        )
+      ) / pow(2, 60) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CASE
+          WHEN NOT isFinite(&quot;_FM_SHARED_3&quot;)
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+          END
+          ELSE &quot;_FM_SHARED_3&quot;
+        END AS &quot;_FM_SHARED_1&quot;
+      FROM (
+        SELECT
+          *,
+          toFloat64(
+            reinterpretAsUInt64(
+              reverse(
+                unhex(
+                  CONCAT(
+                    &#x27;0&#x27;,
+                    SUBSTRING(
+                      HEX(
+                        MD5(
+                          CASE
+                            WHEN (
+                              CAST(&quot;USER_ID&quot; AS Nullable(String))
+                            ) IS NULL OR &#x27;SALT_LTHO&#x27; IS NULL
+                            THEN NULL
+                            ELSE ARRAY_TO_STRING([(
+                                CAST(&quot;USER_ID&quot; AS Nullable(String))
+                            ), &#x27;SALT_LTHO&#x27;], &#x27;&#x27;)
+                          END
+                        )
+                      ),
+                      1,
+                      15
+                    )
+                  )
+                )
+              )
+            )
+          ) / pow(2, 60) AS &quot;_FM_SHARED_3&quot;
+        FROM step_in_feature_toggle__w0
+      ) AS step_in_feature_toggle__w0
+    ) AS step_in_feature_toggle__w0
+  ) AS step_in_feature_toggle__w0
+), step_in_stat_exposure__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN toDecimal128OrNull(toString(&quot;UNNAMED_FEATURE_3BF3KM&quot;), 5) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;0.3&#x27; AS Nullable(Float64))), 5) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;0.4&#x27; AS Nullable(Float64))), 5) IS NULL
+      THEN &quot;UNNAMED_FEATURE_3BF3KM&quot; &gt;= CAST(&#x27;0.3&#x27; AS Nullable(Float64))
+      AND &quot;UNNAMED_FEATURE_3BF3KM&quot; &lt;= CAST(&#x27;0.4&#x27; AS Nullable(Float64))
+      ELSE toDecimal128OrNull(toString(ROUND(&quot;UNNAMED_FEATURE_3BF3KM&quot;, 5)), 5) &gt;= toDecimal128OrNull(toString(ROUND(CAST(&#x27;0.3&#x27; AS Nullable(Float64)), 5)), 5)
+      AND toDecimal128OrNull(toString(ROUND(&quot;UNNAMED_FEATURE_3BF3KM&quot;, 5)), 5) &lt;= toDecimal128OrNull(toString(ROUND(CAST(&#x27;0.4&#x27; AS Nullable(Float64)), 5)), 5)
+    END AS Nullable(Bool)) AS &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_lt_holdout__w0
+), step_exposed_to_experiment__w0 AS (
+  SELECT
+    CAST((
+      (
+        (
+          NOT (
+            &quot;IN_LT_HOLDOUT&quot;
+          )
+        ) AND &quot;IN_FEATURE_TOGGLE&quot;
+      )
+      AND &quot;IN_STAT_EXPOSURE&quot;
+    ) AS Nullable(Bool)) AS &quot;EXPOSED_TO_EXPERIMENT&quot;,
+    &quot;IN_FEATURE_TOGGLE&quot;,
+    &quot;IN_LT_HOLDOUT&quot;,
+    &quot;IN_STAT_EXPOSURE&quot;,
+    &quot;USER_ID&quot;
+  FROM step_in_stat_exposure__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;IN_LT_HOLDOUT&quot; AS &quot;IN_LT_HOLDOUT&quot;,
+  &quot;IN_FEATURE_TOGGLE&quot; AS &quot;IN_FEATURE_TOGGLE&quot;,
+  &quot;IN_STAT_EXPOSURE&quot; AS &quot;IN_STAT_EXPOSURE&quot;,
+  &quot;EXPOSED_TO_EXPERIMENT&quot; AS &quot;EXPOSED_TO_EXPERIMENT&quot;
+FROM step_exposed_to_experiment__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_wpy424rc__w0 as (
+  select
+    &quot;user_id&quot;
+  from (
+    select
+      unnest(cast(generate_series(cast(35 as bigint), cast(40 as bigint)) as array&lt;bigint&gt;)) as &quot;user_id&quot;
+  ) as t
+), step_in_feature_toggle__w0 as (
+  select
+    (
+      &#x27;ES&#x27; in (&#x27;ES&#x27;, &#x27;IT&#x27;) and (
+        not (
+          false
+        )
+      )
+    ) as &quot;in_feature_toggle&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from keys_unnamed_wpy424rc__w0
+), step_in_lt_holdout__w0 as (
+  select
+    case
+      when &quot;_fm_shared_1&quot; is null
+      or try_cast(cast(&#x27;0.05&#x27; as double) as decimal(38, 5)) is null
+      then case
+        when isnan(
+          hash01(
+            case
+              when (
+                cast(&quot;user_id&quot; as varchar)
+              ) is null or &#x27;SALT_LTHO&#x27; is null
+              then null
+              else array_to_string(make_array((
+                cast(&quot;user_id&quot; as varchar)
+              ), &#x27;SALT_LTHO&#x27;), &#x27;&#x27;)
+            end
+          )
+        )
+        or isinf(
+          hash01(
+            case
+              when (
+                cast(&quot;user_id&quot; as varchar)
+              ) is null or &#x27;SALT_LTHO&#x27; is null
+              then null
+              else array_to_string(make_array((
+                cast(&quot;user_id&quot; as varchar)
+              ), &#x27;SALT_LTHO&#x27;), &#x27;&#x27;)
+            end
+          )
+        )
+        then cast(featuremesh_raise(
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else hash01(
+          case
+            when (
+              cast(&quot;user_id&quot; as varchar)
+            ) is null or &#x27;SALT_LTHO&#x27; is null
+            then null
+            else array_to_string(make_array((
+              cast(&quot;user_id&quot; as varchar)
+            ), &#x27;SALT_LTHO&#x27;), &#x27;&#x27;)
+          end
+        )
+      end &lt; cast(&#x27;0.05&#x27; as double)
+      else &quot;_fm_shared_1&quot; &lt; try_cast(cast(&#x27;0.05&#x27; as double) as decimal(38, 5))
+    end as &quot;in_lt_holdout&quot;,
+    case
+      when isnan(&quot;_fm_shared_2&quot;) or isinf(&quot;_fm_shared_2&quot;)
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_EXPERIMENT). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_2&quot;
+    end as &quot;unnamed_feature_3bf3km&quot;,
+    &quot;in_feature_toggle&quot;,
+    &quot;user_id&quot;
+  from (
+    select
+      *,
+      hash01(
+        case
+          when (
+            cast(&quot;user_id&quot; as varchar)
+          ) is null or &#x27;SALT_EXP1&#x27; is null
+          then null
+          else array_to_string(make_array((
+            cast(&quot;user_id&quot; as varchar)
+          ), &#x27;SALT_EXP1&#x27;), &#x27;&#x27;)
+        end
+      ) as &quot;_fm_shared_2&quot;
+    from (
+      select
+        *,
+        try_cast(case
+          when isnan(&quot;_fm_shared_3&quot;) or isinf(&quot;_fm_shared_3&quot;)
+          then cast(featuremesh_raise(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with HASH01((USER_ID::VARCHAR) || SALT_LT_HOLDOUT). Please check your data or adapt the definition.&#x27;
+          ) as double)
+          else &quot;_fm_shared_3&quot;
+        end as decimal(38, 5)) as &quot;_fm_shared_1&quot;
+      from (
+        select
+          *,
+          hash01(
+            case
+              when (
+                cast(&quot;user_id&quot; as varchar)
+              ) is null or &#x27;SALT_LTHO&#x27; is null
+              then null
+              else array_to_string(make_array((
+                cast(&quot;user_id&quot; as varchar)
+              ), &#x27;SALT_LTHO&#x27;), &#x27;&#x27;)
+            end
+          ) as &quot;_fm_shared_3&quot;
+        from step_in_feature_toggle__w0
+      ) as step_in_feature_toggle__w0
+    ) as step_in_feature_toggle__w0
+  ) as step_in_feature_toggle__w0
+), step_in_stat_exposure__w0 as (
+  select
+    case
+      when try_cast(&quot;unnamed_feature_3bf3km&quot; as decimal(38, 5)) is null
+      or try_cast(cast(&#x27;0.3&#x27; as double) as decimal(38, 5)) is null
+      or try_cast(cast(&#x27;0.4&#x27; as double) as decimal(38, 5)) is null
+      then &quot;unnamed_feature_3bf3km&quot; &gt;= cast(&#x27;0.3&#x27; as double)
+      and &quot;unnamed_feature_3bf3km&quot; &lt;= cast(&#x27;0.4&#x27; as double)
+      else try_cast(&quot;unnamed_feature_3bf3km&quot; as decimal(38, 5)) &gt;= try_cast(cast(&#x27;0.3&#x27; as double) as decimal(38, 5))
+      and try_cast(&quot;unnamed_feature_3bf3km&quot; as decimal(38, 5)) &lt;= try_cast(cast(&#x27;0.4&#x27; as double) as decimal(38, 5))
+    end as &quot;in_stat_exposure&quot;,
+    &quot;in_feature_toggle&quot;,
+    &quot;in_lt_holdout&quot;,
+    &quot;user_id&quot;
+  from step_in_lt_holdout__w0
+), step_exposed_to_experiment__w0 as (
+  select
+    (
+      (
+        (
+          not (
+            &quot;in_lt_holdout&quot;
+          )
+        ) and &quot;in_feature_toggle&quot;
+      )
+      and &quot;in_stat_exposure&quot;
+    ) as &quot;exposed_to_experiment&quot;,
+    &quot;in_feature_toggle&quot;,
+    &quot;in_lt_holdout&quot;,
+    &quot;in_stat_exposure&quot;,
+    &quot;user_id&quot;
+  from step_in_stat_exposure__w0
+)
+select
+  &quot;user_id&quot; as &quot;user_id&quot;,
+  &quot;in_lt_holdout&quot; as &quot;in_lt_holdout&quot;,
+  &quot;in_feature_toggle&quot; as &quot;in_feature_toggle&quot;,
+  &quot;in_stat_exposure&quot; as &quot;in_stat_exposure&quot;,
+  &quot;exposed_to_experiment&quot; as &quot;exposed_to_experiment&quot;
+from step_exposed_to_experiment__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="experimentation_gradual_rollout"><h2>experimentation_gradual_rollout</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/2-experimentation.slt#002.experimentation_gradual_rollout</code></p>
+<h3>FeatureQL</h3><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS {% if backend == &quot;postgres&quot; %}DOUBLE PRECISION{% elif backend == &quot;bigquery&quot; %}FLOAT64{% else %}DOUBLE{% endif %}) AS PERCENT_EXPOSED
+FROM FEATUREQL(
+    DEFINE
+        USER_ID := INPUT(BIGINT),
+        POINT_IN_TIME := INPUT(TIMESTAMP),
+    RETURN
+        USER_ID,
+        DATE_FORMAT(POINT_IN_TIME, &#x27;%Y-%m-%dT%H:%M:%S&#x27;) as POINT_IN_TIME_F,
+        GRADUAL_ROLLOUT(
+            &#x27;SALT_ROLLOUT&#x27; || CAST(USER_ID AS VARCHAR),
+            POINT_IN_TIME,
+            TIMESTAMP &#x27;2025-04-20 10:00:00&#x27;,
+            TIMESTAMP &#x27;2025-04-20 18:00:00&#x27;,
+            1e0,
+  			8
+        ) as ROLLOUT
+    FOR CROSS
+        USER_ID := BIND_VALUES(SEQUENCE(1,10000)),
+        POINT_IN_TIME := BIND_VALUES(ARRAY_CONCAT(
+            SEQUENCE(TIMESTAMP &#x27;2025-04-20 09:59:59&#x27;, TIMESTAMP &#x27;2025-04-20 17:59:59&#x27;, INTERVAL &#x27;1 HOURS&#x27;),
+            SEQUENCE(TIMESTAMP &#x27;2025-04-20 10:00:00&#x27;, TIMESTAMP &#x27;2025-04-20 18:00:00&#x27;, INTERVAL &#x27;1 HOURS&#x27;),
+            SEQUENCE(TIMESTAMP &#x27;2025-04-20 10:00:01&#x27;, TIMESTAMP &#x27;2025-04-20 18:00:01&#x27;, INTERVAL &#x27;1 HOURS&#x27;)
+        ))
+)
+GROUP BY 1
+ORDER BY 1</pre>
+<h3>Expected result</h3><table><tr><th>POINT_IN_TIME_F <span class=muted>VARCHAR</span></th><th>PERCENT_EXPOSED <span class=muted>DATE</span></th></tr><tr><td>2025-04-20T09:59:59</td><td>0.0</td></tr><tr><td>2025-04-20T10:00:00</td><td>0.112</td></tr><tr><td>2025-04-20T10:00:01</td><td>0.112</td></tr><tr><td>2025-04-20T10:59:59</td><td>0.112</td></tr><tr><td>2025-04-20T11:00:00</td><td>0.2222</td></tr><tr><td>2025-04-20T11:00:01</td><td>0.2222</td></tr><tr><td>2025-04-20T11:59:59</td><td>0.2222</td></tr><tr><td>2025-04-20T12:00:00</td><td>0.3313</td></tr><tr><td>2025-04-20T12:00:01</td><td>0.3313</td></tr><tr><td>2025-04-20T12:59:59</td><td>0.3313</td></tr><tr><td>2025-04-20T13:00:00</td><td>0.4371</td></tr><tr><td>2025-04-20T13:00:01</td><td>0.4371</td></tr><tr><td>2025-04-20T13:59:59</td><td>0.4371</td></tr><tr><td>2025-04-20T14:00:00</td><td>0.5492</td></tr><tr><td>2025-04-20T14:00:01</td><td>0.5492</td></tr><tr><td>2025-04-20T14:59:59</td><td>0.5492</td></tr><tr><td>2025-04-20T15:00:00</td><td>0.6572</td></tr><tr><td>2025-04-20T15:00:01</td><td>0.6572</td></tr><tr><td>2025-04-20T15:59:59</td><td>0.6572</td></tr><tr><td>2025-04-20T16:00:00</td><td>0.7696</td></tr><tr><td>2025-04-20T16:00:01</td><td>0.7696</td></tr><tr><td>2025-04-20T16:59:59</td><td>0.7696</td></tr><tr><td>2025-04-20T17:00:00</td><td>0.8907</td></tr><tr><td>2025-04-20T17:00:01</td><td>0.8907</td></tr><tr><td>2025-04-20T17:59:59</td><td>0.8907</td></tr><tr><td>2025-04-20T18:00:00</td><td>1.0</td></tr><tr><td>2025-04-20T18:00:01</td><td>1.0</td></tr><tr><td>==== mysql/core</td></tr><tr><td>ERROR UE/HASH01-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN (
+      CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3)[])
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+          (
+            TO_MONTHS(
+              CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+            ) + TO_MICROSECONDS(
+              CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT)
+            )
+          )
+        ) AS TIMESTAMP(3)[])
+      END IS NULL
+      OR CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3)[])
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+          (
+            TO_MONTHS(
+              CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+            ) + TO_MICROSECONDS(
+              CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT)
+            )
+          )
+        ) AS TIMESTAMP(3)[])
+      END IS NULL
+    )
+    OR CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN ERROR(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(GENERATE_SERIES(
+        CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP),
+        CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+        (
+          TO_MONTHS(
+            CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+          ) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          )
+        )
+      ) AS TIMESTAMP(3)[])
+    END IS NULL
+    THEN NULL
+    ELSE FLATTEN(
+      [
+        CASE
+          WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+          THEN CAST(NULL AS TIMESTAMP(3)[])
+          WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+          THEN ERROR(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(GENERATE_SERIES(
+            CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP),
+            CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+            (
+              TO_MONTHS(
+                CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+              ) + TO_MICROSECONDS(
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT)
+              )
+            )
+          ) AS TIMESTAMP(3)[])
+        END,
+        CASE
+          WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+          THEN CAST(NULL AS TIMESTAMP(3)[])
+          WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+          THEN ERROR(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(GENERATE_SERIES(
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+            (
+              TO_MONTHS(
+                CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+              ) + TO_MICROSECONDS(
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT)
+              )
+            )
+          ) AS TIMESTAMP(3)[])
+        END,
+        CASE
+          WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+          THEN CAST(NULL AS TIMESTAMP(3)[])
+          WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+          THEN ERROR(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(GENERATE_SERIES(
+            CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP),
+            CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+            (
+              TO_MONTHS(
+                CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+              ) + TO_MICROSECONDS(
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT)
+              )
+            )
+          ) AS TIMESTAMP(3)[])
+        END
+      ]
+    )
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    STRFTIME(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)),
+      &#x27;%Y-%m-%dT%H:%M:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+        MD5(
+          CASE
+            WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL OR CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS TEXT) IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING([&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS TEXT)], &#x27;&#x27;)
+          END
+        ),
+        1,
+        15
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3))
+              ) AS DOUBLE) / CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ) AS DOUBLE)
+            END,
+            CAST(&#x27;1.0&#x27; AS DOUBLE)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(t.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(10000 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>PostgreSQL:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE PRECISION) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ SELECT &quot;USER_ID&quot; AS &quot;user_id&quot;, &quot;POINT_IN_TIME_F&quot; AS &quot;point_in_time_f&quot;, &quot;ROLLOUT&quot; AS &quot;rollout&quot; FROM (
+
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END IS NULL
+    OR CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END IS NULL
+    OR CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END IS NULL
+    THEN NULL
+    ELSE CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END || CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END || CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS TIMESTAMP(3)[])
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+      ELSE CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP),
+          CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+          (
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+                CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+              ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+          )
+        )) AS TIMESTAMP(3)[])
+    END
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    TO_CHAR(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)),
+      &#x27;YYYY-MM-DD&quot;T&quot;HH24:MI:SS&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(CAST(&#x27;x&#x27; || SUBSTRING(MD5(
+        CASE
+          WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL OR CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR) IS NULL
+          THEN NULL
+          ELSE ARRAY_TO_STRING(ARRAY[&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR)], &#x27;&#x27;)
+        END
+      ) FROM CAST(1 AS INT) FOR CAST(15 AS INT)) AS BIT(60)) AS BIGINT) AS DOUBLE PRECISION) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(CAST(EXTRACT(epoch FROM CAST(CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS TIMESTAMP) - CAST(CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP)) * 1000 AS BIGINT) AS DOUBLE PRECISION) / CAST(CAST(EXTRACT(epoch FROM CAST(CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP) - CAST(CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP)) * 1000 AS BIGINT) AS DOUBLE PRECISION)
+            END,
+            CAST(&#x27;1.0&#x27; AS DOUBLE PRECISION)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE PRECISION) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE PRECISION)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(t.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(10000 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+
+) AS _fm_island_columns /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>Trino:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_rf3p8x6b__i1__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(IF(
+    CAST(1 AS BIGINT) = CAST(10000 AS BIGINT),
+    ARRAY[CAST(1 AS BIGINT)],
+    IF(
+      CAST(CEIL((
+        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+      ) * 1E0 / 1) AS BIGINT) &lt; 1,
+      FILTER(ARRAY[CAST(1 AS BIGINT)], _fm_x -&gt; FALSE),
+      FILTER(
+        TRANSFORM(
+          ARRAY_UNION(
+            FLATTEN(
+              TRANSFORM(
+                SEQUENCE(
+                  0,
+                  CAST(CEIL(
+                    CAST(CEIL((
+                      CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT) / CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    )
+                  ) AS BIGINT) - 1
+                ),
+                _fm_i -&gt; TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_j -&gt; _fm_i * CAST(CEIL(
+                    SQRT(CAST(CEIL((
+                      CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT))
+                  ) AS BIGINT) + _fm_j
+                )
+              )
+            ),
+            ARRAY[CAST(CEIL((
+              CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+            ) * 1E0 / 1) AS BIGINT)]
+          ),
+          _fm_x -&gt; CAST(1 AS BIGINT) + _fm_x * 1
+        ),
+        _fm_x -&gt; CASE
+          WHEN CAST(10000 AS BIGINT) &lt; CAST(1 AS BIGINT)
+          THEN _fm_x &gt;= CAST(10000 AS BIGINT) AND _fm_x &lt;= CAST(1 AS BIGINT)
+          ELSE _fm_x &gt;= CAST(1 AS BIGINT) AND _fm_x &lt;= CAST(10000 AS BIGINT)
+        END
+      )
+    )
+  ) AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN (
+      CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+          THEN ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)]
+          WHEN (
+            CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &gt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          WHEN (
+            CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &lt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          ELSE REDUCE(
+            SEQUENCE(1, 10000),
+            ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)],
+            (_fm_acc, _fm_i) -&gt; IF(
+              IF(
+                CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &gt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &lt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+              ),
+              _fm_acc,
+              CONCAT(
+                _fm_acc,
+                ARRAY[DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                )]
+              )
+            ),
+            _fm_acc -&gt; _fm_acc
+          )
+        END AS ARRAY(TIMESTAMP(3)))
+      END IS NULL
+      OR CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+          THEN ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)]
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &gt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &lt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          ELSE REDUCE(
+            SEQUENCE(1, 10000),
+            ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)],
+            (_fm_acc, _fm_i) -&gt; IF(
+              IF(
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ),
+              _fm_acc,
+              CONCAT(
+                _fm_acc,
+                ARRAY[DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                )]
+              )
+            ),
+            _fm_acc -&gt; _fm_acc
+          )
+        END AS ARRAY(TIMESTAMP(3)))
+      END IS NULL
+    )
+    OR CASE
+      WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+      THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+      WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+      THEN FAIL(
+        &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+        THEN ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)]
+        WHEN (
+          CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+          AND NOT (
+            CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+            OR (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+              AND CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) &gt; 0
+            )
+          )
+        )
+        THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+        WHEN (
+          CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+          AND NOT (
+            CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+            OR (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+              AND CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) &lt; 0
+            )
+          )
+        )
+        THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+        ELSE REDUCE(
+          SEQUENCE(1, 10000),
+          ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)],
+          (_fm_acc, _fm_i) -&gt; IF(
+            IF(
+              CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+              DATE_ADD(
+                &#x27;MILLISECOND&#x27;,
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) / 1000,
+                DATE_ADD(
+                  &#x27;MONTH&#x27;,
+                  CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                  ELEMENT_AT(_fm_acc, -1)
+                )
+              ) &gt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+              DATE_ADD(
+                &#x27;MILLISECOND&#x27;,
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) / 1000,
+                DATE_ADD(
+                  &#x27;MONTH&#x27;,
+                  CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                  ELEMENT_AT(_fm_acc, -1)
+                )
+              ) &lt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+            ),
+            _fm_acc,
+            CONCAT(
+              _fm_acc,
+              ARRAY[DATE_ADD(
+                &#x27;MILLISECOND&#x27;,
+                CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) / 1000,
+                DATE_ADD(
+                  &#x27;MONTH&#x27;,
+                  CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                  ELEMENT_AT(_fm_acc, -1)
+                )
+              )]
+            )
+          ),
+          _fm_acc -&gt; _fm_acc
+        )
+      END AS ARRAY(TIMESTAMP(3)))
+    END IS NULL
+    THEN NULL
+    ELSE FLATTEN(
+      ARRAY[CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+          THEN ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)]
+          WHEN (
+            CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &gt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          WHEN (
+            CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &lt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          ELSE REDUCE(
+            SEQUENCE(1, 10000),
+            ARRAY[CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP)],
+            (_fm_acc, _fm_i) -&gt; IF(
+              IF(
+                CAST(&#x27;2025-04-20 09:59:59&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &gt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &lt; CAST(&#x27;2025-04-20 17:59:59&#x27; AS TIMESTAMP)
+              ),
+              _fm_acc,
+              CONCAT(
+                _fm_acc,
+                ARRAY[DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                )]
+              )
+            ),
+            _fm_acc -&gt; _fm_acc
+          )
+        END AS ARRAY(TIMESTAMP(3)))
+      END, CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+          THEN ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)]
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &gt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &lt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          ELSE REDUCE(
+            SEQUENCE(1, 10000),
+            ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)],
+            (_fm_acc, _fm_i) -&gt; IF(
+              IF(
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ),
+              _fm_acc,
+              CONCAT(
+                _fm_acc,
+                ARRAY[DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                )]
+              )
+            ),
+            _fm_acc -&gt; _fm_acc
+          )
+        END AS ARRAY(TIMESTAMP(3)))
+      END, CASE
+        WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+        THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+        WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+          THEN ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)]
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &gt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          WHEN (
+            CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+            AND NOT (
+              CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                ) AS BIGINT) &lt; 0
+              )
+            )
+          )
+          THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+          ELSE REDUCE(
+            SEQUENCE(1, 10000),
+            ARRAY[CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP)],
+            (_fm_acc, _fm_i) -&gt; IF(
+              IF(
+                CAST(&#x27;2025-04-20 10:00:01&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &gt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP),
+                DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                ) &lt; CAST(&#x27;2025-04-20 18:00:01&#x27; AS TIMESTAMP)
+              ),
+              _fm_acc,
+              CONCAT(
+                _fm_acc,
+                ARRAY[DATE_ADD(
+                  &#x27;MILLISECOND&#x27;,
+                  CAST((
+                    CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+                  ) AS BIGINT) / 1000,
+                  DATE_ADD(
+                    &#x27;MONTH&#x27;,
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                    ELEMENT_AT(_fm_acc, -1)
+                  )
+                )]
+              )
+            ),
+            _fm_acc -&gt; _fm_acc
+          )
+        END AS ARRAY(TIMESTAMP(3)))
+      END]
+    )
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    DATE_FORMAT(
+      CAST(CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS TIMESTAMP),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(FROM_BASE(
+        SUBSTR(
+          LOWER(
+            TO_HEX(
+              MD5(
+                CAST(CASE
+                  WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL
+                  OR CAST(CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR) IS NULL
+                  THEN NULL
+                  ELSE ARRAY_JOIN(
+                    ARRAY[&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR)],
+                    &#x27;&#x27;
+                  )
+                END AS VARBINARY)
+              )
+            )
+          ),
+          1,
+          15
+        ),
+        16
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3))
+              ) AS DOUBLE) / CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ) AS DOUBLE)
+            END,
+            CAST(&#x27;1.0&#x27; AS DOUBLE)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_rf3p8x6b__i1__w1
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>ClickHouse:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        arrayConcat(
+          arrayConcat(
+            CASE
+              WHEN CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) IS NULL
+              THEN CAST(NULL, &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;)
+              WHEN NOT CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) &lt;&gt; 0
+              THEN CASE
+                WHEN throwIf(
+                  2,
+                  &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;))
+              END
+              ELSE CAST(arrayFilter(
+                _fm_d -&gt; CASE
+                  WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &gt; 0
+                  OR (
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) = 0
+                    AND CAST((
+                      CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                    ) AS Nullable(Int64)) &gt;= 0
+                  )
+                  THEN _fm_d &lt;= toDateTime64(CAST(&#x27;2025-04-20 17:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                  ELSE _fm_d &gt;= toDateTime64(CAST(&#x27;2025-04-20 17:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                END,
+                arrayFold(
+                  (_fm_acc, _fm_i) -&gt; arrayPushBack(
+                    _fm_acc,
+                    CASE
+                      WHEN empty(_fm_acc)
+                      THEN toDateTime64(CAST(&#x27;2025-04-20 09:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                      ELSE addMicroseconds(
+                        addMonths(
+                          _fm_acc[LENGTH(_fm_acc) + 0],
+                          CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64))
+                        ),
+                        CAST((
+                          CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                        ) AS Nullable(Int64))
+                      )
+                    END
+                  ),
+                  range(
+                    0,
+                    toUInt64(
+                      CASE
+                        WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &lt;&gt; 0
+                        THEN abs(
+                          DATE_DIFF(
+                            MONTH,
+                            toDateTime64(CAST(&#x27;2025-04-20 09:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                            toDateTime64(CAST(&#x27;2025-04-20 17:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                          )
+                        ) + abs(
+                          DATE_DIFF(
+                            DAY,
+                            toDateTime64(CAST(&#x27;2025-04-20 09:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                            toDateTime64(CAST(&#x27;2025-04-20 17:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                          )
+                        ) + 1
+                        ELSE intDiv(
+                          abs(
+                            DATE_DIFF(
+                              MICROSECOND,
+                              toDateTime64(CAST(&#x27;2025-04-20 09:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                              toDateTime64(CAST(&#x27;2025-04-20 17:59:59&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                            )
+                          ),
+                          greatest(
+                            abs(
+                              CAST((
+                                CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                              ) AS Nullable(Int64))
+                            ),
+                            1
+                          )
+                        ) + 1
+                      END
+                    )
+                  ),
+                  CAST([] AS Array(Nullable(DateTime64(6, &#x27;UTC&#x27;))))
+                )
+              ) AS Array(Nullable(DateTime64(3))))
+            END,
+            CASE
+              WHEN CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) IS NULL
+              THEN CAST(NULL, &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;)
+              WHEN NOT CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) &lt;&gt; 0
+              THEN CASE
+                WHEN throwIf(
+                  3,
+                  &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;))
+              END
+              ELSE CAST(arrayFilter(
+                _fm_d -&gt; CASE
+                  WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &gt; 0
+                  OR (
+                    CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) = 0
+                    AND CAST((
+                      CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                    ) AS Nullable(Int64)) &gt;= 0
+                  )
+                  THEN _fm_d &lt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                  ELSE _fm_d &gt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                END,
+                arrayFold(
+                  (_fm_acc, _fm_i) -&gt; arrayPushBack(
+                    _fm_acc,
+                    CASE
+                      WHEN empty(_fm_acc)
+                      THEN toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                      ELSE addMicroseconds(
+                        addMonths(
+                          _fm_acc[LENGTH(_fm_acc) + 0],
+                          CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64))
+                        ),
+                        CAST((
+                          CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                        ) AS Nullable(Int64))
+                      )
+                    END
+                  ),
+                  range(
+                    0,
+                    toUInt64(
+                      CASE
+                        WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &lt;&gt; 0
+                        THEN abs(
+                          DATE_DIFF(
+                            MONTH,
+                            toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                            toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                          )
+                        ) + abs(
+                          DATE_DIFF(
+                            DAY,
+                            toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                            toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                          )
+                        ) + 1
+                        ELSE intDiv(
+                          abs(
+                            DATE_DIFF(
+                              MICROSECOND,
+                              toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                              toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                            )
+                          ),
+                          greatest(
+                            abs(
+                              CAST((
+                                CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                              ) AS Nullable(Int64))
+                            ),
+                            1
+                          )
+                        ) + 1
+                      END
+                    )
+                  ),
+                  CAST([] AS Array(Nullable(DateTime64(6, &#x27;UTC&#x27;))))
+                )
+              ) AS Array(Nullable(DateTime64(3))))
+            END
+          ),
+          CASE
+            WHEN CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) IS NULL
+            THEN CAST(NULL, &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;)
+            WHEN NOT CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) &lt;&gt; 0
+            THEN CASE
+              WHEN throwIf(
+                1,
+                &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;))
+            END
+            ELSE CAST(arrayFilter(
+              _fm_d -&gt; CASE
+                WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &gt; 0
+                OR (
+                  CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) = 0
+                  AND CAST((
+                    CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                  ) AS Nullable(Int64)) &gt;= 0
+                )
+                THEN _fm_d &lt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                ELSE _fm_d &gt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+              END,
+              arrayFold(
+                (_fm_acc, _fm_i) -&gt; arrayPushBack(
+                  _fm_acc,
+                  CASE
+                    WHEN empty(_fm_acc)
+                    THEN toDateTime64(CAST(&#x27;2025-04-20 10:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                    ELSE addMicroseconds(
+                      addMonths(
+                        _fm_acc[LENGTH(_fm_acc) + 0],
+                        CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64))
+                      ),
+                      CAST((
+                        CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                      ) AS Nullable(Int64))
+                    )
+                  END
+                ),
+                range(
+                  0,
+                  toUInt64(
+                    CASE
+                      WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &lt;&gt; 0
+                      THEN abs(
+                        DATE_DIFF(
+                          MONTH,
+                          toDateTime64(CAST(&#x27;2025-04-20 10:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                          toDateTime64(CAST(&#x27;2025-04-20 18:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                        )
+                      ) + abs(
+                        DATE_DIFF(
+                          DAY,
+                          toDateTime64(CAST(&#x27;2025-04-20 10:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                          toDateTime64(CAST(&#x27;2025-04-20 18:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                        )
+                      ) + 1
+                      ELSE intDiv(
+                        abs(
+                          DATE_DIFF(
+                            MICROSECOND,
+                            toDateTime64(CAST(&#x27;2025-04-20 10:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                            toDateTime64(CAST(&#x27;2025-04-20 18:00:01&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                          )
+                        ),
+                        greatest(
+                          abs(
+                            CAST((
+                              CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                            ) AS Nullable(Int64))
+                          ),
+                          1
+                        )
+                      ) + 1
+                    END
+                  )
+                ),
+                CAST([] AS Array(Nullable(DateTime64(6, &#x27;UTC&#x27;))))
+              )
+            ) AS Array(Nullable(DateTime64(3))))
+          END
+        )
+      ) AS &quot;POINT_IN_TIME&quot;
+  ) AS t_2
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(keys_unnamed_2u6h5yhn__i1__w2.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    formatDateTime(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CAST(CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE toFloat64(
+        reinterpretAsUInt64(
+          reverse(
+            unhex(
+              CONCAT(
+                &#x27;0&#x27;,
+                SUBSTRING(
+                  HEX(
+                    MD5(
+                      CASE
+                        WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL
+                        OR CAST(CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS Nullable(String)) IS NULL
+                        THEN NULL
+                        ELSE ARRAY_TO_STRING(
+                          [&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS Nullable(String))],
+                          &#x27;&#x27;
+                        )
+                      END
+                    )
+                  ),
+                  1,
+                  15
+                )
+              )
+            )
+          )
+        )
+      ) / pow(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6)))
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6)))
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                MILLISECOND,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3)))
+              ) AS Nullable(Float64)) / CAST(DATE_DIFF(
+                MILLISECOND,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6)))
+              ) AS Nullable(Float64))
+            END,
+            CAST(&#x27;1.0&#x27; AS Nullable(Float64))
+          ) * CAST(8 AS Nullable(Int64))
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6)))
+          THEN 1
+          ELSE 0
+        END
+      ) AS Nullable(Float64)) / CAST((
+        CAST(8 AS Nullable(Int64)) + 1
+      ) AS Nullable(Float64))
+    END AS Nullable(Bool)) AS &quot;ROLLOUT&quot;,
+    CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST(range(
+          toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0)),
+          assumeNotNull(
+            CASE
+              WHEN CAST(1 AS Nullable(Int64)) IS NULL
+              OR CAST(10000 AS Nullable(Int64)) IS NULL
+              OR 1 IS NULL
+              THEN toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0))
+              ELSE toInt64(CAST(10000 AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END)
+            END
+          ),
+          toInt64(ifNull(1, 1))
+        ) AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>select point_in_time_f, cast(avg(case when rollout then 1e0 else 0e0 end) as double) as percent_exposed
+from (/* featureql start (1) */ /* start_of_query reference: default */
+
+with keys_unnamed_rf3p8x6b__i1__w1 as (
+  select
+    &quot;user_id&quot;
+  from (
+    select
+      unnest(cast(generate_series(cast(1 as bigint), cast(10000 as bigint)) as array&lt;bigint&gt;)) as &quot;user_id&quot;
+  ) as t_1
+), keys_unnamed_2u6h5yhn__i1__w2 as (
+  select
+    &quot;point_in_time&quot;
+  from (
+    select
+      unnest(
+        case
+          when (
+            case
+              when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+              then cast(null as array&lt;timestamp(3)&gt;)
+              when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+              then cast(featuremesh_raise(
+                &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+              ) as array&lt;timestamp(3)&gt;)
+              else cast(generate_series(
+                cast(&#x27;2025-04-20 09:59:59&#x27; as timestamp),
+                cast(&#x27;2025-04-20 17:59:59&#x27; as timestamp),
+                cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                  cast((
+                    cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                  ) as bigint) / 86400000000
+                ) as varchar) || &#x27; days &#x27; || cast((
+                  cast((
+                    cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                  ) as bigint) - (
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) / 86400000000
+                  ) * 86400000000
+                ) as varchar) || &#x27; microseconds&#x27; as interval)
+              ) as array&lt;timestamp(3)&gt;)
+            end is null
+            or case
+              when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+              then cast(null as array&lt;timestamp(3)&gt;)
+              when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+              then cast(featuremesh_raise(
+                &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+              ) as array&lt;timestamp(3)&gt;)
+              else cast(generate_series(
+                cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp),
+                cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp),
+                cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                  cast((
+                    cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                  ) as bigint) / 86400000000
+                ) as varchar) || &#x27; days &#x27; || cast((
+                  cast((
+                    cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                  ) as bigint) - (
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) / 86400000000
+                  ) * 86400000000
+                ) as varchar) || &#x27; microseconds&#x27; as interval)
+              ) as array&lt;timestamp(3)&gt;)
+            end is null
+          )
+          or case
+            when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+            then cast(null as array&lt;timestamp(3)&gt;)
+            when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+            then cast(featuremesh_raise(
+              &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+            ) as array&lt;timestamp(3)&gt;)
+            else cast(generate_series(
+              cast(&#x27;2025-04-20 10:00:01&#x27; as timestamp),
+              cast(&#x27;2025-04-20 18:00:01&#x27; as timestamp),
+              cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                cast((
+                  cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                ) as bigint) / 86400000000
+              ) as varchar) || &#x27; days &#x27; || cast((
+                cast((
+                  cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                ) as bigint) - (
+                  cast((
+                    cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                  ) as bigint) / 86400000000
+                ) * 86400000000
+              ) as varchar) || &#x27; microseconds&#x27; as interval)
+            ) as array&lt;timestamp(3)&gt;)
+          end is null
+          then null
+          else flatten(
+            make_array(
+              case
+                when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+                then cast(null as array&lt;timestamp(3)&gt;)
+                when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+                then cast(featuremesh_raise(
+                  &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 09:59:59&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 17:59:59&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+                ) as array&lt;timestamp(3)&gt;)
+                else cast(generate_series(
+                  cast(&#x27;2025-04-20 09:59:59&#x27; as timestamp),
+                  cast(&#x27;2025-04-20 17:59:59&#x27; as timestamp),
+                  cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) / 86400000000
+                  ) as varchar) || &#x27; days &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) - (
+                      cast((
+                        cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                      ) as bigint) / 86400000000
+                    ) * 86400000000
+                  ) as varchar) || &#x27; microseconds&#x27; as interval)
+                ) as array&lt;timestamp(3)&gt;)
+              end,
+              case
+                when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+                then cast(null as array&lt;timestamp(3)&gt;)
+                when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+                then cast(featuremesh_raise(
+                  &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+                ) as array&lt;timestamp(3)&gt;)
+                else cast(generate_series(
+                  cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp),
+                  cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp),
+                  cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) / 86400000000
+                  ) as varchar) || &#x27; days &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) - (
+                      cast((
+                        cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                      ) as bigint) / 86400000000
+                    ) * 86400000000
+                  ) as varchar) || &#x27; microseconds&#x27; as interval)
+                ) as array&lt;timestamp(3)&gt;)
+              end,
+              case
+                when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+                then cast(null as array&lt;timestamp(3)&gt;)
+                when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+                then cast(featuremesh_raise(
+                  &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:01&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:01&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOURS&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+                ) as array&lt;timestamp(3)&gt;)
+                else cast(generate_series(
+                  cast(&#x27;2025-04-20 10:00:01&#x27; as timestamp),
+                  cast(&#x27;2025-04-20 18:00:01&#x27; as timestamp),
+                  cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) / 86400000000
+                  ) as varchar) || &#x27; days &#x27; || cast((
+                    cast((
+                      cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                    ) as bigint) - (
+                      cast((
+                        cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                      ) as bigint) / 86400000000
+                    ) * 86400000000
+                  ) as varchar) || &#x27; microseconds&#x27; as interval)
+                ) as array&lt;timestamp(3)&gt;)
+              end
+            )
+          )
+        end
+      ) as &quot;point_in_time&quot;
+  ) as t_2
+), step_user_id__i1__w1 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from keys_unnamed_rf3p8x6b__i1__w1
+), step_point_in_time__i1__w2 as (
+  select
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;
+  from keys_unnamed_2u6h5yhn__i1__w2
+), source_external_with_bindings_x8q2ap8w__i1__w0 as (
+  select
+    &quot;source_unnamed_rf3p8x6b&quot;.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_unnamed_2u6h5yhn&quot;.&quot;point_in_time&quot; as &quot;point_in_time&quot;
+  from (
+    select
+      &quot;user_id&quot; as &quot;user_id&quot;
+    from step_user_id__i1__w1
+  ) as &quot;source_unnamed_rf3p8x6b&quot;
+  cross join (
+    select
+      &quot;point_in_time&quot; as &quot;point_in_time&quot;
+    from step_point_in_time__i1__w2
+  ) as &quot;source_unnamed_2u6h5yhn&quot;
+), step_point_in_time__i1__w0 as (
+  select
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_x8q2ap8w__i1__w0
+), step_point_in_time_f__i1__w0 as (
+  select
+    to_char(&quot;point_in_time&quot;, &#x27;%Y-%m-%dT%H:%M:%S&#x27;) as &quot;point_in_time_f&quot;,
+    case
+      when &quot;point_in_time&quot; is null
+      or cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp) is null
+      or cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp) is null
+      then cast(null as boolean)
+      else hash01(
+        case
+          when &#x27;SALT_ROLLOUT&#x27; is null or cast(&quot;user_id&quot; as varchar) is null
+          then null
+          else array_to_string(make_array(&#x27;SALT_ROLLOUT&#x27;, cast(&quot;user_id&quot; as varchar)), &#x27;&#x27;)
+        end
+      ) &lt; cast((
+        floor(
+          power(
+            case
+              when &quot;point_in_time&quot; &lt;= cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp)
+              then 0e0
+              when &quot;point_in_time&quot; &gt;= cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp)
+              then 1e0
+              else cast(cast(date_part(
+                &#x27;millisecond&#x27;,
+                date_trunc(&#x27;millisecond&#x27;, cast(&quot;point_in_time&quot; as timestamp)) - date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp))
+              ) as bigint) as double) / cast(cast(date_part(
+                &#x27;millisecond&#x27;,
+                date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp)) - date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp))
+              ) as bigint) as double)
+            end,
+            cast(&#x27;1.0&#x27; as double)
+          ) * cast(8 as bigint)
+        ) + case
+          when &quot;point_in_time&quot; &gt;= cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp)
+          then 1
+          else 0
+        end
+      ) as double) / cast((
+        cast(8 as bigint) + 1
+      ) as double)
+    end as &quot;rollout&quot;,
+    &quot;user_id&quot;
+  from step_point_in_time__i1__w0
+)
+select
+  &quot;user_id&quot; as &quot;user_id&quot;,
+  &quot;point_in_time_f&quot; as &quot;point_in_time_f&quot;,
+  &quot;rollout&quot; as &quot;rollout&quot;
+from step_point_in_time_f__i1__w0
+
+/* end_of_query reference: default */
+ /* featureql end (1) */) as _fm_island_1
+group by 1
+order by 1</pre>
+</section>
+<section class=snippet id="gradual_rollout_square"><h2>gradual_rollout_square</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/2-experimentation.slt#003.gradual_rollout_square</code></p>
+<h3>FeatureQL</h3><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS {% if backend == &quot;postgres&quot; %}DOUBLE PRECISION{% elif backend == &quot;bigquery&quot; %}FLOAT64{% else %}DOUBLE{% endif %}) AS PERCENT_EXPOSED
+FROM FEATUREQL(
+    DEFINE
+        USER_ID := INPUT(BIGINT),
+        POINT_IN_TIME := INPUT(TIMESTAMP),
+    RETURN
+        USER_ID,
+        DATE_FORMAT(POINT_IN_TIME, &#x27;%Y-%m-%dT%H:%M:%S&#x27;) as POINT_IN_TIME_F,
+        GRADUAL_ROLLOUT(
+            &#x27;SALT_ROLLOUT&#x27; || CAST(USER_ID AS VARCHAR),
+            POINT_IN_TIME,
+            TIMESTAMP &#x27;2025-04-20 10:00:00&#x27;,
+            TIMESTAMP &#x27;2025-04-20 18:00:00&#x27;,
+            2e0,
+  			8
+        ) as ROLLOUT
+    FOR CROSS
+        USER_ID := BIND_VALUES(SEQUENCE(1,10000)),
+        POINT_IN_TIME := BIND_VALUES(
+            SEQUENCE(TIMESTAMP &#x27;2025-04-20 10:00:00&#x27;, TIMESTAMP &#x27;2025-04-20 18:00:00&#x27;, INTERVAL &#x27;1 HOUR&#x27;)
+        )
+)
+GROUP BY 1
+ORDER BY 1</pre>
+<h3>Expected result</h3><table><tr><th>POINT_IN_TIME_F <span class=muted>VARCHAR</span></th><th>PERCENT_EXPOSED <span class=muted>DATE</span></th></tr><tr><td>2025-04-20T10:00:00</td><td>0.112</td></tr><tr><td>2025-04-20T11:00:00</td><td>0.112</td></tr><tr><td>2025-04-20T12:00:00</td><td>0.112</td></tr><tr><td>2025-04-20T13:00:00</td><td>0.2222</td></tr><tr><td>2025-04-20T14:00:00</td><td>0.3313</td></tr><tr><td>2025-04-20T15:00:00</td><td>0.4371</td></tr><tr><td>2025-04-20T16:00:00</td><td>0.5492</td></tr><tr><td>2025-04-20T17:00:00</td><td>0.7696</td></tr><tr><td>2025-04-20T18:00:00</td><td>1.0</td></tr><tr><td>==== mysql/core</td></tr><tr><td>ERROR UE/HASH01-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+    THEN CAST(NULL AS TIMESTAMP(3)[])
+    WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+    THEN ERROR(
+      &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOUR&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(GENERATE_SERIES(
+      CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+      CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+      (
+        TO_MONTHS(
+          CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+        ) + TO_MICROSECONDS(
+          CAST((
+            CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT)
+        )
+      )
+    ) AS TIMESTAMP(3)[])
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    STRFTIME(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)),
+      &#x27;%Y-%m-%dT%H:%M:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(&#x27;0x&#x27; || SUBSTRING(
+        MD5(
+          CASE
+            WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL OR CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS TEXT) IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING([&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS TEXT)], &#x27;&#x27;)
+          END
+        ),
+        1,
+        15
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3))
+              ) AS DOUBLE) / CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ) AS DOUBLE)
+            END,
+            CAST(&#x27;2.0&#x27; AS DOUBLE)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(t.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(10000 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>PostgreSQL:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE PRECISION) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ SELECT &quot;USER_ID&quot; AS &quot;user_id&quot;, &quot;POINT_IN_TIME_F&quot; AS &quot;point_in_time_f&quot;, &quot;ROLLOUT&quot; AS &quot;rollout&quot; FROM (
+
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+    THEN CAST(NULL AS TIMESTAMP(3)[])
+    WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+    THEN CAST(CAST(CAST(NULLIF(
+      &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOUR&#x27;&#x27;). Please check your data or adapt the definition.&#x27;,
+      CAST(RANDOM() AS TEXT)
+    ) AS INT) AS TEXT) AS TIMESTAMP(3)[])
+    ELSE CAST(ARRAY(SELECT
+      GENERATE_SERIES(
+        CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+        (
+          CAST(ROUND(
+            CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+          ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+              CAST(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27;
+        )
+      )) AS TIMESTAMP(3)[])
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    TO_CHAR(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)),
+      &#x27;YYYY-MM-DD&quot;T&quot;HH24:MI:SS&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(CAST(&#x27;x&#x27; || SUBSTRING(MD5(
+        CASE
+          WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL OR CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR) IS NULL
+          THEN NULL
+          ELSE ARRAY_TO_STRING(ARRAY[&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR)], &#x27;&#x27;)
+        END
+      ) FROM CAST(1 AS INT) FOR CAST(15 AS INT)) AS BIT(60)) AS BIGINT) AS DOUBLE PRECISION) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(CAST(EXTRACT(epoch FROM CAST(CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS TIMESTAMP) - CAST(CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP)) * 1000 AS BIGINT) AS DOUBLE PRECISION) / CAST(CAST(EXTRACT(epoch FROM CAST(CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP) - CAST(CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) AS TIMESTAMP)) * 1000 AS BIGINT) AS DOUBLE PRECISION)
+            END,
+            CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE PRECISION) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE PRECISION)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(t.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(10000 AS BIGINT)) AS t(&quot;USER_ID&quot;)
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+
+) AS _fm_island_columns /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>Trino:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_rf3p8x6b__i1__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(IF(
+    CAST(1 AS BIGINT) = CAST(10000 AS BIGINT),
+    ARRAY[CAST(1 AS BIGINT)],
+    IF(
+      CAST(CEIL((
+        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+      ) * 1E0 / 1) AS BIGINT) &lt; 1,
+      FILTER(ARRAY[CAST(1 AS BIGINT)], _fm_x -&gt; FALSE),
+      FILTER(
+        TRANSFORM(
+          ARRAY_UNION(
+            FLATTEN(
+              TRANSFORM(
+                SEQUENCE(
+                  0,
+                  CAST(CEIL(
+                    CAST(CEIL((
+                      CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT) / CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    )
+                  ) AS BIGINT) - 1
+                ),
+                _fm_i -&gt; TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_j -&gt; _fm_i * CAST(CEIL(
+                    SQRT(CAST(CEIL((
+                      CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT))
+                  ) AS BIGINT) + _fm_j
+                )
+              )
+            ),
+            ARRAY[CAST(CEIL((
+              CAST(10000 AS BIGINT) - CAST(1 AS BIGINT)
+            ) * 1E0 / 1) AS BIGINT)]
+          ),
+          _fm_x -&gt; CAST(1 AS BIGINT) + _fm_x * 1
+        ),
+        _fm_x -&gt; CASE
+          WHEN CAST(10000 AS BIGINT) &lt; CAST(1 AS BIGINT)
+          THEN _fm_x &gt;= CAST(10000 AS BIGINT) AND _fm_x &lt;= CAST(1 AS BIGINT)
+          ELSE _fm_x &gt;= CAST(1 AS BIGINT) AND _fm_x &lt;= CAST(10000 AS BIGINT)
+        END
+      )
+    )
+  ) AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CASE
+    WHEN CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) IS NULL
+    THEN CAST(NULL AS ARRAY(TIMESTAMP(3)))
+    WHEN NOT CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) &lt;&gt; 0
+    THEN FAIL(
+      &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOUR&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(CASE
+      WHEN CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) = CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+      THEN ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)]
+      WHEN (
+        CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+        AND NOT (
+          CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &gt; 0
+          OR (
+            CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+            AND CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) &gt; 0
+          )
+        )
+      )
+      THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+      WHEN (
+        CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+        AND NOT (
+          CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) &lt; 0
+          OR (
+            CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) = 0
+            AND CAST((
+              CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) &lt; 0
+          )
+        )
+      )
+      THEN FILTER(ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)], _fm_x -&gt; FALSE)
+      ELSE REDUCE(
+        SEQUENCE(1, 10000),
+        ARRAY[CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)],
+        (_fm_acc, _fm_i) -&gt; IF(
+          IF(
+            CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) &lt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+            DATE_ADD(
+              &#x27;MILLISECOND&#x27;,
+              CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                ELEMENT_AT(_fm_acc, -1)
+              )
+            ) &gt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP),
+            DATE_ADD(
+              &#x27;MILLISECOND&#x27;,
+              CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                ELEMENT_AT(_fm_acc, -1)
+              )
+            ) &lt; CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+          ),
+          _fm_acc,
+          CONCAT(
+            _fm_acc,
+            ARRAY[DATE_ADD(
+              &#x27;MILLISECOND&#x27;,
+              CAST((
+                CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                ELEMENT_AT(_fm_acc, -1)
+              )
+            )]
+          )
+        ),
+        _fm_acc -&gt; _fm_acc
+      )
+    END AS ARRAY(TIMESTAMP(3)))
+  END) AS t(&quot;POINT_IN_TIME&quot;)
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    DATE_FORMAT(
+      CAST(CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS TIMESTAMP),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(CAST(FROM_BASE(
+        SUBSTR(
+          LOWER(
+            TO_HEX(
+              MD5(
+                CAST(CASE
+                  WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL
+                  OR CAST(CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR) IS NULL
+                  THEN NULL
+                  ELSE ARRAY_JOIN(
+                    ARRAY[&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS VARCHAR)],
+                    &#x27;&#x27;
+                  )
+                END AS VARBINARY)
+              )
+            )
+          ),
+          1,
+          15
+        ),
+        16
+      ) AS BIGINT) AS DOUBLE) / POWER(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3))
+              ) AS DOUBLE) / CAST(DATE_DIFF(
+                &#x27;MILLISECOND&#x27;,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS TIMESTAMP)
+              ) AS DOUBLE)
+            END,
+            CAST(&#x27;2.0&#x27; AS DOUBLE)
+          ) * CAST(8 AS BIGINT)
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS TIMESTAMP)
+          THEN 1
+          ELSE 0
+        END
+      ) AS DOUBLE) / CAST((
+        CAST(8 AS BIGINT) + 1
+      ) AS DOUBLE)
+    END AS &quot;ROLLOUT&quot;,
+    CAST(keys_unnamed_rf3p8x6b__i1__w1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_rf3p8x6b__i1__w1
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1</pre>
+<p>ClickHouse:</p><pre>SELECT POINT_IN_TIME_F, CAST(AVG(CASE WHEN ROLLOUT THEN 1e0 ELSE 0e0 END) AS DOUBLE) AS PERCENT_EXPOSED
+FROM (/* FEATUREQL START (1) */ 
+
+WITH keys_unnamed_2u6h5yhn__i1__w2 AS (
+  SELECT
+    &quot;POINT_IN_TIME&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CASE
+          WHEN CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) IS NULL
+          THEN CAST([], &#x27;Array(Nullable(DateTime64(3)))&#x27;)
+          WHEN NOT CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) &lt;&gt; 0
+          THEN CASE
+            WHEN throwIf(
+              1,
+              &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOUR&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Array(Nullable(DateTime(3)))&#x27;))
+          END
+          ELSE CAST(arrayFilter(
+            _fm_d -&gt; CASE
+              WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &gt; 0
+              OR (
+                CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) = 0
+                AND CAST((
+                  CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                ) AS Nullable(Int64)) &gt;= 0
+              )
+              THEN _fm_d &lt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+              ELSE _fm_d &gt;= toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+            END,
+            arrayFold(
+              (_fm_acc, _fm_i) -&gt; arrayPushBack(
+                _fm_acc,
+                CASE
+                  WHEN empty(_fm_acc)
+                  THEN toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                  ELSE addMicroseconds(
+                    addMonths(
+                      _fm_acc[LENGTH(_fm_acc) + 0],
+                      CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64))
+                    ),
+                    CAST((
+                      CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                    ) AS Nullable(Int64))
+                  )
+                END
+              ),
+              range(
+                0,
+                toUInt64(
+                  CASE
+                    WHEN CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) &lt;&gt; 0
+                    THEN abs(
+                      DATE_DIFF(
+                        MONTH,
+                        toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                        toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                      )
+                    ) + abs(
+                      DATE_DIFF(
+                        DAY,
+                        toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                        toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                      )
+                    ) + 1
+                    ELSE intDiv(
+                      abs(
+                        DATE_DIFF(
+                          MICROSECOND,
+                          toDateTime64(CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;),
+                          toDateTime64(CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))), 6, &#x27;UTC&#x27;)
+                        )
+                      ),
+                      greatest(
+                        abs(
+                          CAST((
+                            CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(CAST(CAST(&#x27;3600000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+                          ) AS Nullable(Int64))
+                        ),
+                        1
+                      )
+                    ) + 1
+                  END
+                )
+              ),
+              CAST([] AS Array(Nullable(DateTime64(6, &#x27;UTC&#x27;))))
+            )
+          ) AS Array(Nullable(DateTime64(3))))
+        END
+      ) AS &quot;POINT_IN_TIME&quot;
+  ) AS t_2
+), step_point_in_time__i1__w2 AS (
+  SELECT
+    CAST(keys_unnamed_2u6h5yhn__i1__w2.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2u6h5yhn__i1__w2
+), step_point_in_time_f__i1__w0 AS (
+  SELECT
+    formatDateTime(
+      CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CAST(CASE
+      WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) IS NULL
+      OR CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))) IS NULL
+      OR CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6))) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE toFloat64(
+        reinterpretAsUInt64(
+          reverse(
+            unhex(
+              CONCAT(
+                &#x27;0&#x27;,
+                SUBSTRING(
+                  HEX(
+                    MD5(
+                      CASE
+                        WHEN &#x27;SALT_ROLLOUT&#x27; IS NULL
+                        OR CAST(CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS Nullable(String)) IS NULL
+                        THEN NULL
+                        ELSE ARRAY_TO_STRING(
+                          [&#x27;SALT_ROLLOUT&#x27;, CAST(CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS Nullable(String))],
+                          &#x27;&#x27;
+                        )
+                      END
+                    )
+                  ),
+                  1,
+                  15
+                )
+              )
+            )
+          )
+        )
+      ) / pow(2, 60) &lt; CAST((
+        FLOOR(
+          POWER(
+            CASE
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &lt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6)))
+              THEN 0E0
+              WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &gt;= CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6)))
+              THEN 1E0
+              ELSE CAST(DATE_DIFF(
+                MILLISECOND,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))),
+                CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3)))
+              ) AS Nullable(Float64)) / CAST(DATE_DIFF(
+                MILLISECOND,
+                CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6))),
+                CAST(&#x27;2025-04-20 18:00:00&#x27; AS Nullable(DateTime64(6)))
+              ) AS Nullable(Float64))
+            END,
+            CAST(&#x27;2.0&#x27; AS Nullable(Float64))
+          ) * CAST(8 AS Nullable(Int64))
+        ) + CASE
+          WHEN CAST(&quot;source_UNNAMED_2U6H5YHN&quot;.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3))) &gt;= CAST(&#x27;2025-04-20 10:00:00&#x27; AS Nullable(DateTime64(6)))
+          THEN 1
+          ELSE 0
+        END
+      ) AS Nullable(Float64)) / CAST((
+        CAST(8 AS Nullable(Int64)) + 1
+      ) AS Nullable(Float64))
+    END AS Nullable(Bool)) AS &quot;ROLLOUT&quot;,
+    CAST(t_1.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST(range(
+          toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0)),
+          assumeNotNull(
+            CASE
+              WHEN CAST(1 AS Nullable(Int64)) IS NULL
+              OR CAST(10000 AS Nullable(Int64)) IS NULL
+              OR 1 IS NULL
+              THEN toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0))
+              ELSE toInt64(CAST(10000 AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END)
+            END
+          ),
+          toInt64(ifNull(1, 1))
+        ) AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      &quot;POINT_IN_TIME&quot; AS &quot;POINT_IN_TIME&quot;
+    FROM step_point_in_time__i1__w2
+  ) AS &quot;source_UNNAMED_2U6H5YHN&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot; AS &quot;POINT_IN_TIME_F&quot;,
+  &quot;ROLLOUT&quot; AS &quot;ROLLOUT&quot;
+FROM step_point_in_time_f__i1__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0
+
+
+ /* FEATUREQL END (1) */) AS _fm_island_1
+GROUP BY 1
+ORDER BY 1
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>select point_in_time_f, cast(avg(case when rollout then 1e0 else 0e0 end) as double) as percent_exposed
+from (/* featureql start (1) */ /* start_of_query reference: default */
+
+with keys_unnamed_rf3p8x6b__i1__w1 as (
+  select
+    &quot;user_id&quot;
+  from (
+    select
+      unnest(cast(generate_series(cast(1 as bigint), cast(10000 as bigint)) as array&lt;bigint&gt;)) as &quot;user_id&quot;
+  ) as t_1
+), keys_unnamed_2u6h5yhn__i1__w2 as (
+  select
+    &quot;point_in_time&quot;
+  from (
+    select
+      unnest(
+        case
+          when cast(&#x27;3600000000&#x27; as decimal(38, 0)) is null
+          then cast(null as array&lt;timestamp(3)&gt;)
+          when not cast(&#x27;3600000000&#x27; as decimal(38, 0)) &lt;&gt; 0
+          then cast(featuremesh_raise(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: SEQUENCE() requires a non-zero argument at runtime when computing the unnamed feature defined with SEQUENCE(TIMESTAMP &#x27;&#x27;2025-04-20 10:00:00&#x27;&#x27;, TIMESTAMP &#x27;&#x27;2025-04-20 18:00:00&#x27;&#x27;, INTERVAL &#x27;&#x27;1 HOUR&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          ) as array&lt;timestamp(3)&gt;)
+          else cast(generate_series(
+            cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp),
+            cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp),
+            cast(cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+              cast((
+                cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+              ) as bigint) / 86400000000
+            ) as varchar) || &#x27; days &#x27; || cast((
+              cast((
+                cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+              ) as bigint) - (
+                cast((
+                  cast(&#x27;3600000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;3600000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+                ) as bigint) / 86400000000
+              ) * 86400000000
+            ) as varchar) || &#x27; microseconds&#x27; as interval)
+          ) as array&lt;timestamp(3)&gt;)
+        end
+      ) as &quot;point_in_time&quot;
+  ) as t_2
+), step_user_id__i1__w1 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from keys_unnamed_rf3p8x6b__i1__w1
+), step_point_in_time__i1__w2 as (
+  select
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;
+  from keys_unnamed_2u6h5yhn__i1__w2
+), source_external_with_bindings_x8q2ap8w__i1__w0 as (
+  select
+    &quot;source_unnamed_rf3p8x6b&quot;.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_unnamed_2u6h5yhn&quot;.&quot;point_in_time&quot; as &quot;point_in_time&quot;
+  from (
+    select
+      &quot;user_id&quot; as &quot;user_id&quot;
+    from step_user_id__i1__w1
+  ) as &quot;source_unnamed_rf3p8x6b&quot;
+  cross join (
+    select
+      &quot;point_in_time&quot; as &quot;point_in_time&quot;
+    from step_point_in_time__i1__w2
+  ) as &quot;source_unnamed_2u6h5yhn&quot;
+), step_point_in_time__i1__w0 as (
+  select
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_x8q2ap8w__i1__w0
+), step_point_in_time_f__i1__w0 as (
+  select
+    to_char(&quot;point_in_time&quot;, &#x27;%Y-%m-%dT%H:%M:%S&#x27;) as &quot;point_in_time_f&quot;,
+    case
+      when &quot;point_in_time&quot; is null
+      or cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp) is null
+      or cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp) is null
+      then cast(null as boolean)
+      else hash01(
+        case
+          when &#x27;SALT_ROLLOUT&#x27; is null or cast(&quot;user_id&quot; as varchar) is null
+          then null
+          else array_to_string(make_array(&#x27;SALT_ROLLOUT&#x27;, cast(&quot;user_id&quot; as varchar)), &#x27;&#x27;)
+        end
+      ) &lt; cast((
+        floor(
+          power(
+            case
+              when &quot;point_in_time&quot; &lt;= cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp)
+              then 0e0
+              when &quot;point_in_time&quot; &gt;= cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp)
+              then 1e0
+              else cast(cast(date_part(
+                &#x27;millisecond&#x27;,
+                date_trunc(&#x27;millisecond&#x27;, cast(&quot;point_in_time&quot; as timestamp)) - date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp))
+              ) as bigint) as double) / cast(cast(date_part(
+                &#x27;millisecond&#x27;,
+                date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 18:00:00&#x27; as timestamp)) - date_trunc(&#x27;millisecond&#x27;, cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp))
+              ) as bigint) as double)
+            end,
+            cast(&#x27;2.0&#x27; as double)
+          ) * cast(8 as bigint)
+        ) + case
+          when &quot;point_in_time&quot; &gt;= cast(&#x27;2025-04-20 10:00:00&#x27; as timestamp)
+          then 1
+          else 0
+        end
+      ) as double) / cast((
+        cast(8 as bigint) + 1
+      ) as double)
+    end as &quot;rollout&quot;,
+    &quot;user_id&quot;
+  from step_point_in_time__i1__w0
+)
+select
+  &quot;user_id&quot; as &quot;user_id&quot;,
+  &quot;point_in_time_f&quot; as &quot;point_in_time_f&quot;,
+  &quot;rollout&quot; as &quot;rollout&quot;
+from step_point_in_time_f__i1__w0
+
+/* end_of_query reference: default */
+ /* featureql end (1) */) as _fm_island_1
+group by 1
+order by 1</pre>
+</section>
+</body>
+</html>

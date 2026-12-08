@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Related vs extend (llms/2-transform_patterns/related_vs_extend.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/related_vs_extend.slt</code></p><h1>Related vs extend</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/related_vs_extend.md">https://docs.featuremesh.com/llms/related_vs_extend.md</a>. 1 snippets.</p><ul><li><a href="#help_related_vs_extend_related">help_related_vs_extend_related</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_related_vs_extend_related"><h2>help_related_vs_extend_related</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/related_vs_extend.slt#001.help_related_vs_extend_related</code>; tags: related_vs_extend, related_aggregation</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    fct := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount DOUBLE
+        FROM CSV(
+            order_id,customer_id,amount
+            10,1,50
+            11,1,120
+            12,2,80
+        )
+    ),
+    num_orders := customer_id.RELATED(COUNT() GROUP BY (fct[customer_id]))
+RETURN
+    customer_id,
+    num_orders
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED order_id := BIND_VALUES(ARRAY(10, 11, 12))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>NUM_ORDERS <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>2</td></tr><tr><td>2</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;120&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;80&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_gd2n2c4u__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_wbsjg889__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_order_id__w3 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_gd2n2c4u__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_GD2N2C4U&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_GD2N2C4U&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot; AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_23YNRF&quot;, 0)
+    END AS &quot;NUM_ORDERS&quot;
+  FROM keys_unnamed_wbsjg889__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;NUM_ORDERS&quot; AS &quot;NUM_ORDERS&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;120&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;80&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_gd2n2c4u__w3 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_wbsjg889__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_order_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_gd2n2c4u__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_GD2N2C4U&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_GD2N2C4U&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot; AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_23YNRF&quot;, 0)
+    END AS &quot;NUM_ORDERS&quot;
+  FROM keys_unnamed_wbsjg889__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;NUM_ORDERS&quot; AS &quot;NUM_ORDERS&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;120&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;80&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_gd2n2c4u__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_wbsjg889__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_order_id__w3 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_gd2n2c4u__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_GD2N2C4U&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_GD2N2C4U&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot; AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_23YNRF&quot;, 0)
+    END AS &quot;NUM_ORDERS&quot;
+  FROM keys_unnamed_wbsjg889__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;NUM_ORDERS&quot; AS &quot;NUM_ORDERS&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;50&#x27;), tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;120&#x27;), tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;80&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_gd2n2c4u__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+), keys_unnamed_wbsjg889__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), step_order_id__w3 AS (
+  SELECT
+    CAST(keys_unnamed_gd2n2c4u__w3.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_gd2n2c4u__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_GD2N2C4U&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_GD2N2C4U&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_23YNRF&quot; AS &quot;UNNAMED_FEATURE_23YNRF&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_23YNRF&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;NUM_ORDERS&quot;
+  FROM keys_unnamed_wbsjg889__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;NUM_ORDERS&quot; AS &quot;NUM_ORDERS&quot;
+FROM CTE_2__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fct_query__w2&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;120&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;80&#x27;)) as _source(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), keys_unnamed_gd2n2c4u__w3 as (
+  select
+    &quot;order_id&quot;
+  from (
+    select
+      unnest(make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint))) as &quot;order_id&quot;
+  ) as t_1
+), keys_unnamed_wbsjg889__w0 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), step_order_id__w3 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from keys_unnamed_gd2n2c4u__w3
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_wbsjg889__w0
+), source_external_with_bindings_2hu8cqrw__w1 as (
+  select
+    &quot;source_unnamed_gd2n2c4u&quot;.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_fct_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_2y2r1w&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;order_id&quot; as &quot;order_id&quot;
+      from step_order_id__w3
+    ) as _distinct_keys
+  ) as &quot;source_unnamed_gd2n2c4u&quot;
+  left join &quot;_fm_isolated_fct_query__w2&quot; as &quot;source_fct_query&quot;
+    on &quot;source_fct_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_gd2n2c4u&quot;.&quot;order_id&quot;
+), step_order_id__w1 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;unnamed_feature_2y2r1w&quot; as bigint) as &quot;unnamed_feature_2y2r1w&quot;
+  from source_external_with_bindings_2hu8cqrw__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_2y2r1w&quot; as &quot;unnamed_feature_2y2r1w&quot;,
+    cast(count(*) as bigint) as &quot;unnamed_feature_23ynrf&quot;
+  from step_order_id__w1
+  group by
+    &quot;unnamed_feature_2y2r1w&quot;
+), cte_2__w1 as (
+  select
+    &quot;unnamed_feature_2y2r1w&quot;,
+    &quot;unnamed_feature_23ynrf&quot;
+  from cte_2_aggregation__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_2y2r1w&quot; as &quot;unnamed_feature_2y2r1w&quot;,
+    &quot;unnamed_feature_23ynrf&quot; as &quot;unnamed_feature_23ynrf&quot;
+  from cte_2__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_23ynrf&quot;, 0)
+    end as &quot;num_orders&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_2y2r1w&quot;
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;num_orders&quot; as &quot;num_orders&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

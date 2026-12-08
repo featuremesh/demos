@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Row order (llms/13-sql2fql/row_order.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql2fql · <code>llms/13-sql2fql/row_order.slt</code></p><h1>Row order</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/row_order.md">https://docs.featuremesh.com/llms/row_order.md</a>. 2 snippets.</p><ul><li><a href="#sql2fql_card_self_as_of">sql2fql_card_self_as_of</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#sql2fql_card_window_lag_per_refused">sql2fql_card_window_lag_per_refused</a>: DuckDB refused as expected, PostgreSQL refused as expected, Trino refused as expected, ClickHouse refused as expected, Serving (embedded) refused as expected, Serving (featuremeshd) refused as expected</li></ul><section class=snippet id="sql2fql_card_self_as_of"><h2>sql2fql_card_self_as_of</h2>
+<p class=muted>Id <code>llms/13-sql2fql/row_order.slt#001.sql2fql_card_self_as_of</code>; tags: sql2fql_row_order, sql2fql_card</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    orders.others := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    other_id := INPUT(BIGINT#orders.others),
+    customers := ENTITY(),
+    o := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount BIGINT,
+        ordered_at DATE
+        FROM CSV(
+            id,customer_id,amount,ordered_at
+            10,1,100,2024-01-15
+            11,1,50,2024-02-20
+            12,2,20,2024-01-05
+            13,1,7,2024-03-01
+        )
+    ),
+    other := INLINE_COLUMNS(
+        id BIGINT#orders.others BIND TO other_id,
+        customer_id BIGINT#customers,
+        amount BIGINT,
+        ordered_at DATE
+        FROM CSV(
+            id,customer_id,amount,ordered_at
+            10,1,100,2024-01-15
+            11,1,50,2024-02-20
+            12,2,20,2024-01-05
+            13,1,7,2024-03-01
+        )
+    ),
+    cust := o[customer_id],
+    ts := o[ordered_at],
+    prev_amt := RELATED(
+        MAX_BY(other[amount], other[ordered_at]) ON other[customer_id] = cust
+        AND other[ordered_at] &lt; ts
+    ),
+    running := RELATED(
+        SUM(other[amount]) ON other[customer_id] = cust
+        AND other[ordered_at] &lt;= ts
+    ),
+    n_same_cust_others := RELATED(
+        COUNT() ON other[customer_id] = cust AND other[id] &lt;&gt; order_id
+    )
+RETURN
+    order_id,
+    prev_amt,
+    running,
+    n_same_cust_others
+FOR
+    order_id := BIND_VALUES(ARRAY(10, 11, 12, 13)),
+    NESTED other_id := BIND_VALUES(ARRAY(10, 11, 12, 13))
+ORDER BY order_id
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>ORDER_ID <span class=muted>BIGINT</span></th><th>PREV_AMT <span class=muted>BIGINT</span></th><th>RUNNING <span class=muted>BIGINT</span></th><th>N_SAME_CUST_OTHERS <span class=muted>BIGINT</span></th></tr><tr><td>10</td><td>NULL</td><td>100</td><td>2</td></tr><tr><td>11</td><td>100</td><td>150</td><td>2</td></tr><tr><td>12</td><td>NULL</td><td>20</td><td>0</td></tr><tr><td>13</td><td>50</td><td>157</td><td>2</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE AGG_MAX_BY()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;id&quot; AS &quot;final_row__id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_yjrcac3z_2__w6 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2sth3wfw__w7 AS (
+  SELECT
+    &quot;OTHER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS BIGINT[])) AS t(&quot;OTHER_ID&quot;)
+), &quot;_fm_isolated_O_QUERY_2__w8&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_OTHER_QUERY_2__w9&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_4(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_4
+), step_order_id_2__w6 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_yjrcac3z_2__w6 AS keys_unnamed_yjrcac3z
+), step_other_id_3__w7 AS (
+  SELECT
+    CAST(&quot;OTHER_ID&quot; AS BIGINT) AS &quot;OTHER_ID&quot;
+  FROM keys_unnamed_2sth3wfw__w7
+), step_cust_2__w3 AS (
+  SELECT
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;CUST&quot;,
+    step_order_id.&quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;TS&quot;
+  FROM step_order_id_2__w6 AS step_order_id
+  LEFT JOIN &quot;_fm_isolated_O_QUERY_2__w8&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = step_order_id.&quot;ORDER_ID&quot;
+), step_other_id__w4 AS (
+  SELECT
+    &quot;OTHER&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2EN53U&quot;,
+    &quot;OTHER&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+    &quot;OTHER&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_YTSPUC&quot;
+  FROM step_other_id_3__w7 AS step_other_id
+  LEFT JOIN &quot;_fm_isolated_OTHER_QUERY_2__w9&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = step_other_id.&quot;OTHER_ID&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w6 AS step_order_id
+  ) AS source_UNNAMED_YJRCAC3Z_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;OTHER_ID&quot;
+    FROM step_other_id_3__w7 AS step_other_id
+  ) AS source_UNNAMED_2STH3WFW_1
+  JOIN &quot;_fm_isolated_O_QUERY__w2&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+  JOIN &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = source_UNNAMED_2STH3WFW_1.&quot;OTHER_ID&quot;
+  WHERE
+    (
+      &quot;OTHER&quot;.&quot;final_row__customer_id&quot; = &quot;O&quot;.&quot;final_row__customer_id&quot;
+      AND &quot;OTHER&quot;.&quot;final_row__id&quot; &lt;&gt; source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+    )
+  GROUP BY
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_QEQ65K&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_1.&quot;ORDER_ID&quot;,
+      _fm_fa_h_1.&quot;UNNAMED_FEATURE_2EN53U&quot; AS &quot;UNNAMED_FEATURE_QEQ65K&quot;
+    FROM (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;CUST&quot;,
+        &quot;TS&quot;
+      FROM step_cust_2__w3 AS step_cust
+    ) AS _fm_fa_q_1
+    ASOF LEFT JOIN (
+      SELECT
+        &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+        &quot;UNNAMED_FEATURE_YTSPUC&quot;,
+        &quot;UNNAMED_FEATURE_2EN53U&quot;
+      FROM step_other_id__w4
+      WHERE
+        (&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+    ) AS _fm_fa_h_1
+      ON _fm_fa_q_1.&quot;CUST&quot; = _fm_fa_h_1.&quot;UNNAMED_FEATURE_YTSPUC&quot;
+      AND _fm_fa_q_1.&quot;TS&quot; &gt; _fm_fa_h_1.&quot;UNNAMED_FEATURE_UCM3QE&quot;
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_EFRUAN&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;ORDER_ID&quot;,
+      _fm_fa_h_2.&quot;UNNAMED_FEATURE_EFRUAN&quot;
+    FROM (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;CUST&quot;,
+        &quot;TS&quot;
+      FROM step_cust_2__w3 AS step_cust
+    ) AS _fm_fa_q_2
+    ASOF JOIN (
+      SELECT
+        *
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_YTSPUC&quot;,
+          &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+          COALESCE(
+            TRY_CAST(SUM(&quot;UNNAMED_FEATURE_2EN53U&quot;) OVER (
+              PARTITION BY &quot;UNNAMED_FEATURE_YTSPUC&quot;
+              ORDER BY &quot;UNNAMED_FEATURE_UCM3QE&quot;
+              RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ) AS BIGINT),
+            CASE
+              WHEN (SUM(&quot;UNNAMED_FEATURE_2EN53U&quot;) OVER (
+                PARTITION BY &quot;UNNAMED_FEATURE_YTSPUC&quot;
+                ORDER BY &quot;UNNAMED_FEATURE_UCM3QE&quot;
+                RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+              ) IS NOT NULL)
+              THEN ERROR(
+                &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(OTHER[amount]). Please check your data or adapt the definition.&#x27;
+              )
+            END
+          ) AS &quot;UNNAMED_FEATURE_EFRUAN&quot;,
+          LEAD(&quot;UNNAMED_FEATURE_UCM3QE&quot;) OVER (PARTITION BY &quot;UNNAMED_FEATURE_YTSPUC&quot; ORDER BY &quot;UNNAMED_FEATURE_UCM3QE&quot;) IS DISTINCT FROM &quot;UNNAMED_FEATURE_UCM3QE&quot; AS _fm_fa_l0
+        FROM step_other_id__w4 AS step_other_id
+        WHERE
+          (&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+      ) AS _fm_fa_w
+      WHERE
+        _fm_fa_l0
+    ) AS _fm_fa_h_2
+      ON _fm_fa_q_2.&quot;CUST&quot; = _fm_fa_h_2.&quot;UNNAMED_FEATURE_YTSPUC&quot;
+      AND _fm_fa_q_2.&quot;TS&quot; &gt;= _fm_fa_h_2.&quot;UNNAMED_FEATURE_UCM3QE&quot;
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_QEQ65K&quot; AS &quot;PREV_AMT&quot;
+  FROM step_order_id_2__w6 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_EFRUAN&quot; AS &quot;RUNNING&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    prev.&quot;RUNNING&quot;,
+    CASE
+      WHEN prev.&quot;ORDER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_C9ZCKV&quot;, 0)
+    END AS &quot;N_SAME_CUST_OTHERS&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;PREV_AMT&quot;,
+  &quot;RUNNING&quot;,
+  &quot;N_SAME_CUST_OTHERS&quot;
+FROM CTE_4__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ID&quot; AS &quot;final_row__id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS (
+  SELECT
+    *,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;ORDERED_AT&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), keys_unnamed_yjrcac3z_2__w9 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_2sth3wfw__w10 AS (
+  SELECT
+    CAST(t_3.&quot;OTHER_ID&quot; AS BIGINT) AS &quot;OTHER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT))) AS t_3(&quot;OTHER_ID&quot;)
+), &quot;_fm_isolated_O_QUERY_2__w12&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ORDERED_AT&quot; AS &quot;final_row__ordered_at&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_5(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_5
+), step_order_id_2__w9 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_yjrcac3z_2__w9 AS keys_unnamed_yjrcac3z
+), step_other_id_4__w10 AS NOT MATERIALIZED (
+  SELECT
+    &quot;OTHER_ID&quot;
+  FROM keys_unnamed_2sth3wfw__w10
+), step_cust_2__w6 AS NOT MATERIALIZED (
+  SELECT
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;CUST&quot;,
+    step_order_id.&quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;TS&quot;
+  FROM step_order_id_2__w9 AS step_order_id
+  LEFT JOIN &quot;_fm_isolated_O_QUERY_2__w12&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = step_order_id.&quot;ORDER_ID&quot;
+), step_other_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;OTHER&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2EN53U&quot;,
+    &quot;OTHER&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+    &quot;OTHER&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_YTSPUC&quot;
+  FROM step_other_id_4__w10 AS step_other_id
+  LEFT JOIN &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = step_other_id.&quot;OTHER_ID&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w9 AS step_order_id
+  ) AS source_UNNAMED_YJRCAC3Z_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;OTHER_ID&quot;
+    FROM step_other_id_4__w10 AS step_other_id
+  ) AS source_UNNAMED_2STH3WFW_1
+  JOIN &quot;_fm_isolated_O_QUERY__w2&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+  JOIN &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = source_UNNAMED_2STH3WFW_1.&quot;OTHER_ID&quot;
+  WHERE
+    (
+      &quot;OTHER&quot;.&quot;final_row__customer_id&quot; = &quot;O&quot;.&quot;final_row__customer_id&quot;
+      AND &quot;OTHER&quot;.&quot;final_row__id&quot; &lt;&gt; source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+    )
+  GROUP BY
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_QEQ65K&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_1.&quot;ORDER_ID&quot;,
+      CAST((
+        ARRAY_AGG(
+          CASE
+            WHEN (step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+            THEN step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;
+          END ORDER BY step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; DESC NULLS LAST, step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot; ASC
+        )
+      )[1] AS BIGINT) AS &quot;UNNAMED_FEATURE_QEQ65K&quot;
+    FROM step_other_id__w3
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_1
+      ON step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+        AND step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt; _fm_fa_q_1.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_1.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_EFRUAN&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;ORDER_ID&quot;,
+      CAST(CASE
+        WHEN NOT (
+          SUM(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) &gt;= -9223372036854775808
+          AND SUM(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(OTHER[amount]). Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) &gt;= -9223372036854775808
+            AND SUM(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;)
+        END AS BIGINT)
+      END AS BIGINT) AS &quot;UNNAMED_FEATURE_EFRUAN&quot;
+    FROM step_other_id__w3 AS step_other_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_2
+      ON step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+        AND step_other_id.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt;= _fm_fa_q_2.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_QEQ65K&quot; AS &quot;PREV_AMT&quot;
+  FROM step_order_id_2__w9 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_EFRUAN&quot; AS &quot;RUNNING&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    prev.&quot;RUNNING&quot;,
+    CASE
+      WHEN prev.&quot;ORDER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_C9ZCKV&quot;, 0)
+    END AS &quot;N_SAME_CUST_OTHERS&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;PREV_AMT&quot;,
+  &quot;RUNNING&quot;,
+  &quot;N_SAME_CUST_OTHERS&quot;
+FROM CTE_4__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;id&quot; AS &quot;final_row__id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), keys_unnamed_yjrcac3z_2__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2sth3wfw__w10 AS (
+  SELECT
+    &quot;OTHER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;OTHER_ID&quot;)
+), &quot;_fm_isolated_O_QUERY_2__w12&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) AS _source_5(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_5
+), step_order_id_2__w9 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_yjrcac3z_2__w9 AS keys_unnamed_yjrcac3z
+), step_other_id_4__w10 AS (
+  SELECT
+    CAST(&quot;OTHER_ID&quot; AS BIGINT) AS &quot;OTHER_ID&quot;
+  FROM keys_unnamed_2sth3wfw__w10
+), step_cust_2__w6 AS (
+  SELECT
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;CUST&quot;,
+    step_order_id.&quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;TS&quot;
+  FROM step_order_id_2__w9 AS step_order_id
+  LEFT JOIN &quot;_fm_isolated_O_QUERY_2__w12&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = step_order_id.&quot;ORDER_ID&quot;
+), step_other_id__w3 AS (
+  SELECT
+    &quot;OTHER&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2EN53U&quot;,
+    &quot;OTHER&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+    &quot;OTHER&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_YTSPUC&quot;
+  FROM step_other_id_4__w10 AS step_other_id
+  LEFT JOIN &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = step_other_id.&quot;OTHER_ID&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w9 AS step_order_id
+  ) AS source_UNNAMED_YJRCAC3Z_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;OTHER_ID&quot;
+    FROM step_other_id_4__w10 AS step_other_id
+  ) AS source_UNNAMED_2STH3WFW_1
+  JOIN &quot;_fm_isolated_O_QUERY__w2&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+  JOIN &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = source_UNNAMED_2STH3WFW_1.&quot;OTHER_ID&quot;
+  WHERE
+    (
+      &quot;OTHER&quot;.&quot;final_row__customer_id&quot; = &quot;O&quot;.&quot;final_row__customer_id&quot;
+      AND &quot;OTHER&quot;.&quot;final_row__id&quot; &lt;&gt; source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+    )
+  GROUP BY
+    source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_QEQ65K&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_1.&quot;ORDER_ID&quot;,
+      CAST(ELEMENT_AT(
+        ARRAY_AGG(
+          CASE
+            WHEN (step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+            THEN step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;
+          END ORDER BY step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; DESC, step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot; ASC
+        ),
+        1
+      ) AS BIGINT) AS &quot;UNNAMED_FEATURE_QEQ65K&quot;
+    FROM step_other_id__w3
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_1
+      ON step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+        AND step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt; _fm_fa_q_1.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_1.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_EFRUAN&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;ORDER_ID&quot;,
+      CAST(CASE
+        WHEN NOT (
+          SUM(CAST(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(OTHER[amount]). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END AS BIGINT) AS &quot;UNNAMED_FEATURE_EFRUAN&quot;
+    FROM step_other_id__w3 AS step_other_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_2
+      ON step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+        AND step_other_id.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt;= _fm_fa_q_2.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_QEQ65K&quot; AS &quot;PREV_AMT&quot;
+  FROM step_order_id_2__w9 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_EFRUAN&quot; AS &quot;RUNNING&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot;,
+    prev.&quot;RUNNING&quot;,
+    CASE
+      WHEN prev.&quot;ORDER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_C9ZCKV&quot;, 0)
+    END AS &quot;N_SAME_CUST_OTHERS&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;PREV_AMT&quot;,
+  &quot;RUNNING&quot;,
+  &quot;N_SAME_CUST_OTHERS&quot;
+FROM CTE_4__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source_1.&quot;ORDERED_AT&quot; AS Nullable(Date32)) AS &quot;ORDERED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDERED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;ID&quot;) AS &quot;final_row__id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source_2.&quot;ORDERED_AT&quot; AS Nullable(Date32)) AS &quot;ORDERED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDERED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;ORDERED_AT&quot;) AS &quot;final_row__ordered_at&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_3.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source_3.&quot;ORDERED_AT&quot; AS Nullable(Date32)) AS &quot;ORDERED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDERED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), keys_unnamed_yjrcac3z_2__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_1
+), keys_unnamed_2sth3wfw__w10 AS (
+  SELECT
+    &quot;OTHER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;OTHER_ID&quot;
+  ) AS t_2
+), &quot;_fm_isolated_O_QUERY_2__w12&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;ORDERED_AT&quot;) AS &quot;final_row__ordered_at&quot;
+  FROM (
+    SELECT
+      CAST(_source_5.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_5.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_5.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source_5.&quot;ORDERED_AT&quot; AS Nullable(Date32)) AS &quot;ORDERED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDERED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_5
+  ) AS _wrapped_5
+), keys_unnamed_yjrcac3z__w0 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+), step_order_id_2__w9 AS (
+  SELECT
+    CAST(keys_unnamed_yjrcac3z.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_yjrcac3z_2__w9 AS keys_unnamed_yjrcac3z
+), step_other_id_4__w10 AS (
+  SELECT
+    CAST(keys_unnamed_2sth3wfw__w10.&quot;OTHER_ID&quot; AS Nullable(Int64)) AS &quot;OTHER_ID&quot;
+  FROM keys_unnamed_2sth3wfw__w10
+), step_cust_2__w6 AS (
+  SELECT
+    CAST(&quot;O&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;CUST&quot;,
+    CAST(step_order_id.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__ordered_at&quot; AS Nullable(Date32)) AS &quot;TS&quot;
+  FROM step_order_id_2__w9 AS step_order_id
+  LEFT JOIN &quot;_fm_isolated_O_QUERY_2__w12&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = step_order_id.&quot;ORDER_ID&quot;
+), step_other_id__w3 AS (
+  SELECT
+    CAST(step_other_id.&quot;OTHER_ID&quot; AS Nullable(Int64)) AS &quot;OTHER_ID&quot;,
+    CAST(&quot;OTHER&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2EN53U&quot;,
+    CAST(&quot;OTHER&quot;.&quot;final_row__ordered_at&quot; AS Nullable(Date32)) AS &quot;UNNAMED_FEATURE_UCM3QE&quot;,
+    CAST(&quot;OTHER&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_YTSPUC&quot;
+  FROM step_other_id_4__w10 AS step_other_id
+  LEFT JOIN &quot;_fm_isolated_OTHER_QUERY_2__w5&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = step_other_id.&quot;OTHER_ID&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_C9ZCKV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w9 AS step_order_id
+  ) AS source_UNNAMED_YJRCAC3Z_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;OTHER_ID&quot;
+    FROM step_other_id_4__w10 AS step_other_id
+  ) AS source_UNNAMED_2STH3WFW_1
+  JOIN &quot;_fm_isolated_O_QUERY__w2&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot;
+  JOIN &quot;_fm_isolated_OTHER_QUERY__w2&quot; AS &quot;OTHER&quot;
+    ON &quot;OTHER&quot;.&quot;ID&quot; = source_UNNAMED_2STH3WFW_1.&quot;OTHER_ID&quot;
+  WHERE
+    (
+      CAST(&quot;OTHER&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) = CAST(&quot;O&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+      AND CAST(&quot;OTHER&quot;.&quot;final_row__id&quot; AS Nullable(Int64)) &lt;&gt; CAST(source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot; AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_YJRCAC3Z_1.&quot;ORDER_ID&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_QEQ65K&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_1.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+      CAST(arrayElementOrNull(
+        arrayElementOrNull(
+          arrayMap(
+            _fm_p -&gt; tupleElement(_fm_p, 1),
+            arraySort(
+              _fm_p -&gt; tuple(
+                tupleElement(_fm_p, 2),
+                indexOf(
+                  arrayReverseSort(
+                    arrayMap(
+                      _fm_q -&gt; tupleElement(_fm_q, 3),
+                      groupArrayIf(
+                        tuple(
+                          [step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;],
+                          isNull(step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot;),
+                          step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot;,
+                          isNull(step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;),
+                          step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;
+                        ),
+                        (step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+                      )
+                    )
+                  ),
+                  tupleElement(_fm_p, 3)
+                ),
+                tupleElement(_fm_p, 4),
+                tupleElement(_fm_p, 5)
+              ),
+              groupArrayIf(
+                tuple(
+                  [step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;],
+                  isNull(step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot;),
+                  step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot;,
+                  isNull(step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;),
+                  step_other_id__w3.&quot;UNNAMED_FEATURE_2EN53U&quot;
+                ),
+                (step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; IS NOT NULL)
+              )
+            )
+          ),
+          1
+        ),
+        1
+      ) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_QEQ65K&quot;
+    FROM step_other_id__w3
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_1
+      ON step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id__w3.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_1.&quot;CUST&quot;
+        AND step_other_id__w3.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt; _fm_fa_q_1.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_1.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_EFRUAN&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+      CAST(CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(OTHER[amount]). Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+        END
+        ELSE CASE
+          WHEN NOT (
+            SUM(
+              CAST(toNullable(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) AS Nullable(Decimal(38, 0)))
+            ) &gt;= -9223372036854775808
+            AND SUM(
+              CAST(toNullable(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) AS Nullable(Decimal(38, 0)))
+            ) &lt;= 9223372036854775807
+          )
+          THEN CAST(NULL AS Nullable(Int64))
+          ELSE CAST(SUM(
+            CAST(toNullable(step_other_id.&quot;UNNAMED_FEATURE_2EN53U&quot;) AS Nullable(Decimal(38, 0)))
+          ) AS Nullable(Int64))
+        END
+      END AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_EFRUAN&quot;
+    FROM step_other_id__w3 AS step_other_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;ORDER_ID&quot;,
+        &quot;TS&quot;,
+        &quot;CUST&quot;
+      FROM step_cust_2__w6 AS step_cust
+    ) AS _fm_fa_q_2
+      ON step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+    WHERE
+      (
+        step_other_id.&quot;UNNAMED_FEATURE_YTSPUC&quot; = _fm_fa_q_2.&quot;CUST&quot;
+        AND step_other_id.&quot;UNNAMED_FEATURE_UCM3QE&quot; &lt;= _fm_fa_q_2.&quot;TS&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;ORDER_ID&quot;
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_yjrcac3z__w0.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_QEQ65K&quot; AS &quot;PREV_AMT&quot;
+  FROM keys_unnamed_yjrcac3z__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_yjrcac3z__w0.&quot;ORDER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;ORDER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_C9ZCKV&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot; AS &quot;PREV_AMT&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_EFRUAN&quot; AS &quot;RUNNING&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    prev.&quot;PREV_AMT&quot; AS &quot;PREV_AMT&quot;,
+    prev.&quot;RUNNING&quot; AS &quot;RUNNING&quot;,
+    CASE
+      WHEN prev.&quot;ORDER_ID&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_C9ZCKV&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;N_SAME_CUST_OTHERS&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;ORDER_ID&quot; = base_agg.&quot;ORDER_ID&quot;
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;PREV_AMT&quot;,
+  &quot;RUNNING&quot;,
+  &quot;N_SAME_CUST_OTHERS&quot;
+FROM CTE_4__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_o_query__w4&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; as &quot;final_row__ordered_at&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;ordered_at&quot; as date) as &quot;ordered_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) as _source_1(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;ordered_at&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_other_query__w4&quot; as (
+  select
+    *,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;ordered_at&quot; as &quot;final_row__ordered_at&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;ordered_at&quot; as date) as &quot;ordered_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) as _source_2(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;ordered_at&quot;)
+  ) as _wrapped_2
+), &quot;_fm_isolated_o_query_3__w6&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;ordered_at&quot; as date) as &quot;ordered_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) as _source_5(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;ordered_at&quot;)
+  ) as _wrapped_5
+), &quot;_fm_isolated_other_query_3__w6&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;id&quot; as &quot;final_row__id&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;ordered_at&quot; as date) as &quot;ordered_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;2024-03-01&#x27;)) as _source_6(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;ordered_at&quot;)
+  ) as _wrapped_6
+), step_order_id_2__w7 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint), cast(13 as bigint))
+      ) as &quot;order_id&quot;
+  ) as t_1
+), step_other_id__w8 as (
+  select
+    cast(&quot;other_id&quot; as bigint) as &quot;other_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint), cast(13 as bigint))
+      ) as &quot;other_id&quot;
+  ) as t_2
+), source_external_with_bindings_2938rs5v__w1 as (
+  select
+    source_unnamed_yjrcac3z_1.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_o_query&quot;.&quot;final_row__customer_id&quot; as &quot;cust&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__ordered_at&quot; as &quot;ts&quot;,
+    &quot;source_other_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2en53u&quot;,
+    &quot;source_other_query&quot;.&quot;final_row__ordered_at&quot; as &quot;unnamed_feature_ucm3qe&quot;,
+    &quot;source_other_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_ytspuc&quot;
+  from (
+    select distinct
+      &quot;order_id&quot;
+    from step_order_id_2__w7 as step_order_id
+  ) as source_unnamed_yjrcac3z_1
+  cross join (
+    select distinct
+      &quot;other_id&quot;
+    from step_other_id__w8
+  ) as source_unnamed_2sth3wfw_1
+  left join &quot;_fm_isolated_o_query__w4&quot; as &quot;source_o_query&quot;
+    on &quot;source_o_query&quot;.&quot;id&quot; = source_unnamed_yjrcac3z_1.&quot;order_id&quot;
+  left join &quot;_fm_isolated_other_query__w4&quot; as &quot;source_other_query&quot;
+    on &quot;source_other_query&quot;.&quot;id&quot; = source_unnamed_2sth3wfw_1.&quot;other_id&quot;
+), source_external_with_bindings_2mgw5paj__w3 as (
+  select
+    source_unnamed_yjrcac3z_3.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_o_query&quot;.&quot;final_row__customer_id&quot; as &quot;cust&quot;,
+    &quot;source_other_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_ytspuc&quot;,
+    &quot;source_other_query&quot;.&quot;final_row__id&quot; as &quot;unnamed_feature_ydy2w1&quot;
+  from (
+    select distinct
+      &quot;order_id&quot;
+    from step_order_id_2__w7 as step_order_id
+  ) as source_unnamed_yjrcac3z_3
+  cross join (
+    select distinct
+      &quot;other_id&quot;
+    from step_other_id__w8 as step_other_id
+  ) as source_unnamed_2sth3wfw_3
+  left join &quot;_fm_isolated_o_query_3__w6&quot; as &quot;source_o_query&quot;
+    on &quot;source_o_query&quot;.&quot;id&quot; = source_unnamed_yjrcac3z_3.&quot;order_id&quot;
+  left join &quot;_fm_isolated_other_query_3__w6&quot; as &quot;source_other_query&quot;
+    on &quot;source_other_query&quot;.&quot;id&quot; = source_unnamed_2sth3wfw_3.&quot;other_id&quot;
+), step_cust__w1 as (
+  select
+    &quot;cust&quot;,
+    &quot;order_id&quot;,
+    &quot;ts&quot;,
+    &quot;unnamed_feature_2en53u&quot;,
+    &quot;unnamed_feature_ucm3qe&quot;,
+    &quot;unnamed_feature_ytspuc&quot;
+  from source_external_with_bindings_2938rs5v__w1
+), step_unnamed_feature_21sgn8__w1 as (
+  select
+    (
+      (&quot;unnamed_feature_ytspuc&quot; = &quot;cust&quot;) and &quot;unnamed_feature_ucm3qe&quot; &lt; &quot;ts&quot;
+    ) as &quot;unnamed_feature_21sgn8&quot;,
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_2en53u&quot;,
+    &quot;unnamed_feature_ucm3qe&quot;
+  from step_cust__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;order_id&quot;,
+    cast(first_value(
+      case when &quot;_fm_shared_1&quot; then &quot;unnamed_feature_2en53u&quot; end order by case when &quot;_fm_shared_1&quot; then &quot;unnamed_feature_ucm3qe&quot; end desc nulls last, &quot;unnamed_feature_2en53u&quot; asc
+    ) as bigint) as &quot;unnamed_feature_qeq65k&quot;
+  from (
+    select
+      *,
+      &quot;unnamed_feature_21sgn8&quot; and (&quot;unnamed_feature_ucm3qe&quot; is not null) as &quot;_fm_shared_1&quot;
+    from step_unnamed_feature_21sgn8__w1
+  ) as step_unnamed_feature_21sgn8__w1
+  where
+    &quot;unnamed_feature_21sgn8&quot;
+  group by
+    &quot;order_id&quot;
+), cte_3_aggregation_2__w2 as (
+  select
+    &quot;order_id&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_2en53u&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_2en53u&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(OTHER[amount]) FILTER (WHERE OTHER[customer_id] = CUST AND OTHER[ordered_at] &lt;= TS) GROUP BY (ORDER_ID). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_2en53u&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_efruan&quot;
+  from step_cust__w1 as step_cust
+  where
+    (
+      (&quot;unnamed_feature_ytspuc&quot; = &quot;cust&quot;) and &quot;unnamed_feature_ucm3qe&quot; &lt;= &quot;ts&quot;
+    )
+  group by
+    &quot;order_id&quot;
+), cte_3_aggregation_3__w3 as (
+  select
+    &quot;order_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_c9zckv&quot;
+  from source_external_with_bindings_2mgw5paj__w3
+  where
+    (
+      (&quot;unnamed_feature_ytspuc&quot; = &quot;cust&quot;) and &quot;unnamed_feature_ydy2w1&quot; &lt;&gt; &quot;order_id&quot;
+    )
+  group by
+    &quot;order_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_qeq65k&quot;
+  from cte_3_aggregation__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_efruan&quot;
+  from cte_3_aggregation_2__w2 as cte_3_aggregation
+), cte_4_base_aggregation__w0 as (
+  select
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_c9zckv&quot;
+  from cte_3_aggregation_3__w3 as cte_3_aggregation
+), cte_2__w0 as (
+  select
+    prev.&quot;order_id&quot; as &quot;order_id&quot;,
+    base_agg.&quot;unnamed_feature_qeq65k&quot; as &quot;prev_amt&quot;
+  from step_order_id_2__w7 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;order_id&quot; = base_agg.&quot;order_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;order_id&quot; as &quot;order_id&quot;,
+    prev.&quot;prev_amt&quot; as &quot;prev_amt&quot;,
+    base_agg.&quot;unnamed_feature_efruan&quot; as &quot;running&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;order_id&quot; = base_agg.&quot;order_id&quot;
+), cte_4__w0 as (
+  select
+    prev.&quot;order_id&quot; as &quot;order_id&quot;,
+    prev.&quot;prev_amt&quot; as &quot;prev_amt&quot;,
+    prev.&quot;running&quot; as &quot;running&quot;,
+    case
+      when prev.&quot;order_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_c9zckv&quot;, 0)
+    end as &quot;n_same_cust_others&quot;
+  from cte_3__w0 as prev
+  left join cte_4_base_aggregation__w0 as base_agg
+    on prev.&quot;order_id&quot; = base_agg.&quot;order_id&quot;
+)
+select
+  &quot;order_id&quot;,
+  &quot;prev_amt&quot;,
+  &quot;running&quot;,
+  &quot;n_same_cust_others&quot;
+from cte_4__w0
+order by
+  &quot;order_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="sql2fql_card_window_lag_per_refused"><h2>sql2fql_card_window_lag_per_refused</h2>
+<p class=muted>Id <code>llms/13-sql2fql/row_order.slt#002.sql2fql_card_window_lag_per_refused</code>; tags: sql2fql_row_order, sql2fql_card</p>
+<h3>Statement</h3><pre>DEFINE
+    orders := ENTITY(),
+    customers := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    o := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount BIGINT,
+        ordered_at TIMESTAMP
+        FROM CSV(
+            id,customer_id,amount,ordered_at
+            10,1,100,2024-01-15 08:00:00
+            11,1,50,2024-02-20 08:00:00
+        )
+    ),
+    cust := o[customer_id],
+    prev_amt := LAG(o[amount]) PER order_id OVER (
+        PARTITION BY cust
+        ORDER BY o[ordered_at]
+    )
+RETURN
+    order_id,
+    prev_amt
+FOR
+    order_id := BIND_VALUES(ARRAY(10, 11))
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr><tr><td>Serving (embedded)</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr><tr><td>Serving (featuremeshd)</td><td>refused as expected</td><td>UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/WINDOW-PER-FUNCTION-NOT-SUPPORTED</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,4020 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supply (docs/6-tutorials/2-analytics/3-supply.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Tutorials · <code>docs/6-tutorials/2-analytics/3-supply.slt</code></p><h1>Supply</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/tutorials/analytics/supply">https://docs.featuremesh.com/docs/tutorials/analytics/supply</a>. 13 snippets.</p><ul><li><a href="#tutorial_supply_setup">tutorial_supply_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_tables">tutorial_supply_tables</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_tables_mysql">tutorial_supply_tables_mysql</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#tutorial_supply_semantic_model">tutorial_supply_semantic_model</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_mapping">tutorial_supply_mapping</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_inventory_library">tutorial_supply_inventory_library</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_complete_setup">tutorial_supply_complete_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_on_hand_mar31">tutorial_supply_on_hand_mar31</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_on_hand_feb28">tutorial_supply_on_hand_feb28</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_below_reorder">tutorial_supply_below_reorder</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_value_by_warehouse">tutorial_supply_value_by_warehouse</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_teardown">tutorial_supply_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#tutorial_supply_drop_schema">tutorial_supply_drop_schema</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="tutorial_supply_setup"><h2>tutorial_supply_setup</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#001.tutorial_supply_setup</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.SUPPLY UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_tables"><h2>tutorial_supply_tables</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#002.tutorial_supply_tables</code>; depends on tutorial_supply_setup</p>
+<p>Gates:</p><pre>skipif mysql: DuckDB DDL transpiled for the other families; tutorial_supply_tables_mysql keeps their hand types (SQLGlot spells them differently)</pre>
+<h3>FeatureQL</h3><pre>{{ create_schema(&#x27;tutorial_supply&#x27;) }}
+{% filter transpile(&#x27;duckdb&#x27;, &#x27;bigquery&#x27;, &#x27;databricks&#x27;) -%}
+DROP TABLE IF EXISTS tutorial_supply.inventory_events;
+DROP TABLE IF EXISTS tutorial_supply.products;
+DROP TABLE IF EXISTS tutorial_supply.warehouses;
+CREATE TABLE tutorial_supply.warehouses (
+  id BIGINT,
+  name VARCHAR
+);
+INSERT INTO tutorial_supply.warehouses VALUES
+  (1, &#x27;Portland&#x27;),
+  (2, &#x27;Chicago&#x27;);
+CREATE TABLE tutorial_supply.products (
+  id BIGINT,
+  name VARCHAR,
+  unit_cost BIGINT,
+  reorder_point BIGINT
+);
+INSERT INTO tutorial_supply.products VALUES
+  (1, &#x27;Widget A&#x27;, 10, 50),
+  (2, &#x27;Widget B&#x27;, 25, 30);
+CREATE TABLE tutorial_supply.inventory_events (
+  id BIGINT,
+  product_id BIGINT,
+  warehouse_id BIGINT,
+  event_type VARCHAR,
+  quantity BIGINT,
+  event_date DATE
+);
+INSERT INTO tutorial_supply.inventory_events VALUES
+  (1, 1, 1, &#x27;receipt&#x27;, 100, DATE &#x27;2024-01-05&#x27;),
+  (2, 1, 2, &#x27;receipt&#x27;, 80, DATE &#x27;2024-01-05&#x27;),
+  (3, 2, 1, &#x27;receipt&#x27;, 60, DATE &#x27;2024-01-10&#x27;),
+  (4, 1, 1, &#x27;shipment&#x27;, 40, DATE &#x27;2024-02-01&#x27;),
+  (5, 1, 2, &#x27;shipment&#x27;, 30, DATE &#x27;2024-02-01&#x27;),
+  (6, 2, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-02-15&#x27;),
+  (7, 1, 1, &#x27;adjustment&#x27;, -10, DATE &#x27;2024-03-01&#x27;),
+  (8, 1, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-03-10&#x27;),
+  (9, 2, 1, &#x27;receipt&#x27;, 30, DATE &#x27;2024-03-25&#x27;);
+SELECT CAST(COUNT(*) AS INTEGER) AS cnt FROM tutorial_supply.inventory_events;
+
+{%- endfilter %}</pre>
+<h3>Expected result</h3><table><tr><th>Count <span class=muted>BIGINT</span></th></tr><tr><td>9</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>CREATE SCHEMA IF NOT EXISTS tutorial_supply;
+
+DROP TABLE IF EXISTS tutorial_supply.inventory_events;
+
+DROP TABLE IF EXISTS tutorial_supply.products;
+
+DROP TABLE IF EXISTS tutorial_supply.warehouses;
+
+CREATE TABLE tutorial_supply.warehouses (
+  id BIGINT,
+  name VARCHAR
+);
+
+INSERT INTO tutorial_supply.warehouses VALUES
+  (1, &#x27;Portland&#x27;),
+  (2, &#x27;Chicago&#x27;);
+
+CREATE TABLE tutorial_supply.products (
+  id BIGINT,
+  name VARCHAR,
+  unit_cost BIGINT,
+  reorder_point BIGINT
+);
+
+INSERT INTO tutorial_supply.products VALUES
+  (1, &#x27;Widget A&#x27;, 10, 50),
+  (2, &#x27;Widget B&#x27;, 25, 30);
+
+CREATE TABLE tutorial_supply.inventory_events (
+  id BIGINT,
+  product_id BIGINT,
+  warehouse_id BIGINT,
+  event_type VARCHAR,
+  quantity BIGINT,
+  event_date DATE
+);
+
+INSERT INTO tutorial_supply.inventory_events VALUES
+  (1, 1, 1, &#x27;receipt&#x27;, 100, DATE &#x27;2024-01-05&#x27;),
+  (2, 1, 2, &#x27;receipt&#x27;, 80, DATE &#x27;2024-01-05&#x27;),
+  (3, 2, 1, &#x27;receipt&#x27;, 60, DATE &#x27;2024-01-10&#x27;),
+  (4, 1, 1, &#x27;shipment&#x27;, 40, DATE &#x27;2024-02-01&#x27;),
+  (5, 1, 2, &#x27;shipment&#x27;, 30, DATE &#x27;2024-02-01&#x27;),
+  (6, 2, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-02-15&#x27;),
+  (7, 1, 1, &#x27;adjustment&#x27;, -10, DATE &#x27;2024-03-01&#x27;),
+  (8, 1, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-03-10&#x27;),
+  (9, 2, 1, &#x27;receipt&#x27;, 30, DATE &#x27;2024-03-25&#x27;);
+
+SELECT CAST(COUNT(*) AS INTEGER) AS cnt FROM tutorial_supply.inventory_events;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>CREATE DATABASE IF NOT EXISTS tutorial_supply;
+
+DROP TABLE IF EXISTS tutorial_supply.inventory_events;
+
+DROP TABLE IF EXISTS tutorial_supply.products;
+
+DROP TABLE IF EXISTS tutorial_supply.warehouses;
+
+CREATE TABLE tutorial_supply.warehouses (
+  id BIGINT,
+  name VARCHAR
+);
+
+INSERT INTO tutorial_supply.warehouses VALUES
+  (1, &#x27;Portland&#x27;),
+  (2, &#x27;Chicago&#x27;);
+
+CREATE TABLE tutorial_supply.products (
+  id BIGINT,
+  name VARCHAR,
+  unit_cost BIGINT,
+  reorder_point BIGINT
+);
+
+INSERT INTO tutorial_supply.products VALUES
+  (1, &#x27;Widget A&#x27;, 10, 50),
+  (2, &#x27;Widget B&#x27;, 25, 30);
+
+CREATE TABLE tutorial_supply.inventory_events (
+  id BIGINT,
+  product_id BIGINT,
+  warehouse_id BIGINT,
+  event_type VARCHAR,
+  quantity BIGINT,
+  event_date DATE
+);
+
+INSERT INTO tutorial_supply.inventory_events VALUES
+  (1, 1, 1, &#x27;receipt&#x27;, 100, DATE &#x27;2024-01-05&#x27;),
+  (2, 1, 2, &#x27;receipt&#x27;, 80, DATE &#x27;2024-01-05&#x27;),
+  (3, 2, 1, &#x27;receipt&#x27;, 60, DATE &#x27;2024-01-10&#x27;),
+  (4, 1, 1, &#x27;shipment&#x27;, 40, DATE &#x27;2024-02-01&#x27;),
+  (5, 1, 2, &#x27;shipment&#x27;, 30, DATE &#x27;2024-02-01&#x27;),
+  (6, 2, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-02-15&#x27;),
+  (7, 1, 1, &#x27;adjustment&#x27;, -10, DATE &#x27;2024-03-01&#x27;),
+  (8, 1, 1, &#x27;shipment&#x27;, 20, DATE &#x27;2024-03-10&#x27;),
+  (9, 2, 1, &#x27;receipt&#x27;, 30, DATE &#x27;2024-03-25&#x27;);
+
+SELECT CAST(COUNT(*) AS INTEGER) AS cnt FROM tutorial_supply.inventory_events;</pre>
+<p>Serving:</p><pre>create schema if not exists tutorial_supply;
+
+drop table if exists tutorial_supply.inventory_events;
+
+drop table if exists tutorial_supply.products;
+
+drop table if exists tutorial_supply.warehouses;
+
+create table tutorial_supply.warehouses (
+  id bigint,
+  name varchar
+);
+
+insert into tutorial_supply.warehouses values
+  (1, &#x27;Portland&#x27;),
+  (2, &#x27;Chicago&#x27;);
+
+create table tutorial_supply.products (
+  id bigint,
+  name varchar,
+  unit_cost bigint,
+  reorder_point bigint
+);
+
+insert into tutorial_supply.products values
+  (1, &#x27;Widget A&#x27;, 10, 50),
+  (2, &#x27;Widget B&#x27;, 25, 30);
+
+create table tutorial_supply.inventory_events (
+  id bigint,
+  product_id bigint,
+  warehouse_id bigint,
+  event_type varchar,
+  quantity bigint,
+  event_date date
+);
+
+insert into tutorial_supply.inventory_events values
+  (1, 1, 1, &#x27;receipt&#x27;, 100, date &#x27;2024-01-05&#x27;),
+  (2, 1, 2, &#x27;receipt&#x27;, 80, date &#x27;2024-01-05&#x27;),
+  (3, 2, 1, &#x27;receipt&#x27;, 60, date &#x27;2024-01-10&#x27;),
+  (4, 1, 1, &#x27;shipment&#x27;, 40, date &#x27;2024-02-01&#x27;),
+  (5, 1, 2, &#x27;shipment&#x27;, 30, date &#x27;2024-02-01&#x27;),
+  (6, 2, 1, &#x27;shipment&#x27;, 20, date &#x27;2024-02-15&#x27;),
+  (7, 1, 1, &#x27;adjustment&#x27;, -10, date &#x27;2024-03-01&#x27;),
+  (8, 1, 1, &#x27;shipment&#x27;, 20, date &#x27;2024-03-10&#x27;),
+  (9, 2, 1, &#x27;receipt&#x27;, 30, date &#x27;2024-03-25&#x27;);
+
+select cast(count(*) as integer) as cnt from tutorial_supply.inventory_events;</pre>
+</section>
+<section class=snippet id="tutorial_supply_tables_mysql"><h2>tutorial_supply_tables_mysql</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#003.tutorial_supply_tables_mysql</code>; depends on tutorial_supply_setup</p>
+<p>Gates:</p><pre>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</pre>
+<h3>FeatureQL</h3><pre>{{ create_schema(&#x27;tutorial_supply&#x27;) }}
+DROP TABLE IF EXISTS tutorial_supply.inventory_events;
+DROP TABLE IF EXISTS tutorial_supply.products;
+DROP TABLE IF EXISTS tutorial_supply.warehouses;
+CREATE TABLE tutorial_supply.warehouses (
+  id BIGINT,
+  name VARCHAR(255)
+);
+INSERT INTO tutorial_supply.warehouses
+VALUES
+  (1, &#x27;Portland&#x27;),
+  (2, &#x27;Chicago&#x27;);
+CREATE TABLE tutorial_supply.products (
+  id BIGINT,
+  name VARCHAR(255),
+  unit_cost BIGINT,
+  reorder_point BIGINT
+);
+INSERT INTO tutorial_supply.products
+VALUES
+  (1, &#x27;Widget A&#x27;, 10, 50),
+  (2, &#x27;Widget B&#x27;, 25, 30);
+CREATE TABLE tutorial_supply.inventory_events (
+  id BIGINT,
+  product_id BIGINT,
+  warehouse_id BIGINT,
+  event_type VARCHAR(255),
+  quantity BIGINT,
+  event_date DATE
+);
+INSERT INTO tutorial_supply.inventory_events
+VALUES
+  (1, 1, 1, &#x27;receipt&#x27;, 100, CAST(&#x27;2024-01-05&#x27; AS DATE)),
+  (2, 1, 2, &#x27;receipt&#x27;, 80, CAST(&#x27;2024-01-05&#x27; AS DATE)),
+  (3, 2, 1, &#x27;receipt&#x27;, 60, CAST(&#x27;2024-01-10&#x27; AS DATE)),
+  (4, 1, 1, &#x27;shipment&#x27;, 40, CAST(&#x27;2024-02-01&#x27; AS DATE)),
+  (5, 1, 2, &#x27;shipment&#x27;, 30, CAST(&#x27;2024-02-01&#x27; AS DATE)),
+  (6, 2, 1, &#x27;shipment&#x27;, 20, CAST(&#x27;2024-02-15&#x27; AS DATE)),
+  (7, 1, 1, &#x27;adjustment&#x27;, -10, CAST(&#x27;2024-03-01&#x27; AS DATE)),
+  (8, 1, 1, &#x27;shipment&#x27;, 20, CAST(&#x27;2024-03-10&#x27; AS DATE)),
+  (9, 2, 1, &#x27;receipt&#x27;, 30, CAST(&#x27;2024-03-25&#x27; AS DATE));
+SELECT
+  CAST(COUNT(*) AS SIGNED) AS cnt
+FROM tutorial_supply.inventory_events;</pre>
+<h3>Expected result</h3><table><tr><th>Count <span class=muted>BIGINT</span></th></tr><tr><td>9</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif mysql: MySQL/MariaDB DDL of tutorial_supply_tables, kept by hand: VARCHAR(255) and JSON columns, where SQLGlot would write TEXT and arrays; hidden from the docs page.</td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_semantic_model"><h2>tutorial_supply_semantic_model</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#004.tutorial_supply_semantic_model</code>; tags: backend_agnostic; depends on tutorial_supply_setup</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.SUPPLY AS
+PERSIST
+    products := ENTITY(),
+    warehouses := ENTITY(),
+    inventory_events := ENTITY(),
+    product_id := INPUT(BIGINT#products),
+    warehouse_id := INPUT(BIGINT#warehouses),
+    event_id := INPUT(BIGINT#inventory_events),
+    as_of_date := INPUT(DATE)
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.SUPPLY.PRODUCTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.WAREHOUSES</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.INVENTORY_EVENTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.PRODUCT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.WAREHOUSE_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.EVENT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.AS_OF_DATE</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_mapping"><h2>tutorial_supply_mapping</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#005.tutorial_supply_mapping</code>; tags: pip_tier2, backend_agnostic; depends on tutorial_supply_semantic_model, tutorial_supply_tables, tutorial_supply_tables_mysql</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.SUPPLY AS
+PERSIST
+    tables.products := EXTERNAL_COLUMNS(
+        id BIGINT#products BIND TO product_id,
+        name VARCHAR,
+        unit_cost BIGINT,
+        reorder_point BIGINT
+        FROM TABLE(tutorial_supply.products)
+    ),
+    tables.warehouses := EXTERNAL_COLUMNS(
+        id BIGINT#warehouses BIND TO warehouse_id,
+        name VARCHAR
+        FROM TABLE(tutorial_supply.warehouses)
+    ),
+    tables.inventory_events := EXTERNAL_COLUMNS(
+        id BIGINT#inventory_events BIND TO event_id,
+        product_id BIGINT#products,
+        warehouse_id BIGINT#warehouses,
+        event_type VARCHAR,
+        quantity BIGINT,
+        event_date DATE
+        FROM TABLE(tutorial_supply.inventory_events)
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.SUPPLY.TABLES.PRODUCTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.TABLES.WAREHOUSES</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.SUPPLY.TABLES.INVENTORY_EVENTS</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_inventory_library"><h2>tutorial_supply_inventory_library</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#006.tutorial_supply_inventory_library</code>; tags: pip_tier2, backend_agnostic; depends on tutorial_supply_mapping</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.SUPPLY AS
+PERSIST
+    inventory_line_contrib_at_as_of := IF(
+        tables.inventory_events[event_date] &lt;= as_of_date,
+        CASE
+            WHEN tables.inventory_events[event_type] = &#x27;receipt&#x27; THEN tables.inventory_events[quantity]
+            WHEN tables.inventory_events[event_type] = &#x27;shipment&#x27; THEN -tables.inventory_events[quantity]
+            ELSE tables.inventory_events[quantity]
+        END,
+        0
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_complete_setup"><h2>tutorial_supply_complete_setup</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#007.tutorial_supply_complete_setup</code>; depends on tutorial_supply_semantic_model, tutorial_supply_tables, tutorial_supply_mapping, tutorial_supply_inventory_library, tutorial_supply_tables_mysql</p>
+<h3>FeatureQL</h3><pre>RETURN
+    multidependency := 1
+;</pre>
+<h3>Expected result</h3><table><tr><th>multidependency <span class=muted>BIGINT</span></th></tr><tr><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_multidependency__w0 AS (
+  SELECT
+    CAST(1 AS BIGINT) AS &quot;MULTIDEPENDENCY&quot;
+)
+SELECT
+  &quot;MULTIDEPENDENCY&quot; AS &quot;MULTIDEPENDENCY&quot;
+FROM step_multidependency__w0</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>WITH step_multidependency__w0 AS (
+  SELECT
+    CAST(1 AS Nullable(Int64)) AS &quot;MULTIDEPENDENCY&quot;
+)
+SELECT
+  &quot;MULTIDEPENDENCY&quot; AS &quot;MULTIDEPENDENCY&quot;
+FROM step_multidependency__w0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_multidependency__w0 as (
+  select
+    cast(1 as bigint) as &quot;multidependency&quot;
+)
+select
+  &quot;multidependency&quot; as &quot;multidependency&quot;
+from step_multidependency__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="tutorial_supply_on_hand_mar31"><h2>tutorial_supply_on_hand_mar31</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#008.tutorial_supply_on_hand_mar31</code>; depends on tutorial_supply_complete_setup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    pid := tables.inventory_events[product_id],
+    wid := tables.inventory_events[warehouse_id],
+    on_hand := SUM(inventory_line_contrib_at_as_of) GROUP BY (pid, wid),
+    product := RELATED(tables.products[name] VIA pid),
+    warehouse := RELATED(tables.warehouses[name] VIA wid)
+RETURN
+    product,
+    warehouse,
+    on_hand
+FROM FM.SUPPLY
+FOR
+    as_of_date := BIND_VALUE(DATE &#x27;2024-03-31&#x27;),
+    event_id := BIND_COLUMNS(
+        id
+        FROM SQL(SELECT id FROM tutorial_supply.inventory_events ORDER BY id)
+    )
+WHERE on_hand &lt;&gt; 0
+ORDER BY
+    product,
+    warehouse
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRODUCT <span class=muted>VARCHAR</span></th><th>WAREHOUSE <span class=muted>VARCHAR</span></th><th>ON_HAND <span class=muted>BIGINT</span></th></tr><tr><td>Widget A</td><td>Chicago</td><td>50</td></tr><tr><td>Widget A</td><td>Portland</td><td>30</td></tr><tr><td>Widget B</td><td>Portland</td><td>70</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST([CAST(&#x27;2024-03-31&#x27; AS DATE)] AS DATE[])) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      THEN CASE
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;receipt&#x27;
+        THEN CAST(inventory_events.QUANTITY AS BIGINT)
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+          THEN CAST(NULL AS BIGINT)
+          WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+          THEN ERROR(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+      END
+      ELSE CAST(0 AS BIGINT)
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ANY_VALUE(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ANY_VALUE(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      UNIT_COST,
+      REORDER_POINT,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-03-31&#x27; AS DATE))) AS &quot;t&quot;(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL
+      THEN CAST(0 AS BIGINT)
+      ELSE CASE
+        WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+        THEN CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS BIGINT)
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(0 AS BIGINT)
+      END
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.PRODUCT_ID
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.WAREHOUSE_ID
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    MIN(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    MIN(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;)
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-03-31&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    IF(
+      (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL,
+      CAST(0 AS BIGINT),
+      IF(
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE),
+        CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN FAIL(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END,
+        CAST(0 AS BIGINT)
+      )
+    ) AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ARBITRARY(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ARBITRARY(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;2024-03-31&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32)))) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  ) AS t
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2f4vpcxs__w3.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32)) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST((
+        toNullable(inventory_events.event_date)
+      ) AS Nullable(Date32)) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32))
+      THEN CASE
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;receipt&#x27;
+        THEN CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) IS NULL
+          THEN CAST(NULL AS Nullable(Int64))
+          WHEN NOT CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) &lt;&gt; -9223372036854775808
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+          END
+          ELSE -CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64))
+        END
+        ELSE CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+      END
+      ELSE CAST(0 AS Nullable(Int64))
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64)) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;WAREHOUSE&quot;,
+    CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64)) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64))
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    CAST(&quot;ON_HAND&quot; &lt;&gt; CAST(0 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    from tutorial_supply.products
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name
+    from tutorial_supply.warehouses
+  ) as _wrapped_2
+), keys_unnamed_2f4vpcxs__w3 as (
+  select
+    &quot;fm.supply.as_of_date&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;2024-03-31&#x27; as date))) as &quot;fm.supply.as_of_date&quot;
+  ) as t
+), step_fm_supply_as_of_date__w3 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;
+  from keys_unnamed_2f4vpcxs__w3
+), source_external_with_bindings_2n6nya3a__w0 as (
+  select
+    &quot;source_unnamed_2f4vpcxs&quot;.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;, /*  */
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__product_id&quot; as &quot;pid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__warehouse_id&quot; as &quot;wid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__quantity&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_date&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;id&quot; as &quot;fm.supply.event_id&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;final_row__product_id&quot;,
+      &quot;final_row__warehouse_id&quot;,
+      &quot;final_row__quantity&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__event_date&quot;
+    from (
+      select
+        *,
+        &quot;product_id&quot; as &quot;final_row__product_id&quot;,
+        &quot;warehouse_id&quot; as &quot;final_row__warehouse_id&quot;,
+        &quot;quantity&quot; as &quot;final_row__quantity&quot;,
+        &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+        &quot;event_date&quot; as &quot;final_row__event_date&quot;
+      from (
+        select
+          cast(id as bigint) as &quot;id&quot;,
+          product_id,
+          warehouse_id,
+          event_type,
+          quantity,
+          event_date
+        from tutorial_supply.inventory_events
+      ) as _wrapped_3
+    ) as _bind_columns_own_table
+  ) as &quot;source_fm.supply.tables.inventory_events_query&quot;
+  cross join (
+    select
+      &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;
+    from step_fm_supply_as_of_date__w3
+  ) as &quot;source_unnamed_2f4vpcxs&quot;
+), step_fm_supply_as_of_date__w0 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.event_id&quot; as bigint) as &quot;fm.supply.event_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2n6nya3a__w0
+), source_external_with_bindings_2w1a648a__w1 as (
+  select
+    &quot;source_fm.supply.tables.products_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2szke5&quot;, /*  */
+    source_sql_overwrite_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_1.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_1.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+  from (
+    select
+      t2_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_1.&quot;pid&quot; as &quot;pid&quot;,
+      t2_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_1.&quot;wid&quot; as &quot;wid&quot;,
+      t2_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+    from (
+      select
+        step_fm_supply_as_of_date__w0.&quot;fm.supply.as_of_date&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_7a32p9&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_vrmudr&quot;,
+        step_fm_supply_as_of_date__w0.&quot;wid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot; as &quot;fm.supply.product_id&quot;
+      from step_fm_supply_as_of_date__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as &quot;source_fm.supply.tables.products_query&quot;
+    on &quot;source_fm.supply.tables.products_query&quot;.&quot;id&quot; = source_sql_overwrite_1.&quot;fm.supply.product_id&quot;
+), step_fm_supply_as_of_date__w1 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.product_id&quot; as bigint) as &quot;fm.supply.product_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_2szke5&quot; as varchar) as &quot;unnamed_feature_2szke5&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2w1a648a__w1
+), cte_2_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;,
+    &quot;unnamed_feature_2szke5&quot; as &quot;unnamed_feature_2szke5&quot;
+  from step_fm_supply_as_of_date__w1
+), cte_2__w0 as (
+  select
+    cte_2_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_2_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_2_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_2szke5&quot; as &quot;product&quot;
+  from cte_2_base_related__w0
+), source_external_with_bindings_xrcxxz17__w2 as (
+  select
+    &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2gp1x6&quot;, /*  */
+    source_sql_overwrite_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_2.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_2.&quot;product&quot; as &quot;product&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_2.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+  from (
+    select
+      t2_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_2.&quot;pid&quot; as &quot;pid&quot;,
+      t2_2.&quot;product&quot; as &quot;product&quot;,
+      t2_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_2.&quot;wid&quot; as &quot;wid&quot;,
+      t2_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+    from (
+      select
+        cte_2__w0.&quot;fm.supply.as_of_date&quot;,
+        cte_2__w0.&quot;pid&quot;,
+        cte_2__w0.&quot;product&quot;,
+        cte_2__w0.&quot;unnamed_feature_7a32p9&quot;,
+        cte_2__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        cte_2__w0.&quot;unnamed_feature_vrmudr&quot;,
+        cte_2__w0.&quot;wid&quot;,
+        cte_2__w0.&quot;wid&quot; as &quot;fm.supply.warehouse_id&quot;
+      from cte_2__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as &quot;source_fm.supply.tables.warehouses_query&quot;
+    on &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;id&quot; = source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot;
+), step_fm_supply_as_of_date__w2 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.warehouse_id&quot; as bigint) as &quot;fm.supply.warehouse_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;product&quot; as varchar) as &quot;product&quot;,
+    cast(&quot;unnamed_feature_2gp1x6&quot; as varchar) as &quot;unnamed_feature_2gp1x6&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_xrcxxz17__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;product&quot; as &quot;product&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;,
+    &quot;unnamed_feature_2gp1x6&quot; as &quot;unnamed_feature_2gp1x6&quot;
+  from step_fm_supply_as_of_date__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_3_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_3_base_related__w0.&quot;product&quot; as &quot;product&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_3_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_2gp1x6&quot; as &quot;warehouse&quot;
+  from cte_3_base_related__w0
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_dhb4q3&quot; &lt;= &quot;fm.supply.as_of_date&quot;
+      then case
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;receipt&#x27;
+        then &quot;unnamed_feature_vrmudr&quot;
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;shipment&#x27;
+        then case
+          when &quot;unnamed_feature_vrmudr&quot; is null
+          then cast(null as bigint)
+          when not &quot;unnamed_feature_vrmudr&quot; &lt;&gt; -9223372036854775808
+          then cast(featuremesh_raise(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          ) as bigint)
+          else -&quot;unnamed_feature_vrmudr&quot;
+        end
+        else &quot;unnamed_feature_vrmudr&quot;
+      end
+      else cast(0 as bigint)
+    end as &quot;fm.supply.inventory_line_contrib_at_as_of&quot;,
+    &quot;pid&quot;,
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;wid&quot;
+  from cte_3__w0
+), cte_5_aggregation__w0 as (
+  select
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    first_value(&quot;product&quot;) ignore nulls as &quot;product&quot;,
+    first_value(&quot;warehouse&quot;) ignore nulls as &quot;warehouse&quot;,
+    case
+      when not (
+        sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) as bigint)
+    end as &quot;on_hand&quot;
+  from step_fm_supply_inventory_line_contrib_at_as_of__w0
+  group by
+    &quot;pid&quot;,
+    &quot;wid&quot;
+), cte_5__w0 as (
+  select
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 as (
+  select
+    &quot;on_hand&quot; &lt;&gt; cast(0 as bigint) as &quot;unnamed_feature_y4aeq9&quot;,
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5__w0
+)
+select
+  &quot;product&quot; as &quot;product&quot;,
+  &quot;warehouse&quot; as &quot;warehouse&quot;,
+  &quot;on_hand&quot; as &quot;on_hand&quot;
+from step_unnamed_feature_y4aeq9__w0
+where
+  &quot;unnamed_feature_y4aeq9&quot;
+order by
+  &quot;product&quot; asc,
+  &quot;warehouse&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="tutorial_supply_on_hand_feb28"><h2>tutorial_supply_on_hand_feb28</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#009.tutorial_supply_on_hand_feb28</code>; depends on tutorial_supply_complete_setup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    pid := tables.inventory_events[product_id],
+    wid := tables.inventory_events[warehouse_id],
+    on_hand := SUM(inventory_line_contrib_at_as_of) GROUP BY (pid, wid),
+    product := RELATED(tables.products[name] VIA pid),
+    warehouse := RELATED(tables.warehouses[name] VIA wid)
+RETURN
+    product,
+    warehouse,
+    on_hand
+FROM FM.SUPPLY
+FOR
+    as_of_date := BIND_VALUE(DATE &#x27;2024-02-28&#x27;),
+    event_id := BIND_COLUMNS(
+        id
+        FROM SQL(SELECT id FROM tutorial_supply.inventory_events ORDER BY id)
+    )
+WHERE on_hand &lt;&gt; 0
+ORDER BY
+    product,
+    warehouse
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRODUCT <span class=muted>VARCHAR</span></th><th>WAREHOUSE <span class=muted>VARCHAR</span></th><th>ON_HAND <span class=muted>BIGINT</span></th></tr><tr><td>Widget A</td><td>Chicago</td><td>50</td></tr><tr><td>Widget A</td><td>Portland</td><td>60</td></tr><tr><td>Widget B</td><td>Portland</td><td>40</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST([CAST(&#x27;2024-02-28&#x27; AS DATE)] AS DATE[])) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      THEN CASE
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;receipt&#x27;
+        THEN CAST(inventory_events.QUANTITY AS BIGINT)
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+          THEN CAST(NULL AS BIGINT)
+          WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+          THEN ERROR(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+      END
+      ELSE CAST(0 AS BIGINT)
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ANY_VALUE(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ANY_VALUE(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      UNIT_COST,
+      REORDER_POINT,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-02-28&#x27; AS DATE))) AS &quot;t&quot;(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL
+      THEN CAST(0 AS BIGINT)
+      ELSE CASE
+        WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+        THEN CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS BIGINT)
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(0 AS BIGINT)
+      END
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.PRODUCT_ID
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.WAREHOUSE_ID
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    MIN(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    MIN(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;)
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-02-28&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    IF(
+      (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL,
+      CAST(0 AS BIGINT),
+      IF(
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE),
+        CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN FAIL(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END,
+        CAST(0 AS BIGINT)
+      )
+    ) AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ARBITRARY(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ARBITRARY(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;&gt; CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;2024-02-28&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32)))) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  ) AS t
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2f4vpcxs__w3.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32)) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST((
+        toNullable(inventory_events.event_date)
+      ) AS Nullable(Date32)) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32))
+      THEN CASE
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;receipt&#x27;
+        THEN CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) IS NULL
+          THEN CAST(NULL AS Nullable(Int64))
+          WHEN NOT CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) &lt;&gt; -9223372036854775808
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+          END
+          ELSE -CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64))
+        END
+        ELSE CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+      END
+      ELSE CAST(0 AS Nullable(Int64))
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64)) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;WAREHOUSE&quot;,
+    CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64)) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64))
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 AS (
+  SELECT
+    CAST(&quot;ON_HAND&quot; &lt;&gt; CAST(0 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_Y4AEQ9&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;
+FROM step_unnamed_feature_y4aeq9__w0
+WHERE
+  &quot;UNNAMED_FEATURE_Y4AEQ9&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    from tutorial_supply.products
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name
+    from tutorial_supply.warehouses
+  ) as _wrapped_2
+), keys_unnamed_2f4vpcxs__w3 as (
+  select
+    &quot;fm.supply.as_of_date&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;2024-02-28&#x27; as date))) as &quot;fm.supply.as_of_date&quot;
+  ) as t
+), step_fm_supply_as_of_date__w3 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;
+  from keys_unnamed_2f4vpcxs__w3
+), source_external_with_bindings_2n6nya3a__w0 as (
+  select
+    &quot;source_unnamed_2f4vpcxs&quot;.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;, /*  */
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__product_id&quot; as &quot;pid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__warehouse_id&quot; as &quot;wid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__quantity&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_date&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;id&quot; as &quot;fm.supply.event_id&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;final_row__product_id&quot;,
+      &quot;final_row__warehouse_id&quot;,
+      &quot;final_row__quantity&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__event_date&quot;
+    from (
+      select
+        *,
+        &quot;product_id&quot; as &quot;final_row__product_id&quot;,
+        &quot;warehouse_id&quot; as &quot;final_row__warehouse_id&quot;,
+        &quot;quantity&quot; as &quot;final_row__quantity&quot;,
+        &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+        &quot;event_date&quot; as &quot;final_row__event_date&quot;
+      from (
+        select
+          cast(id as bigint) as &quot;id&quot;,
+          product_id,
+          warehouse_id,
+          event_type,
+          quantity,
+          event_date
+        from tutorial_supply.inventory_events
+      ) as _wrapped_3
+    ) as _bind_columns_own_table
+  ) as &quot;source_fm.supply.tables.inventory_events_query&quot;
+  cross join (
+    select
+      &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;
+    from step_fm_supply_as_of_date__w3
+  ) as &quot;source_unnamed_2f4vpcxs&quot;
+), step_fm_supply_as_of_date__w0 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.event_id&quot; as bigint) as &quot;fm.supply.event_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2n6nya3a__w0
+), source_external_with_bindings_2w1a648a__w1 as (
+  select
+    &quot;source_fm.supply.tables.products_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2szke5&quot;, /*  */
+    source_sql_overwrite_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_1.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_1.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+  from (
+    select
+      t2_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_1.&quot;pid&quot; as &quot;pid&quot;,
+      t2_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_1.&quot;wid&quot; as &quot;wid&quot;,
+      t2_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+    from (
+      select
+        step_fm_supply_as_of_date__w0.&quot;fm.supply.as_of_date&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_7a32p9&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_vrmudr&quot;,
+        step_fm_supply_as_of_date__w0.&quot;wid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot; as &quot;fm.supply.product_id&quot;
+      from step_fm_supply_as_of_date__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as &quot;source_fm.supply.tables.products_query&quot;
+    on &quot;source_fm.supply.tables.products_query&quot;.&quot;id&quot; = source_sql_overwrite_1.&quot;fm.supply.product_id&quot;
+), step_fm_supply_as_of_date__w1 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.product_id&quot; as bigint) as &quot;fm.supply.product_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_2szke5&quot; as varchar) as &quot;unnamed_feature_2szke5&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2w1a648a__w1
+), cte_2_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;,
+    &quot;unnamed_feature_2szke5&quot; as &quot;unnamed_feature_2szke5&quot;
+  from step_fm_supply_as_of_date__w1
+), cte_2__w0 as (
+  select
+    cte_2_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_2_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_2_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_2szke5&quot; as &quot;product&quot;
+  from cte_2_base_related__w0
+), source_external_with_bindings_xrcxxz17__w2 as (
+  select
+    &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2gp1x6&quot;, /*  */
+    source_sql_overwrite_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_2.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_2.&quot;product&quot; as &quot;product&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_2.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+  from (
+    select
+      t2_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_2.&quot;pid&quot; as &quot;pid&quot;,
+      t2_2.&quot;product&quot; as &quot;product&quot;,
+      t2_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_2.&quot;wid&quot; as &quot;wid&quot;,
+      t2_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+    from (
+      select
+        cte_2__w0.&quot;fm.supply.as_of_date&quot;,
+        cte_2__w0.&quot;pid&quot;,
+        cte_2__w0.&quot;product&quot;,
+        cte_2__w0.&quot;unnamed_feature_7a32p9&quot;,
+        cte_2__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        cte_2__w0.&quot;unnamed_feature_vrmudr&quot;,
+        cte_2__w0.&quot;wid&quot;,
+        cte_2__w0.&quot;wid&quot; as &quot;fm.supply.warehouse_id&quot;
+      from cte_2__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as &quot;source_fm.supply.tables.warehouses_query&quot;
+    on &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;id&quot; = source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot;
+), step_fm_supply_as_of_date__w2 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.warehouse_id&quot; as bigint) as &quot;fm.supply.warehouse_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;product&quot; as varchar) as &quot;product&quot;,
+    cast(&quot;unnamed_feature_2gp1x6&quot; as varchar) as &quot;unnamed_feature_2gp1x6&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_xrcxxz17__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;product&quot; as &quot;product&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;,
+    &quot;unnamed_feature_2gp1x6&quot; as &quot;unnamed_feature_2gp1x6&quot;
+  from step_fm_supply_as_of_date__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_3_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_3_base_related__w0.&quot;product&quot; as &quot;product&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_3_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_2gp1x6&quot; as &quot;warehouse&quot;
+  from cte_3_base_related__w0
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_dhb4q3&quot; &lt;= &quot;fm.supply.as_of_date&quot;
+      then case
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;receipt&#x27;
+        then &quot;unnamed_feature_vrmudr&quot;
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;shipment&#x27;
+        then case
+          when &quot;unnamed_feature_vrmudr&quot; is null
+          then cast(null as bigint)
+          when not &quot;unnamed_feature_vrmudr&quot; &lt;&gt; -9223372036854775808
+          then cast(featuremesh_raise(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          ) as bigint)
+          else -&quot;unnamed_feature_vrmudr&quot;
+        end
+        else &quot;unnamed_feature_vrmudr&quot;
+      end
+      else cast(0 as bigint)
+    end as &quot;fm.supply.inventory_line_contrib_at_as_of&quot;,
+    &quot;pid&quot;,
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;wid&quot;
+  from cte_3__w0
+), cte_5_aggregation__w0 as (
+  select
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    first_value(&quot;product&quot;) ignore nulls as &quot;product&quot;,
+    first_value(&quot;warehouse&quot;) ignore nulls as &quot;warehouse&quot;,
+    case
+      when not (
+        sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) as bigint)
+    end as &quot;on_hand&quot;
+  from step_fm_supply_inventory_line_contrib_at_as_of__w0
+  group by
+    &quot;pid&quot;,
+    &quot;wid&quot;
+), cte_5__w0 as (
+  select
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5_aggregation__w0
+), step_unnamed_feature_y4aeq9__w0 as (
+  select
+    &quot;on_hand&quot; &lt;&gt; cast(0 as bigint) as &quot;unnamed_feature_y4aeq9&quot;,
+    &quot;product&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5__w0
+)
+select
+  &quot;product&quot; as &quot;product&quot;,
+  &quot;warehouse&quot; as &quot;warehouse&quot;,
+  &quot;on_hand&quot; as &quot;on_hand&quot;
+from step_unnamed_feature_y4aeq9__w0
+where
+  &quot;unnamed_feature_y4aeq9&quot;
+order by
+  &quot;product&quot; asc,
+  &quot;warehouse&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="tutorial_supply_below_reorder"><h2>tutorial_supply_below_reorder</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#010.tutorial_supply_below_reorder</code>; tags: pip_tier2; depends on tutorial_supply_complete_setup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    pid := tables.inventory_events[product_id],
+    wid := tables.inventory_events[warehouse_id],
+    on_hand := SUM(inventory_line_contrib_at_as_of) GROUP BY (pid, wid),
+    reorder_pt := RELATED(tables.products[reorder_point] VIA pid),
+    product := RELATED(tables.products[name] VIA pid),
+    warehouse := RELATED(tables.warehouses[name] VIA wid)
+RETURN
+    product,
+    warehouse,
+    on_hand,
+    reorder_pt
+FROM FM.SUPPLY
+FOR
+    as_of_date := BIND_VALUE(DATE &#x27;2024-03-31&#x27;),
+    event_id := BIND_COLUMNS(
+        id
+        FROM SQL(SELECT id FROM tutorial_supply.inventory_events ORDER BY id)
+    )
+WHERE on_hand &lt;= reorder_pt
+ORDER BY
+    product,
+    warehouse
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRODUCT <span class=muted>VARCHAR</span></th><th>WAREHOUSE <span class=muted>VARCHAR</span></th><th>ON_HAND <span class=muted>BIGINT</span></th><th>REORDER_PT <span class=muted>BIGINT</span></th></tr><tr><td>Widget A</td><td>Chicago</td><td>50</td><td>50</td></tr><tr><td>Widget A</td><td>Portland</td><td>30</td><td>50</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;reorder_point&quot; AS &quot;final_row__reorder_point&quot;,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_3
+), keys_unnamed_ey4y1yjd__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST([CAST(&#x27;2024-03-31&#x27; AS DATE)] AS DATE[])) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_ey4y1yjd__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      THEN CASE
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;receipt&#x27;
+        THEN CAST(inventory_events.QUANTITY AS BIGINT)
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+          THEN CAST(NULL AS BIGINT)
+          WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+          THEN ERROR(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+      END
+      ELSE CAST(0 AS BIGINT)
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__reorder_point&quot; AS BIGINT) AS &quot;REORDER_PT&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_EY4Y1YJD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ANY_VALUE(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ANY_VALUE(&quot;REORDER_PT&quot;) AS &quot;REORDER_PT&quot;,
+    ANY_VALUE(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_xr93yt__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;= &quot;REORDER_PT&quot; AS &quot;UNNAMED_FEATURE_XR93YT&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;,
+  &quot;REORDER_PT&quot; AS &quot;REORDER_PT&quot;
+FROM step_unnamed_feature_xr93yt__w0
+WHERE
+  &quot;UNNAMED_FEATURE_XR93YT&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;reorder_point&quot; AS &quot;final_row__reorder_point&quot;,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      UNIT_COST,
+      REORDER_POINT,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.products
+  ) AS _wrapped_3
+), keys_unnamed_ey4y1yjd__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-03-31&#x27; AS DATE))) AS &quot;t&quot;(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_ey4y1yjd__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL
+      THEN CAST(0 AS BIGINT)
+      ELSE CASE
+        WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+        THEN CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS BIGINT)
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(0 AS BIGINT)
+      END
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__reorder_point&quot; AS BIGINT) AS &quot;REORDER_PT&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_EY4Y1YJD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.WAREHOUSE_ID
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.PRODUCT_ID
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    MIN(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    MIN(&quot;REORDER_PT&quot;) AS &quot;REORDER_PT&quot;,
+    MIN(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;)
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_xr93yt__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ON_HAND&quot; &lt;= &quot;REORDER_PT&quot; AS &quot;UNNAMED_FEATURE_XR93YT&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;,
+  &quot;REORDER_PT&quot; AS &quot;REORDER_PT&quot;
+FROM step_unnamed_feature_xr93yt__w0
+WHERE
+  &quot;UNNAMED_FEATURE_XR93YT&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;reorder_point&quot; AS &quot;final_row__reorder_point&quot;,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_3
+), keys_unnamed_ey4y1yjd__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-03-31&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_ey4y1yjd__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    IF(
+      (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL,
+      CAST(0 AS BIGINT),
+      IF(
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE),
+        CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN FAIL(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END,
+        CAST(0 AS BIGINT)
+      )
+    ) AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS VARCHAR) AS &quot;PRODUCT&quot;,
+    CAST(CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__reorder_point&quot; AS BIGINT) AS BIGINT) AS &quot;REORDER_PT&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_EY4Y1YJD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ARBITRARY(&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    ARBITRARY(&quot;REORDER_PT&quot;) AS &quot;REORDER_PT&quot;,
+    ARBITRARY(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_xr93yt__w0 AS (
+  SELECT
+    &quot;ON_HAND&quot; &lt;= &quot;REORDER_PT&quot; AS &quot;UNNAMED_FEATURE_XR93YT&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;,
+  &quot;REORDER_PT&quot; AS &quot;REORDER_PT&quot;
+FROM step_unnamed_feature_xr93yt__w0
+WHERE
+  &quot;UNNAMED_FEATURE_XR93YT&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;reorder_point&quot;) AS &quot;final_row__reorder_point&quot;,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    FROM tutorial_supply.products
+  ) AS _wrapped_3
+), keys_unnamed_ey4y1yjd__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;2024-03-31&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32)))) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  ) AS t
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(keys_unnamed_ey4y1yjd__w3.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32)) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_ey4y1yjd__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST((
+        toNullable(inventory_events.event_date)
+      ) AS Nullable(Date32)) &lt;= CAST(&quot;source_UNNAMED_EY4Y1YJD&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32))
+      THEN CASE
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;receipt&#x27;
+        THEN CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) IS NULL
+          THEN CAST(NULL AS Nullable(Int64))
+          WHEN NOT CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) &lt;&gt; -9223372036854775808
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+          END
+          ELSE -CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64))
+        END
+        ELSE CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+      END
+      ELSE CAST(0 AS Nullable(Int64))
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;PRODUCT&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__reorder_point&quot; AS Nullable(Int64)) AS &quot;REORDER_PT&quot;,
+    CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64)) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;WAREHOUSE&quot;,
+    CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64)) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_EY4Y1YJD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64))
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;PRODUCT&quot;) AS &quot;PRODUCT&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;REORDER_PT&quot;) AS &quot;REORDER_PT&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_unnamed_feature_xr93yt__w0 AS (
+  SELECT
+    CAST(&quot;ON_HAND&quot; &lt;= &quot;REORDER_PT&quot; AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_XR93YT&quot;,
+    &quot;PRODUCT&quot;,
+    &quot;REORDER_PT&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;PRODUCT&quot; AS &quot;PRODUCT&quot;,
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;ON_HAND&quot; AS &quot;ON_HAND&quot;,
+  &quot;REORDER_PT&quot; AS &quot;REORDER_PT&quot;
+FROM step_unnamed_feature_xr93yt__w0
+WHERE
+  &quot;UNNAMED_FEATURE_XR93YT&quot;
+ORDER BY
+  &quot;PRODUCT&quot; ASC,
+  &quot;WAREHOUSE&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.supply.tables.warehouses_query__w4&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name
+    from tutorial_supply.warehouses
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.supply.tables.products_query__w5&quot; as (
+  select
+    *,
+    &quot;reorder_point&quot; as &quot;final_row__reorder_point&quot;,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    from tutorial_supply.products
+  ) as _wrapped_2
+), keys_unnamed_ey4y1yjd__w3 as (
+  select
+    &quot;fm.supply.as_of_date&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;2024-03-31&#x27; as date))) as &quot;fm.supply.as_of_date&quot;
+  ) as t
+), step_fm_supply_as_of_date__w3 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;
+  from keys_unnamed_ey4y1yjd__w3
+), source_external_with_bindings_gn4tcfqn__w0 as (
+  select
+    &quot;source_unnamed_ey4y1yjd&quot;.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;, /*  */
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__product_id&quot; as &quot;pid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__warehouse_id&quot; as &quot;wid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__quantity&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_date&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;id&quot; as &quot;fm.supply.event_id&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;final_row__product_id&quot;,
+      &quot;final_row__warehouse_id&quot;,
+      &quot;final_row__quantity&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__event_date&quot;
+    from (
+      select
+        *,
+        &quot;product_id&quot; as &quot;final_row__product_id&quot;,
+        &quot;warehouse_id&quot; as &quot;final_row__warehouse_id&quot;,
+        &quot;quantity&quot; as &quot;final_row__quantity&quot;,
+        &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+        &quot;event_date&quot; as &quot;final_row__event_date&quot;
+      from (
+        select
+          cast(id as bigint) as &quot;id&quot;,
+          product_id,
+          warehouse_id,
+          event_type,
+          quantity,
+          event_date
+        from tutorial_supply.inventory_events
+      ) as _wrapped_3
+    ) as _bind_columns_own_table
+  ) as &quot;source_fm.supply.tables.inventory_events_query&quot;
+  cross join (
+    select
+      &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;
+    from step_fm_supply_as_of_date__w3
+  ) as &quot;source_unnamed_ey4y1yjd&quot;
+), step_fm_supply_as_of_date__w0 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.event_id&quot; as bigint) as &quot;fm.supply.event_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_gn4tcfqn__w0
+), source_external_with_bindings_2utgkp91__w1 as (
+  select
+    &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2gp1x6&quot;, /*  */
+    source_sql_overwrite_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_1.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_1.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_1.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+  from (
+    select
+      t2_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_1.&quot;pid&quot; as &quot;pid&quot;,
+      t2_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_1.&quot;wid&quot; as &quot;wid&quot;,
+      t2_1.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+    from (
+      select
+        step_fm_supply_as_of_date__w0.&quot;fm.supply.as_of_date&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_7a32p9&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_vrmudr&quot;,
+        step_fm_supply_as_of_date__w0.&quot;wid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;wid&quot; as &quot;fm.supply.warehouse_id&quot;
+      from step_fm_supply_as_of_date__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_fm.supply.tables.warehouses_query__w4&quot; as &quot;source_fm.supply.tables.warehouses_query&quot;
+    on &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;id&quot; = source_sql_overwrite_1.&quot;fm.supply.warehouse_id&quot;
+), step_fm_supply_as_of_date__w1 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.warehouse_id&quot; as bigint) as &quot;fm.supply.warehouse_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_2gp1x6&quot; as varchar) as &quot;unnamed_feature_2gp1x6&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2utgkp91__w1
+), cte_2_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;,
+    &quot;unnamed_feature_2gp1x6&quot; as &quot;unnamed_feature_2gp1x6&quot;
+  from step_fm_supply_as_of_date__w1
+), cte_2__w0 as (
+  select
+    cte_2_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_2_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_2_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_2gp1x6&quot; as &quot;warehouse&quot;
+  from cte_2_base_related__w0
+), source_external_with_bindings_25w6wcd4__w2 as (
+  select
+    &quot;source_fm.supply.tables.products_query&quot;.&quot;final_row__reorder_point&quot; as &quot;unnamed_feature_71b9ex&quot;, /*  */
+    &quot;source_fm.supply.tables.products_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2szke5&quot;,
+    source_sql_overwrite_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_2.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_2.&quot;warehouse&quot; as &quot;warehouse&quot;,
+    source_sql_overwrite_2.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_2.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+  from (
+    select
+      t2_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_2.&quot;pid&quot; as &quot;pid&quot;,
+      t2_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_2.&quot;warehouse&quot; as &quot;warehouse&quot;,
+      t2_2.&quot;wid&quot; as &quot;wid&quot;,
+      t2_2.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+    from (
+      select
+        cte_2__w0.&quot;fm.supply.as_of_date&quot;,
+        cte_2__w0.&quot;pid&quot;,
+        cte_2__w0.&quot;unnamed_feature_7a32p9&quot;,
+        cte_2__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        cte_2__w0.&quot;unnamed_feature_vrmudr&quot;,
+        cte_2__w0.&quot;warehouse&quot;,
+        cte_2__w0.&quot;wid&quot;,
+        cte_2__w0.&quot;pid&quot; as &quot;fm.supply.product_id&quot;
+      from cte_2__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_fm.supply.tables.products_query__w5&quot; as &quot;source_fm.supply.tables.products_query&quot;
+    on &quot;source_fm.supply.tables.products_query&quot;.&quot;id&quot; = source_sql_overwrite_2.&quot;fm.supply.product_id&quot;
+), step_fm_supply_as_of_date__w2 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.product_id&quot; as bigint) as &quot;fm.supply.product_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_2szke5&quot; as varchar) as &quot;unnamed_feature_2szke5&quot;,
+    cast(&quot;unnamed_feature_71b9ex&quot; as bigint) as &quot;unnamed_feature_71b9ex&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;warehouse&quot; as varchar) as &quot;warehouse&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_25w6wcd4__w2
+), step_related_batch_row_2ac77wb3__w2 as (
+  select
+    named_struct(
+      &#x27;related_batch_ny24zh7k&#x27;,
+      &quot;unnamed_feature_71b9ex&quot;,
+      &#x27;related_batch_2868zy8z&#x27;,
+      &quot;unnamed_feature_2szke5&quot;
+    ) as &quot;related_batch_row_2ac77wb3&quot;,
+    &quot;fm.supply.as_of_date&quot;,
+    &quot;fm.supply.product_id&quot;,
+    &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot;,
+    &quot;warehouse&quot;,
+    &quot;wid&quot;
+  from step_fm_supply_as_of_date__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;warehouse&quot; as &quot;warehouse&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;,
+    &quot;related_batch_row_2ac77wb3&quot; as &quot;related_batch_row_2ac77wb3&quot;
+  from step_related_batch_row_2ac77wb3__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_3_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_3_base_related__w0.&quot;warehouse&quot; as &quot;warehouse&quot;,
+    cte_3_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_3_base_related__w0.&quot;related_batch_row_2ac77wb3&quot; as &quot;related_batch_2ac77wb3&quot;
+  from cte_3_base_related__w0
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_dhb4q3&quot; &lt;= &quot;fm.supply.as_of_date&quot;
+      then case
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;receipt&#x27;
+        then &quot;unnamed_feature_vrmudr&quot;
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;shipment&#x27;
+        then case
+          when &quot;unnamed_feature_vrmudr&quot; is null
+          then cast(null as bigint)
+          when not &quot;unnamed_feature_vrmudr&quot; &lt;&gt; -9223372036854775808
+          then cast(featuremesh_raise(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          ) as bigint)
+          else -&quot;unnamed_feature_vrmudr&quot;
+        end
+        else &quot;unnamed_feature_vrmudr&quot;
+      end
+      else cast(0 as bigint)
+    end as &quot;fm.supply.inventory_line_contrib_at_as_of&quot;,
+    &quot;related_batch_2ac77wb3&quot;[&#x27;related_batch_2868zy8z&#x27;] as &quot;product&quot;,
+    &quot;related_batch_2ac77wb3&quot;[&#x27;related_batch_ny24zh7k&#x27;] as &quot;reorder_pt&quot;,
+    &quot;pid&quot;,
+    &quot;warehouse&quot;,
+    &quot;wid&quot;
+  from cte_3__w0
+), cte_5_aggregation__w0 as (
+  select
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    first_value(&quot;product&quot;) ignore nulls as &quot;product&quot;,
+    first_value(&quot;reorder_pt&quot;) ignore nulls as &quot;reorder_pt&quot;,
+    first_value(&quot;warehouse&quot;) ignore nulls as &quot;warehouse&quot;,
+    case
+      when not (
+        sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) as bigint)
+    end as &quot;on_hand&quot;
+  from step_fm_supply_inventory_line_contrib_at_as_of__w0
+  group by
+    &quot;pid&quot;,
+    &quot;wid&quot;
+), cte_5__w0 as (
+  select
+    &quot;product&quot;,
+    &quot;reorder_pt&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5_aggregation__w0
+), step_unnamed_feature_xr93yt__w0 as (
+  select
+    &quot;on_hand&quot; &lt;= &quot;reorder_pt&quot; as &quot;unnamed_feature_xr93yt&quot;,
+    &quot;product&quot;,
+    &quot;reorder_pt&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5__w0
+)
+select
+  &quot;product&quot; as &quot;product&quot;,
+  &quot;warehouse&quot; as &quot;warehouse&quot;,
+  &quot;on_hand&quot; as &quot;on_hand&quot;,
+  &quot;reorder_pt&quot; as &quot;reorder_pt&quot;
+from step_unnamed_feature_xr93yt__w0
+where
+  &quot;unnamed_feature_xr93yt&quot;
+order by
+  &quot;product&quot; asc,
+  &quot;warehouse&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="tutorial_supply_value_by_warehouse"><h2>tutorial_supply_value_by_warehouse</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#011.tutorial_supply_value_by_warehouse</code>; tags: pip_tier2; depends on tutorial_supply_complete_setup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    pid := tables.inventory_events[product_id],
+    wid := tables.inventory_events[warehouse_id],
+    on_hand := SUM(inventory_line_contrib_at_as_of) GROUP BY (pid, wid),
+    uc := RELATED(tables.products[unit_cost] VIA pid),
+    warehouse := RELATED(tables.warehouses[name] VIA wid),
+    line_value := on_hand * uc
+RETURN
+    warehouse,
+    inv_value := SUM(line_value) PER ROW GROUP BY (warehouse)
+FROM FM.SUPPLY
+FOR
+    as_of_date := BIND_VALUE(DATE &#x27;2024-03-31&#x27;),
+    event_id := BIND_COLUMNS(
+        id
+        FROM SQL(SELECT id FROM tutorial_supply.inventory_events ORDER BY id)
+    )
+ORDER BY warehouse
+;</pre>
+<h3>Expected result</h3><table><tr><th>WAREHOUSE <span class=muted>VARCHAR</span></th><th>INV_VALUE <span class=muted>BIGINT</span></th></tr><tr><td>Chicago</td><td>500</td></tr><tr><td>Portland</td><td>2050</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;unit_cost&quot; AS &quot;final_row__unit_cost&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST([CAST(&#x27;2024-03-31&#x27; AS DATE)] AS DATE[])) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      THEN CASE
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;receipt&#x27;
+        THEN CAST(inventory_events.QUANTITY AS BIGINT)
+        WHEN CAST(inventory_events.EVENT_TYPE AS TEXT) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+          THEN CAST(NULL AS BIGINT)
+          WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+          THEN ERROR(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+      END
+      ELSE CAST(0 AS BIGINT)
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__unit_cost&quot; AS BIGINT) AS &quot;UC&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS TEXT) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ANY_VALUE(&quot;UC&quot;) AS &quot;UC&quot;,
+    ANY_VALUE(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_line_value__w0 AS (
+  SELECT
+    CAST((
+      &quot;ON_HAND&quot;
+    ) * (
+      &quot;UC&quot;
+    ) AS BIGINT) AS &quot;LINE_VALUE&quot;,
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;LINE_VALUE&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;LINE_VALUE&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature INV_VALUE. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;INV_VALUE&quot;
+  FROM step_line_value__w0
+  GROUP BY
+    &quot;WAREHOUSE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot;,
+    &quot;INV_VALUE&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;INV_VALUE&quot; AS &quot;INV_VALUE&quot;
+FROM CTE_7__w0
+ORDER BY
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;unit_cost&quot; AS &quot;final_row__unit_cost&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      UNIT_COST,
+      REORDER_POINT,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      &quot;name&quot;,
+      ID AS &quot;ID__fm_raw&quot;
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-03-31&#x27; AS DATE))) AS &quot;t&quot;(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL
+      THEN CAST(0 AS BIGINT)
+      ELSE CASE
+        WHEN CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+        THEN CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS BIGINT)
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END
+        ELSE CAST(0 AS BIGINT)
+      END
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__unit_cost&quot; AS BIGINT) AS &quot;UC&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.PRODUCT_ID
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID__fm_raw&quot; = inventory_events.WAREHOUSE_ID
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    MIN(&quot;UC&quot;) AS &quot;UC&quot;,
+    MIN(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;)
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_line_value__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      &quot;ON_HAND&quot;
+    ) * (
+      &quot;UC&quot;
+    ) AS BIGINT) AS &quot;LINE_VALUE&quot;,
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;LINE_VALUE&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;LINE_VALUE&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature INV_VALUE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;LINE_VALUE&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;LINE_VALUE&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;LINE_VALUE&quot;)
+      END AS BIGINT)
+    END AS &quot;INV_VALUE&quot;
+  FROM step_line_value__w0
+  GROUP BY
+    &quot;WAREHOUSE&quot;
+), CTE_7__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;WAREHOUSE&quot;,
+    &quot;INV_VALUE&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;INV_VALUE&quot; AS &quot;INV_VALUE&quot;
+FROM CTE_7__w0
+ORDER BY
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;unit_cost&quot; AS &quot;final_row__unit_cost&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME,
+      UNIT_COST,
+      REORDER_POINT
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(ID AS BIGINT) AS &quot;ID&quot;,
+      NAME
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-03-31&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;FM.SUPPLY.AS_OF_DATE&quot;)
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    IF(
+      (
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE)
+      ) IS NULL,
+      CAST(0 AS BIGINT),
+      IF(
+        CAST(inventory_events.EVENT_DATE AS DATE) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS DATE),
+        CASE
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;receipt&#x27;
+          THEN CAST(inventory_events.QUANTITY AS BIGINT)
+          WHEN CAST(inventory_events.EVENT_TYPE AS VARCHAR) = &#x27;shipment&#x27;
+          THEN CASE
+            WHEN CAST(inventory_events.QUANTITY AS BIGINT) IS NULL
+            THEN CAST(NULL AS BIGINT)
+            WHEN NOT CAST(inventory_events.QUANTITY AS BIGINT) &lt;&gt; -9223372036854775808
+            THEN FAIL(
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE -CAST(inventory_events.QUANTITY AS BIGINT)
+          END
+          ELSE CAST(inventory_events.QUANTITY AS BIGINT)
+        END,
+        CAST(0 AS BIGINT)
+      )
+    ) AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST(inventory_events.PRODUCT_ID AS BIGINT) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__unit_cost&quot; AS BIGINT) AS &quot;UC&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) AS &quot;WAREHOUSE&quot;,
+    CAST(inventory_events.WAREHOUSE_ID AS BIGINT) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.PRODUCT_ID AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST(inventory_events.WAREHOUSE_ID AS BIGINT)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    ARBITRARY(&quot;UC&quot;) AS &quot;UC&quot;,
+    ARBITRARY(&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_line_value__w0 AS (
+  SELECT
+    CAST((
+      &quot;ON_HAND&quot;
+    ) * (
+      &quot;UC&quot;
+    ) AS BIGINT) AS &quot;LINE_VALUE&quot;,
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;LINE_VALUE&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;LINE_VALUE&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature INV_VALUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;LINE_VALUE&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;LINE_VALUE&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;LINE_VALUE&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;INV_VALUE&quot;
+  FROM step_line_value__w0
+  GROUP BY
+    &quot;WAREHOUSE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot;,
+    &quot;INV_VALUE&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;INV_VALUE&quot; AS &quot;INV_VALUE&quot;
+FROM CTE_7__w0
+ORDER BY
+  &quot;WAREHOUSE&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;unit_cost&quot;) AS &quot;final_row__unit_cost&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    FROM tutorial_supply.products
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;name&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(id AS Nullable(Int64)) AS &quot;ID&quot;,
+      name
+    FROM tutorial_supply.warehouses
+  ) AS _wrapped_3
+), keys_unnamed_2f4vpcxs__w3 AS (
+  SELECT
+    &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;2024-03-31&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32)))) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  ) AS t
+), step_fm_supply_as_of_date__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2f4vpcxs__w3.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32)) AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+  FROM keys_unnamed_2f4vpcxs__w3
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST((
+        toNullable(inventory_events.event_date)
+      ) AS Nullable(Date32)) &lt;= CAST(&quot;source_UNNAMED_2F4VPCXS&quot;.&quot;FM.SUPPLY.AS_OF_DATE&quot; AS Nullable(Date32))
+      THEN CASE
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;receipt&#x27;
+        THEN CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+        WHEN CAST((
+          toNullable(inventory_events.event_type)
+        ) AS Nullable(String)) = &#x27;shipment&#x27;
+        THEN CASE
+          WHEN CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) IS NULL
+          THEN CAST(NULL AS Nullable(Int64))
+          WHEN NOT CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64)) &lt;&gt; -9223372036854775808
+          THEN CASE
+            WHEN throwIf(
+              3,
+              &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+          END
+          ELSE -CAST((
+            toNullable(inventory_events.quantity)
+          ) AS Nullable(Int64))
+        END
+        ELSE CAST((
+          toNullable(inventory_events.quantity)
+        ) AS Nullable(Int64))
+      END
+      ELSE CAST(0 AS Nullable(Int64))
+    END AS &quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;,
+    CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64)) AS &quot;PID&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;final_row__unit_cost&quot; AS Nullable(Int64)) AS &quot;UC&quot;,
+    CAST(&quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;WAREHOUSE&quot;,
+    CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64)) AS &quot;WID&quot;
+  FROM tutorial_supply.inventory_events
+  CROSS JOIN (
+    SELECT
+      &quot;FM.SUPPLY.AS_OF_DATE&quot; AS &quot;FM.SUPPLY.AS_OF_DATE&quot;
+    FROM step_fm_supply_as_of_date__w3
+  ) AS &quot;source_UNNAMED_2F4VPCXS&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.PRODUCTS_QUERY__w4&quot; AS &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.PRODUCTS_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.product_id)
+    ) AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_FM.SUPPLY.TABLES.WAREHOUSES_QUERY__w5&quot; AS &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;
+    ON &quot;source_FM.SUPPLY.TABLES.WAREHOUSES_QUERY&quot;.&quot;ID&quot; = CAST((
+      toNullable(inventory_events.warehouse_id)
+    ) AS Nullable(Int64))
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;PID&quot; AS &quot;PID&quot;,
+    &quot;WID&quot; AS &quot;WID&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;UC&quot;) AS &quot;UC&quot;,
+    any(step_fm_supply_inventory_line_contrib_at_as_of__w0.&quot;WAREHOUSE&quot;) AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(&quot;FM.SUPPLY.INVENTORY_LINE_CONTRIB_AT_AS_OF&quot;) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;ON_HAND&quot;
+  FROM step_fm_supply_inventory_line_contrib_at_as_of__w0
+  GROUP BY
+    &quot;PID&quot;,
+    &quot;WID&quot;
+), CTE_5__w0 AS (
+  SELECT
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5_aggregation__w0
+), step_line_value__w0 AS (
+  SELECT
+    CAST((
+      &quot;ON_HAND&quot;
+    ) * (
+      &quot;UC&quot;
+    ) AS Nullable(Int64)) AS &quot;LINE_VALUE&quot;,
+    &quot;UC&quot;,
+    &quot;WAREHOUSE&quot;,
+    &quot;PID&quot;,
+    &quot;WID&quot;,
+    &quot;ON_HAND&quot;
+  FROM CTE_5__w0
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;LINE_VALUE&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;LINE_VALUE&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature INV_VALUE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;LINE_VALUE&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;LINE_VALUE&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;LINE_VALUE&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;INV_VALUE&quot;
+  FROM step_line_value__w0
+  GROUP BY
+    &quot;WAREHOUSE&quot;
+), CTE_7__w0 AS (
+  SELECT
+    &quot;WAREHOUSE&quot;,
+    &quot;INV_VALUE&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;WAREHOUSE&quot; AS &quot;WAREHOUSE&quot;,
+  &quot;INV_VALUE&quot; AS &quot;INV_VALUE&quot;
+FROM CTE_7__w0
+ORDER BY
+  &quot;WAREHOUSE&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as (
+  select
+    *,
+    &quot;unit_cost&quot; as &quot;final_row__unit_cost&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name,
+      unit_cost,
+      reorder_point
+    from tutorial_supply.products
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(id as bigint) as &quot;id&quot;,
+      name
+    from tutorial_supply.warehouses
+  ) as _wrapped_2
+), keys_unnamed_2f4vpcxs__w3 as (
+  select
+    &quot;fm.supply.as_of_date&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;2024-03-31&#x27; as date))) as &quot;fm.supply.as_of_date&quot;
+  ) as t
+), step_fm_supply_as_of_date__w3 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;
+  from keys_unnamed_2f4vpcxs__w3
+), source_external_with_bindings_p7neww7u__w0 as (
+  select
+    &quot;source_unnamed_2f4vpcxs&quot;.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;, /*  */
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__product_id&quot; as &quot;pid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__warehouse_id&quot; as &quot;wid&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__quantity&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;final_row__event_date&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;source_fm.supply.tables.inventory_events_query&quot;.&quot;id&quot; as &quot;fm.supply.event_id&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;final_row__product_id&quot;,
+      &quot;final_row__warehouse_id&quot;,
+      &quot;final_row__quantity&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__event_date&quot;
+    from (
+      select
+        *,
+        &quot;product_id&quot; as &quot;final_row__product_id&quot;,
+        &quot;warehouse_id&quot; as &quot;final_row__warehouse_id&quot;,
+        &quot;quantity&quot; as &quot;final_row__quantity&quot;,
+        &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+        &quot;event_date&quot; as &quot;final_row__event_date&quot;
+      from (
+        select
+          cast(id as bigint) as &quot;id&quot;,
+          product_id,
+          warehouse_id,
+          event_type,
+          quantity,
+          event_date
+        from tutorial_supply.inventory_events
+      ) as _wrapped_3
+    ) as _bind_columns_own_table
+  ) as &quot;source_fm.supply.tables.inventory_events_query&quot;
+  cross join (
+    select
+      &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;
+    from step_fm_supply_as_of_date__w3
+  ) as &quot;source_unnamed_2f4vpcxs&quot;
+), step_fm_supply_as_of_date__w0 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.event_id&quot; as bigint) as &quot;fm.supply.event_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_p7neww7u__w0
+), source_external_with_bindings_2d1s6gyh__w1 as (
+  select
+    &quot;source_fm.supply.tables.products_query&quot;.&quot;final_row__unit_cost&quot; as &quot;unnamed_feature_rwyfkr&quot;, /*  */
+    source_sql_overwrite_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_1.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_1.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+  from (
+    select
+      t2_1.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_1.&quot;pid&quot; as &quot;pid&quot;,
+      t2_1.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_1.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_1.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_1.&quot;wid&quot; as &quot;wid&quot;,
+      t2_1.&quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;
+    from (
+      select
+        step_fm_supply_as_of_date__w0.&quot;fm.supply.as_of_date&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_7a32p9&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        step_fm_supply_as_of_date__w0.&quot;unnamed_feature_vrmudr&quot;,
+        step_fm_supply_as_of_date__w0.&quot;wid&quot;,
+        step_fm_supply_as_of_date__w0.&quot;pid&quot; as &quot;fm.supply.product_id&quot;
+      from step_fm_supply_as_of_date__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_fm.supply.tables.products_query__w4&quot; as &quot;source_fm.supply.tables.products_query&quot;
+    on &quot;source_fm.supply.tables.products_query&quot;.&quot;id&quot; = source_sql_overwrite_1.&quot;fm.supply.product_id&quot;
+), step_fm_supply_as_of_date__w1 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.product_id&quot; as bigint) as &quot;fm.supply.product_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_rwyfkr&quot; as bigint) as &quot;unnamed_feature_rwyfkr&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_2d1s6gyh__w1
+), cte_2_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.product_id&quot; as &quot;fm.supply.product_id&quot;,
+    &quot;unnamed_feature_rwyfkr&quot; as &quot;unnamed_feature_rwyfkr&quot;
+  from step_fm_supply_as_of_date__w1
+), cte_2__w0 as (
+  select
+    cte_2_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_2_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_2_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_rwyfkr&quot; as &quot;uc&quot;
+  from cte_2_base_related__w0
+), source_external_with_bindings_b6bhkt93__w2 as (
+  select
+    &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_2gp1x6&quot;, /*  */
+    source_sql_overwrite_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    source_sql_overwrite_2.&quot;pid&quot; as &quot;pid&quot;,
+    source_sql_overwrite_2.&quot;uc&quot; as &quot;uc&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    source_sql_overwrite_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    source_sql_overwrite_2.&quot;wid&quot; as &quot;wid&quot;,
+    source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+  from (
+    select
+      t2_2.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+      t2_2.&quot;pid&quot; as &quot;pid&quot;,
+      t2_2.&quot;uc&quot; as &quot;uc&quot;,
+      t2_2.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+      t2_2.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+      t2_2.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+      t2_2.&quot;wid&quot; as &quot;wid&quot;,
+      t2_2.&quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;
+    from (
+      select
+        cte_2__w0.&quot;fm.supply.as_of_date&quot;,
+        cte_2__w0.&quot;pid&quot;,
+        cte_2__w0.&quot;uc&quot;,
+        cte_2__w0.&quot;unnamed_feature_7a32p9&quot;,
+        cte_2__w0.&quot;unnamed_feature_dhb4q3&quot;,
+        cte_2__w0.&quot;unnamed_feature_vrmudr&quot;,
+        cte_2__w0.&quot;wid&quot;,
+        cte_2__w0.&quot;wid&quot; as &quot;fm.supply.warehouse_id&quot;
+      from cte_2__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_fm.supply.tables.warehouses_query__w5&quot; as &quot;source_fm.supply.tables.warehouses_query&quot;
+    on &quot;source_fm.supply.tables.warehouses_query&quot;.&quot;id&quot; = source_sql_overwrite_2.&quot;fm.supply.warehouse_id&quot;
+), step_fm_supply_as_of_date__w2 as (
+  select
+    cast(&quot;fm.supply.as_of_date&quot; as date) as &quot;fm.supply.as_of_date&quot;,
+    cast(&quot;fm.supply.warehouse_id&quot; as bigint) as &quot;fm.supply.warehouse_id&quot;,
+    cast(&quot;pid&quot; as bigint) as &quot;pid&quot;,
+    cast(&quot;uc&quot; as bigint) as &quot;uc&quot;,
+    cast(&quot;unnamed_feature_2gp1x6&quot; as varchar) as &quot;unnamed_feature_2gp1x6&quot;,
+    cast(&quot;unnamed_feature_7a32p9&quot; as varchar) as &quot;unnamed_feature_7a32p9&quot;,
+    cast(&quot;unnamed_feature_dhb4q3&quot; as date) as &quot;unnamed_feature_dhb4q3&quot;,
+    cast(&quot;unnamed_feature_vrmudr&quot; as bigint) as &quot;unnamed_feature_vrmudr&quot;,
+    cast(&quot;wid&quot; as bigint) as &quot;wid&quot;
+  from source_external_with_bindings_b6bhkt93__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;uc&quot; as &quot;uc&quot;,
+    &quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    &quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    &quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    &quot;fm.supply.warehouse_id&quot; as &quot;fm.supply.warehouse_id&quot;,
+    &quot;unnamed_feature_2gp1x6&quot; as &quot;unnamed_feature_2gp1x6&quot;
+  from step_fm_supply_as_of_date__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;fm.supply.as_of_date&quot; as &quot;fm.supply.as_of_date&quot;,
+    cte_3_base_related__w0.&quot;pid&quot; as &quot;pid&quot;,
+    cte_3_base_related__w0.&quot;uc&quot; as &quot;uc&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_7a32p9&quot; as &quot;unnamed_feature_7a32p9&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_dhb4q3&quot; as &quot;unnamed_feature_dhb4q3&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_vrmudr&quot; as &quot;unnamed_feature_vrmudr&quot;,
+    cte_3_base_related__w0.&quot;wid&quot; as &quot;wid&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_2gp1x6&quot; as &quot;warehouse&quot;
+  from cte_3_base_related__w0
+), step_fm_supply_inventory_line_contrib_at_as_of__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_dhb4q3&quot; &lt;= &quot;fm.supply.as_of_date&quot;
+      then case
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;receipt&#x27;
+        then &quot;unnamed_feature_vrmudr&quot;
+        when &quot;unnamed_feature_7a32p9&quot; = &#x27;shipment&#x27;
+        then case
+          when &quot;unnamed_feature_vrmudr&quot; is null
+          then cast(null as bigint)
+          when not &quot;unnamed_feature_vrmudr&quot; &lt;&gt; -9223372036854775808
+          then cast(featuremesh_raise(
+            &#x27;ARGUMENT-OUT-OF-RANGE: UNARY_MINUS() does not accept -9223372036854775808 at runtime when computing the unnamed feature defined with -FM.SUPPLY.TABLES.INVENTORY_EVENTS[QUANTITY]. Please check your data or adapt the definition.&#x27;
+          ) as bigint)
+          else -&quot;unnamed_feature_vrmudr&quot;
+        end
+        else &quot;unnamed_feature_vrmudr&quot;
+      end
+      else cast(0 as bigint)
+    end as &quot;fm.supply.inventory_line_contrib_at_as_of&quot;,
+    &quot;pid&quot;,
+    &quot;uc&quot;,
+    &quot;warehouse&quot;,
+    &quot;wid&quot;
+  from cte_3__w0
+), cte_5_aggregation__w0 as (
+  select
+    &quot;pid&quot; as &quot;pid&quot;,
+    &quot;wid&quot; as &quot;wid&quot;,
+    first_value(&quot;uc&quot;) ignore nulls as &quot;uc&quot;,
+    first_value(&quot;warehouse&quot;) ignore nulls as &quot;warehouse&quot;,
+    case
+      when not (
+        sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ON_HAND. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;fm.supply.inventory_line_contrib_at_as_of&quot; as decimal(38, 0))) as bigint)
+    end as &quot;on_hand&quot;
+  from step_fm_supply_inventory_line_contrib_at_as_of__w0
+  group by
+    &quot;pid&quot;,
+    &quot;wid&quot;
+), cte_5__w0 as (
+  select
+    &quot;uc&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5_aggregation__w0
+), step_line_value__w0 as (
+  select
+    cast((
+      &quot;on_hand&quot;
+    ) * (
+      &quot;uc&quot;
+    ) as bigint) as &quot;line_value&quot;,
+    &quot;uc&quot;,
+    &quot;warehouse&quot;,
+    &quot;pid&quot;,
+    &quot;wid&quot;,
+    &quot;on_hand&quot;
+  from cte_5__w0
+), cte_7_aggregation__w0 as (
+  select
+    &quot;warehouse&quot; as &quot;warehouse&quot;,
+    case
+      when not (
+        sum(cast(&quot;line_value&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;line_value&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature INV_VALUE. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;line_value&quot; as decimal(38, 0))) as bigint)
+    end as &quot;inv_value&quot;
+  from step_line_value__w0
+  group by
+    &quot;warehouse&quot;
+), cte_7__w0 as (
+  select
+    &quot;warehouse&quot;,
+    &quot;inv_value&quot;
+  from cte_7_aggregation__w0
+)
+select
+  &quot;warehouse&quot; as &quot;warehouse&quot;,
+  &quot;inv_value&quot; as &quot;inv_value&quot;
+from cte_7__w0
+order by
+  &quot;warehouse&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="tutorial_supply_teardown"><h2>tutorial_supply_teardown</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#012.tutorial_supply_teardown</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.SUPPLY UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="tutorial_supply_drop_schema"><h2>tutorial_supply_drop_schema</h2>
+<p class=muted>Id <code>docs/6-tutorials/2-analytics/3-supply.slt#013.tutorial_supply_drop_schema</code>; depends on tutorial_supply_teardown</p>
+<h3>FeatureQL</h3><pre>{{ drop_schema(&#x27;tutorial_supply&#x27;) }}</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>DROP SCHEMA IF EXISTS tutorial_supply CASCADE;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>DROP DATABASE IF EXISTS tutorial_supply;</pre>
+<p>Serving:</p><pre>drop schema if exists tutorial_supply cascade;
+
+select 1;</pre>
+</section>
+</body>
+</html>

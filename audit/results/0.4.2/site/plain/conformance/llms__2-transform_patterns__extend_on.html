@@ -1,0 +1,2202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extend on (llms/2-transform_patterns/extend_on.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/extend_on.slt</code></p><h1>Extend on</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/extend_on.md">https://docs.featuremesh.com/llms/extend_on.md</a>. 2 snippets.</p><ul><li><a href="#help_extend_on_range">help_extend_on_range</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_extend_on_as_of">help_extend_on_as_of</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_extend_on_range"><h2>help_extend_on_range</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/extend_on.slt#001.help_extend_on_range</code>; tags: extend_on, non_equi_join, range_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    product_rows := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT) AS product_id,
+        ARRAY(
+            52.20::DECIMAL(10,2),
+            302.00::DECIMAL(10,2),
+            1200.05::DECIMAL(10,2)
+        ) AS price
+    ),
+    bands := ENTITY(),
+    band_id := INPUT(BIGINT#bands),
+    band_data := INLINE_COLUMNS(
+        band_id BIGINT#bands BIND TO band_id,
+        name VARCHAR,
+        price_min DECIMAL(10,2),
+        price_max DECIMAL(10,2)
+        FROM CSV(
+            band_id,name,price_min,price_max
+            100,low,0.,100.
+            101,mid,100.,1000.
+            102,high,1000.,100000.
+        )
+    ),
+    enriched := EXTEND(
+        product_rows
+        WITH MAX_BY(BAND_DATA[NAME], BAND_DATA[PRICE_MAX]) AS price_band
+        ON BAND_DATA[PRICE_MIN] &lt;= BASE[PRICE]
+           AND BASE[PRICE] &lt; BAND_DATA[PRICE_MAX]
+    )
+RETURN
+    enriched
+FOR
+    NESTED band_id := BIND_VALUES(ARRAY(100, 101, 102))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ENRICHED <span class=muted>Q</span></th></tr><tr><td>[{product_id: 1, price: 52.20, price_band: low}, {product_id: 2, price: 302.00, price_band: mid}, {product_id: 3, price: 1200.05, price_band: high}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;,
+    &quot;price_max&quot; AS &quot;final_row__price_max&quot;,
+    &quot;price_min&quot; AS &quot;final_row__price_min&quot;
+  FROM (
+    SELECT
+      CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;,
+      CAST(&quot;NAME&quot; AS TEXT) AS &quot;NAME&quot;,
+      CAST(&quot;PRICE_MIN&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MIN&quot;,
+      CAST(&quot;PRICE_MAX&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MAX&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;low&#x27;, &#x27;0.&#x27;, &#x27;100.&#x27;),
+      (&#x27;101&#x27;, &#x27;mid&#x27;, &#x27;100.&#x27;, &#x27;1000.&#x27;),
+      (&#x27;102&#x27;, &#x27;high&#x27;, &#x27;1000.&#x27;, &#x27;100000.&#x27;)) AS _source(&quot;BAND_ID&quot;, &quot;NAME&quot;, &quot;PRICE_MIN&quot;, &quot;PRICE_MAX&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mm1h1gn__w3 AS (
+  SELECT
+    &quot;BAND_ID&quot;
+  FROM UNNEST(CAST([CAST(100 AS BIGINT), CAST(101 AS BIGINT), CAST(102 AS BIGINT)] AS BIGINT[])) AS t(&quot;BAND_ID&quot;)
+), step_unnamed_feature_211zna__w0 AS (
+  SELECT
+    CAST([
+      CAST(CAST(&#x27;52.20&#x27; AS DECIMAL(4, 2)) AS DECIMAL(10, 2)),
+      CAST(CAST(&#x27;302.00&#x27; AS DECIMAL(5, 2)) AS DECIMAL(10, 2)),
+      CAST(CAST(&#x27;1200.05&#x27; AS DECIMAL(6, 2)) AS DECIMAL(10, 2))
+    ] AS DECIMAL(10, 2)[]) AS &quot;UNNAMED_FEATURE_211ZNA&quot;
+), step_band_id__w3 AS (
+  SELECT
+    CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;
+  FROM keys_unnamed_2mm1h1gn__w3
+), step_product_rows__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL OR &quot;UNNAMED_FEATURE_211ZNA&quot; IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(1, GREATEST(ARRAY_LENGTH(&quot;_FM_SHARED_1&quot;), ARRAY_LENGTH(&quot;UNNAMED_FEATURE_211ZNA&quot;))),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(&quot;UNNAMED_FEATURE_211ZNA&quot;, _fm_i)
+        )
+      ) AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2))[])
+    END AS &quot;PRODUCT_ROWS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_211zna__w0
+  ) AS step_unnamed_feature_211zna__w0
+), CTE_2_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_8A4C0032&quot;,
+    base2.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_8A4C0032&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_8A4C0032&quot;,
+    base2.&quot;PRODUCT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;,
+    LIST_EXTRACT(base2.&quot;PRODUCT_ROWS&quot;, base2.&quot;ordinality_num&quot;).&quot;product_id&quot; AS &quot;product_id&quot;,
+    LIST_EXTRACT(base2.&quot;PRODUCT_ROWS&quot;, base2.&quot;ordinality_num&quot;).&quot;price&quot; AS &quot;price&quot;
+  FROM (
+    SELECT
+      *,
+      UNNEST(GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;PRODUCT_ROWS&quot;), 0))) AS &quot;ordinality_num&quot;
+    FROM (
+      SELECT
+        ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_8A4C0032&quot;,
+        step_product_rows__w0.&quot;PRODUCT_ROWS&quot;
+      FROM step_product_rows__w0
+    ) AS base2
+  ) AS base2
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(ARG_MAX_NULL(
+      CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__name&quot; AS TEXT),
+      CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2))
+    ) FILTER(WHERE
+      (
+        CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_min&quot; AS DECIMAL(10, 2)) &lt;= CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2)))
+        ).&quot;price&quot; AS DECIMAL(10, 2))
+        AND CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2)))
+        ).&quot;price&quot; AS DECIMAL(10, 2)) &lt; CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2))
+      )) AS TEXT) AS &quot;PRICE_BAND&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;BAND_ID&quot; AS &quot;BAND_ID&quot;
+      FROM step_band_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2MM1H1GN&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_8A4C0032&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_8A4C0032&quot;,
+          ROW(&quot;product_id&quot;, &quot;price&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_2_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS &quot;source_BAND_DATA_QUERY&quot;
+    ON &quot;source_BAND_DATA_QUERY&quot;.&quot;BAND_ID&quot; = &quot;source_UNNAMED_2MM1H1GN&quot;.&quot;BAND_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot; AS &quot;PRICE_BAND&quot;
+  FROM CTE_3__w1
+), CTE_2__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;,
+    CASE
+      WHEN ANY_VALUE(unnested_data.&quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(LIST_TRANSFORM(
+          LIST_SORT(
+            ARRAY_AGG(
+              {&#x27;k0&#x27;: unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot;, &#x27;v&#x27;: ROW(unnested_data.&quot;product_id&quot;, unnested_data.&quot;price&quot;, inner_agg.&quot;PRICE_BAND&quot;)}
+            ) FILTER(WHERE
+              unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot; &gt; 0)
+          ),
+          LAMBDA _fm_e : _fm_e.v
+        ) AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2), &quot;price_band&quot; TEXT)[]),
+        CAST([] AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2), &quot;price_band&quot; TEXT)[])
+      )
+    END AS &quot;EXTEND_2N12DWRR&quot;
+  FROM CTE_2_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_2_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_8A4C0032&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      &quot;EXTEND_2N12DWRR&quot;,
+      LAMBDA _fm_x : ROW(_fm_x.&quot;product_id&quot;, _fm_x.&quot;price&quot;, _fm_x.&quot;price_band&quot;)
+    ) AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DECIMAL(10, 2), &quot;price_band&quot; TEXT)[]) AS &quot;ENRICHED&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;NAME&quot; AS &quot;final_row__name&quot;,
+    &quot;PRICE_MAX&quot; AS &quot;final_row__price_max&quot;,
+    &quot;PRICE_MIN&quot; AS &quot;final_row__price_min&quot;
+  FROM (
+    SELECT
+      CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;,
+      CAST(&quot;NAME&quot; AS VARCHAR) AS &quot;NAME&quot;,
+      CAST(&quot;PRICE_MIN&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MIN&quot;,
+      CAST(&quot;PRICE_MAX&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MAX&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;low&#x27;, &#x27;0.&#x27;, &#x27;100.&#x27;),
+      (&#x27;101&#x27;, &#x27;mid&#x27;, &#x27;100.&#x27;, &#x27;1000.&#x27;),
+      (&#x27;102&#x27;, &#x27;high&#x27;, &#x27;1000.&#x27;, &#x27;100000.&#x27;)) AS _source(&quot;BAND_ID&quot;, &quot;NAME&quot;, &quot;PRICE_MIN&quot;, &quot;PRICE_MAX&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mm1h1gn__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;
+  FROM (VALUES
+    (CAST(100 AS BIGINT)),
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT))) AS &quot;t&quot;(&quot;BAND_ID&quot;)
+), step_product_rows__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(CAST(&#x27;52.20&#x27; AS DECIMAL(4, 2)) AS DECIMAL(10, 2)),
+        CAST(CAST(&#x27;302.00&#x27; AS DECIMAL(5, 2)) AS DECIMAL(10, 2)),
+        CAST(CAST(&#x27;1200.05&#x27; AS DECIMAL(6, 2)) AS DECIMAL(10, 2))
+      ] AS DECIMAL(10, 2)[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;price&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(CAST(&#x27;52.20&#x27; AS DECIMAL(4, 2)) AS DECIMAL(10, 2)),
+              CAST(CAST(&#x27;302.00&#x27; AS DECIMAL(5, 2)) AS DECIMAL(10, 2)),
+              CAST(CAST(&#x27;1200.05&#x27; AS DECIMAL(6, 2)) AS DECIMAL(10, 2))
+            ] AS DECIMAL(10, 2)[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(CAST(&#x27;52.20&#x27; AS DECIMAL(4, 2)) AS DECIMAL(10, 2)),
+                CAST(CAST(&#x27;302.00&#x27; AS DECIMAL(5, 2)) AS DECIMAL(10, 2)),
+                CAST(CAST(&#x27;1200.05&#x27; AS DECIMAL(6, 2)) AS DECIMAL(10, 2))
+              ] AS DECIMAL(10, 2)[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;PRODUCT_ROWS&quot;
+), step_band_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;
+  FROM keys_unnamed_2mm1h1gn__w3
+), CTE_1_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_8A4C0032&quot;,
+    t.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_8A4C0032&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_8A4C0032&quot;,
+    base2.&quot;PRODUCT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;,
+    CAST(base2.&quot;PRODUCT_ROWS&quot;[t.&quot;ordinality_num&quot;] -&gt;&gt; &#x27;product_id&#x27; AS BIGINT) AS &quot;product_id&quot;,
+    CAST(base2.&quot;PRODUCT_ROWS&quot;[t.&quot;ordinality_num&quot;] -&gt;&gt; &#x27;price&#x27; AS DECIMAL(10, 2)) AS &quot;price&quot;
+  FROM (
+    SELECT
+      ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_8A4C0032&quot;,
+      step_product_rows__w0.&quot;PRODUCT_ROWS&quot;
+    FROM step_product_rows__w0
+  ) AS base2
+  LEFT JOIN GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(base2.&quot;PRODUCT_ROWS&quot;, 1), 0)) AS t(&quot;ordinality_num&quot;)
+    ON TRUE
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST((
+      ARRAY_AGG(
+        CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR) ORDER BY CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2)) DESC NULLS LAST
+      ) FILTER(WHERE
+        (
+          CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_min&quot; AS DECIMAL(10, 2)) &lt;= CAST((
+            CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS JSONB)
+          ) -&gt;&gt; &#x27;price&#x27; AS DECIMAL(10, 2))
+          AND CAST((
+            CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS JSONB)
+          ) -&gt;&gt; &#x27;price&#x27; AS DECIMAL(10, 2)) &lt; CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2))
+        ))
+    )[1] AS VARCHAR) AS &quot;PRICE_BAND&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;BAND_ID&quot; AS &quot;BAND_ID&quot;
+      FROM step_band_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2MM1H1GN&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_8A4C0032&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_8A4C0032&quot;,
+          JSONB_BUILD_OBJECT(&#x27;product_id&#x27;, &quot;product_id&quot;, &#x27;price&#x27;, &quot;price&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_1_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS &quot;source_BAND_DATA_QUERY&quot;
+    ON &quot;source_BAND_DATA_QUERY&quot;.&quot;BAND_ID&quot; = &quot;source_UNNAMED_2MM1H1GN&quot;.&quot;BAND_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_1_inner_agg__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot; AS &quot;PRICE_BAND&quot;
+  FROM CTE_3__w1
+), CTE_1__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;,
+    CASE
+      WHEN BOOL_AND(unnested_data.&quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          JSONB_BUILD_OBJECT(
+            &#x27;product_id&#x27;,
+            unnested_data.&quot;product_id&quot;,
+            &#x27;price&#x27;,
+            unnested_data.&quot;price&quot;,
+            &#x27;price_band&#x27;,
+            inner_agg.&quot;PRICE_BAND&quot;
+          ) ORDER BY unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot;
+        ) FILTER(WHERE
+          unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot; &gt; 0) AS JSONB[]),
+        CAST(ARRAY[] AS JSONB[])
+      )
+    END AS &quot;EXTEND_2N12DWRR&quot;
+  FROM CTE_1_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_1_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_8A4C0032&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;
+), step_enriched__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CASE
+      WHEN &quot;EXTEND_2N12DWRR&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;product_id&#x27; AS BIGINT),
+          &#x27;price&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;price&#x27; AS DECIMAL(10, 2)),
+          &#x27;price_band&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;price_band&#x27; AS VARCHAR)
+        )
+      FROM UNNEST(&quot;EXTEND_2N12DWRR&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS JSONB[]) AS &quot;ENRICHED&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  CASE
+    WHEN &quot;ENRICHED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;product_id&#x27;),
+          &#x27;price&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;price&#x27;),
+          &#x27;price_band&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;price_band&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ENRICHED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;,
+    &quot;price_max&quot; AS &quot;final_row__price_max&quot;,
+    &quot;price_min&quot; AS &quot;final_row__price_min&quot;
+  FROM (
+    SELECT
+      CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;,
+      CAST(&quot;NAME&quot; AS VARCHAR) AS &quot;NAME&quot;,
+      CAST(&quot;PRICE_MIN&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MIN&quot;,
+      CAST(&quot;PRICE_MAX&quot; AS DECIMAL(10, 2)) AS &quot;PRICE_MAX&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;low&#x27;, &#x27;0.&#x27;, &#x27;100.&#x27;),
+      (&#x27;101&#x27;, &#x27;mid&#x27;, &#x27;100.&#x27;, &#x27;1000.&#x27;),
+      (&#x27;102&#x27;, &#x27;high&#x27;, &#x27;1000.&#x27;, &#x27;100000.&#x27;)) AS _source(&quot;BAND_ID&quot;, &quot;NAME&quot;, &quot;PRICE_MIN&quot;, &quot;PRICE_MAX&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mm1h1gn__w3 AS (
+  SELECT
+    &quot;BAND_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(100 AS BIGINT), CAST(101 AS BIGINT), CAST(102 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;BAND_ID&quot;)
+), step_unnamed_feature_211zna__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(CAST(&#x27;52.20&#x27; AS DECIMAL(4, 2)) AS DECIMAL(10, 2)), CAST(CAST(&#x27;302.00&#x27; AS DECIMAL(5, 2)) AS DECIMAL(10, 2)), CAST(CAST(&#x27;1200.05&#x27; AS DECIMAL(6, 2)) AS DECIMAL(10, 2))] AS ARRAY(DECIMAL(10, 2))) AS &quot;UNNAMED_FEATURE_211ZNA&quot;
+), step_band_id__w3 AS (
+  SELECT
+    CAST(&quot;BAND_ID&quot; AS BIGINT) AS &quot;BAND_ID&quot;
+  FROM keys_unnamed_2mm1h1gn__w3
+), step_product_rows__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot; IS NULL OR &quot;UNNAMED_FEATURE_211ZNA&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(CARDINALITY(&quot;_FM_SHARED_1&quot;), CARDINALITY(&quot;UNNAMED_FEATURE_211ZNA&quot;)) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, GREATEST(CARDINALITY(&quot;_FM_SHARED_1&quot;), CARDINALITY(&quot;UNNAMED_FEATURE_211ZNA&quot;))),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_211ZNA&quot;, _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(product_id BIGINT, price DECIMAL(10, 2))))
+    END AS &quot;PRODUCT_ROWS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_211zna__w0
+  ) AS step_unnamed_feature_211zna__w0
+), CTE_2_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_8A4C0032&quot;,
+    t.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_8A4C0032&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_8A4C0032&quot;,
+    base2.&quot;PRODUCT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;,
+    IF(t.&quot;ordinality_num&quot; &gt; 0, ELEMENT_AT(base2.&quot;PRODUCT_ROWS&quot;, t.&quot;ordinality_num&quot;), NULL).product_id AS &quot;product_id&quot;,
+    IF(t.&quot;ordinality_num&quot; &gt; 0, ELEMENT_AT(base2.&quot;PRODUCT_ROWS&quot;, t.&quot;ordinality_num&quot;), NULL).price AS &quot;price&quot;
+  FROM (
+    SELECT
+      ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_8A4C0032&quot;,
+      step_product_rows__w0.&quot;PRODUCT_ROWS&quot;
+    FROM step_product_rows__w0
+  ) AS base2
+  LEFT JOIN UNNEST(SEQUENCE(0, COALESCE(CARDINALITY(base2.&quot;PRODUCT_ROWS&quot;), 0))) AS t(&quot;ordinality_num&quot;)
+    ON TRUE
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(MAX_BY(
+      CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__name&quot; AS VARCHAR),
+      CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2))
+    ) FILTER(WHERE
+      (
+        CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_min&quot; AS DECIMAL(10, 2)) &lt;= CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS ROW(product_id BIGINT, price DECIMAL(10, 2)))
+        ).&quot;price&quot; AS DECIMAL(10, 2))
+        AND CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS ROW(product_id BIGINT, price DECIMAL(10, 2)))
+        ).&quot;price&quot; AS DECIMAL(10, 2)) &lt; CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS DECIMAL(10, 2))
+      )) AS VARCHAR) AS &quot;PRICE_BAND&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;BAND_ID&quot; AS &quot;BAND_ID&quot;
+      FROM step_band_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2MM1H1GN&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_8A4C0032&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_8A4C0032&quot;,
+          ROW(&quot;product_id&quot;, &quot;price&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_2_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS &quot;source_BAND_DATA_QUERY&quot;
+    ON &quot;source_BAND_DATA_QUERY&quot;.&quot;BAND_ID&quot; = &quot;source_UNNAMED_2MM1H1GN&quot;.&quot;BAND_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot; AS &quot;PRICE_BAND&quot;
+  FROM CTE_3__w1
+), CTE_2__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;,
+    CASE
+      WHEN ARBITRARY(unnested_data.&quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          ROW(unnested_data.&quot;product_id&quot;, unnested_data.&quot;price&quot;, inner_agg.&quot;PRICE_BAND&quot;) ORDER BY unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot;
+        ) FILTER(WHERE
+          unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot; &gt; 0) AS ARRAY(ROW(product_id BIGINT, price DECIMAL(10, 2), price_band VARCHAR))),
+        CAST(ARRAY[] AS ARRAY(ROW(product_id BIGINT, price DECIMAL(10, 2), price_band VARCHAR)))
+      )
+    END AS &quot;EXTEND_2N12DWRR&quot;
+  FROM CTE_2_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_2_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_8A4C0032&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      &quot;EXTEND_2N12DWRR&quot;,
+      _fm_x -&gt; ROW(_fm_x.&quot;product_id&quot;, _fm_x.&quot;price&quot;, _fm_x.&quot;price_band&quot;)
+    ) AS ARRAY(ROW(product_id BIGINT, price DECIMAL(10, 2), price_band VARCHAR))) AS &quot;ENRICHED&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;NAME&quot;) AS &quot;final_row__name&quot;,
+    toNullable(&quot;PRICE_MAX&quot;) AS &quot;final_row__price_max&quot;,
+    toNullable(&quot;PRICE_MIN&quot;) AS &quot;final_row__price_min&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;BAND_ID&quot; AS Nullable(Int64)) AS &quot;BAND_ID&quot;,
+      CAST(_source.&quot;NAME&quot; AS Nullable(String)) AS &quot;NAME&quot;,
+      CAST(_source.&quot;PRICE_MIN&quot; AS Nullable(Decimal(10, 2))) AS &quot;PRICE_MIN&quot;,
+      CAST(_source.&quot;PRICE_MAX&quot; AS Nullable(Decimal(10, 2))) AS &quot;PRICE_MAX&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;BAND_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;NAME&quot;,
+        tupleElement(_fm_t, 3) AS &quot;PRICE_MIN&quot;,
+        tupleElement(_fm_t, 4) AS &quot;PRICE_MAX&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;100&#x27;, &#x27;low&#x27;, &#x27;0.&#x27;, &#x27;100.&#x27;),
+              tuple(&#x27;101&#x27;, &#x27;mid&#x27;, &#x27;100.&#x27;, &#x27;1000.&#x27;),
+              tuple(&#x27;102&#x27;, &#x27;high&#x27;, &#x27;1000.&#x27;, &#x27;100000.&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2mm1h1gn__w3 AS (
+  SELECT
+    &quot;BAND_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(100 AS Nullable(Int64)),
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;BAND_ID&quot;
+  ) AS t
+), step_unnamed_feature_211zna__w0 AS (
+  SELECT
+    CAST([
+      CAST(CAST(&#x27;52.20&#x27; AS Nullable(Decimal(4, 2))) AS Nullable(Decimal(10, 2))),
+      CAST(CAST(&#x27;302.00&#x27; AS Nullable(Decimal(5, 2))) AS Nullable(Decimal(10, 2))),
+      CAST(CAST(&#x27;1200.05&#x27; AS Nullable(Decimal(6, 2))) AS Nullable(Decimal(10, 2)))
+    ] AS Array(Nullable(Decimal(10, 2)))) AS &quot;UNNAMED_FEATURE_211ZNA&quot;
+), step_band_id__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2mm1h1gn__w3.&quot;BAND_ID&quot; AS Nullable(Int64)) AS &quot;BAND_ID&quot;
+  FROM keys_unnamed_2mm1h1gn__w3
+), step_product_rows__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_211ZNA&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(
+            CAST([
+              CAST(1 AS Nullable(Int64)),
+              CAST(2 AS Nullable(Int64)),
+              CAST(3 AS Nullable(Int64))
+            ] AS Array(Nullable(Int64))),
+            _fm_i
+          ),
+          arrayElementOrNull(
+            CAST(
+              &quot;UNNAMED_FEATURE_211ZNA&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_211ZNA&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              GREATEST(
+                LENGTH(
+                  CAST([
+                    CAST(1 AS Nullable(Int64)),
+                    CAST(2 AS Nullable(Int64)),
+                    CAST(3 AS Nullable(Int64))
+                  ] AS Array(Nullable(Int64)))
+                ),
+                LENGTH(
+                  CAST(
+                    &quot;UNNAMED_FEATURE_211ZNA&quot;,
+                    replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_211ZNA&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)))))) AS Array(Nullable(Tuple(product_id Nullable(Int64), price Nullable(Decimal(10, 2))))))
+    END AS &quot;PRODUCT_ROWS&quot;
+  FROM step_unnamed_feature_211zna__w0
+), CTE_2_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_8A4C0032&quot;,
+    &quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_8A4C0032&quot;,
+    CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS &quot;COMPOSITE_KEY_8A4C0032&quot;,
+    CAST(base2.&quot;PRODUCT_ROWS&quot; IS NULL AS Nullable(Bool)) AS &quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;,
+    CAST(
+      base2.&quot;PRODUCT_ROWS&quot;,
+      replaceRegexpOne(toTypeName(base2.&quot;PRODUCT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )[&quot;ordinality_num&quot;].product_id AS &quot;product_id&quot;,
+    CAST(
+      base2.&quot;PRODUCT_ROWS&quot;,
+      replaceRegexpOne(toTypeName(base2.&quot;PRODUCT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )[&quot;ordinality_num&quot;].price AS &quot;price&quot;
+  FROM (
+    SELECT
+      CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS &quot;UNIQUE_ID_8A4C0032&quot;,
+      step_product_rows__w0.&quot;PRODUCT_ROWS&quot;
+    FROM step_product_rows__w0
+  ) AS base2
+  LEFT ARRAY JOIN range(
+    0,
+    COALESCE(
+      LENGTH(
+        CAST(
+          base2.&quot;PRODUCT_ROWS&quot;,
+          replaceRegexpOne(toTypeName(base2.&quot;PRODUCT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ),
+      0
+    ) + 1
+  ) AS &quot;ordinality_num&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS Nullable(Int64)) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(tupleElement(
+      argMax(
+        tuple(CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__name&quot; AS Nullable(String))),
+        CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS Nullable(Decimal(10, 2)))
+      ) FILTER(WHERE
+        (
+          CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_min&quot; AS Nullable(Decimal(10, 2))) &lt;= CAST((
+            CAST(CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2))))) AS Nullable(Tuple(product_id Nullable(Int64), price Nullable(Decimal(10, 2)))))
+          ).&quot;price&quot; AS Nullable(Decimal(10, 2)))
+          AND CAST((
+            CAST(CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2))))) AS Nullable(Tuple(product_id Nullable(Int64), price Nullable(Decimal(10, 2)))))
+          ).&quot;price&quot; AS Nullable(Decimal(10, 2))) &lt; CAST(&quot;source_BAND_DATA_QUERY&quot;.&quot;final_row__price_max&quot; AS Nullable(Decimal(10, 2)))
+        )),
+      1
+    ) AS Nullable(String)) AS &quot;PRICE_BAND&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;BAND_ID&quot; AS &quot;BAND_ID&quot;
+      FROM step_band_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2MM1H1GN&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_8A4C0032&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_8A4C0032&quot;,
+          tuple(&quot;product_id&quot;, &quot;price&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_2_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_BAND_DATA_QUERY__w2&quot; AS &quot;source_BAND_DATA_QUERY&quot;
+    ON &quot;source_BAND_DATA_QUERY&quot;.&quot;BAND_ID&quot; = &quot;source_UNNAMED_2MM1H1GN&quot;.&quot;BAND_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS Nullable(Int64))
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;PRICE_BAND&quot; AS &quot;PRICE_BAND&quot;
+  FROM CTE_3__w1
+), CTE_2__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;,
+    CASE
+      WHEN any(unnested_data.&quot;UNIQUE_ID_8A4C0032_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+            groupArrayIf(
+              tuple(
+                tuple(unnested_data.&quot;product_id&quot;, unnested_data.&quot;price&quot;, inner_agg.&quot;PRICE_BAND&quot;),
+                isNull(unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot;),
+                unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot;
+              ),
+              unnested_data.&quot;ORDINALITY_NUMBER_8A4C0032&quot; &gt; 0
+            )
+          )
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)), Nullable(String))))) AS Array(
+          Nullable(Tuple(
+            product_id Nullable(Int64),
+            price Nullable(Decimal(10, 2)),
+            price_band Nullable(String)
+          ))
+        )),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)), Nullable(String))))) AS Array(
+          Nullable(Tuple(
+            product_id Nullable(Int64),
+            price Nullable(Decimal(10, 2)),
+            price_band Nullable(String)
+          ))
+        ))
+      )
+    END AS &quot;EXTEND_2N12DWRR&quot;
+  FROM CTE_2_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_2_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_8A4C0032&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_8A4C0032&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;EXTEND_2N12DWRR&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; CAST(
+          tuple(_fm_x.&quot;product_id&quot;, _fm_x.&quot;price&quot;, _fm_x.&quot;price_band&quot;),
+          concat(
+            &#x27;Tuple(&#x27;,
+            &#x27;`product_id` &#x27;,
+            toTypeName(_fm_x.&quot;product_id&quot;),
+            &#x27;, `price` &#x27;,
+            toTypeName(_fm_x.&quot;price&quot;),
+            &#x27;, `price_band` &#x27;,
+            toTypeName(_fm_x.&quot;price_band&quot;),
+            &#x27;)&#x27;
+          )
+        ),
+        CAST(
+          &quot;EXTEND_2N12DWRR&quot;,
+          replaceRegexpOne(toTypeName(&quot;EXTEND_2N12DWRR&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)), Nullable(String))))) AS Array(
+        Nullable(Tuple(
+          product_id Nullable(Int64),
+          price Nullable(Decimal(10, 2)),
+          price_band Nullable(String)
+        ))
+      ))
+    END AS &quot;ENRICHED&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_band_data_query__w2&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;,
+    &quot;price_max&quot; as &quot;final_row__price_max&quot;,
+    &quot;price_min&quot; as &quot;final_row__price_min&quot;
+  from (
+    select
+      cast(&quot;band_id&quot; as bigint) as &quot;band_id&quot;,
+      cast(&quot;name&quot; as varchar) as &quot;name&quot;,
+      cast(&quot;price_min&quot; as decimal(10, 2)) as &quot;price_min&quot;,
+      cast(&quot;price_max&quot; as decimal(10, 2)) as &quot;price_max&quot;
+    from (values
+      (&#x27;100&#x27;, &#x27;low&#x27;, &#x27;0.&#x27;, &#x27;100.&#x27;),
+      (&#x27;101&#x27;, &#x27;mid&#x27;, &#x27;100.&#x27;, &#x27;1000.&#x27;),
+      (&#x27;102&#x27;, &#x27;high&#x27;, &#x27;1000.&#x27;, &#x27;100000.&#x27;)) as _source(&quot;band_id&quot;, &quot;name&quot;, &quot;price_min&quot;, &quot;price_max&quot;)
+  ) as _wrapped
+), keys_unnamed_2mm1h1gn__w3 as (
+  select
+    &quot;band_id&quot;
+  from (
+    select
+      unnest(make_array(cast(100 as bigint), cast(101 as bigint), cast(102 as bigint))) as &quot;band_id&quot;
+  ) as t
+), step_product_rows__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;product_id&#x27;),
+      array_to_structs(
+        make_array(
+          cast(cast(&#x27;52.20&#x27; as decimal(4, 2)) as decimal(10, 2)),
+          cast(cast(&#x27;302.00&#x27; as decimal(5, 2)) as decimal(10, 2)),
+          cast(cast(&#x27;1200.05&#x27; as decimal(6, 2)) as decimal(10, 2))
+        ),
+        &#x27;price&#x27;
+      )
+    ) as &quot;product_rows&quot;
+), step_band_id__w3 as (
+  select
+    cast(&quot;band_id&quot; as bigint) as &quot;band_id&quot;
+  from keys_unnamed_2mm1h1gn__w3
+), cte_1_unnested_data__w0 as (
+  select
+    &quot;unique_id_8a4c0032&quot;,
+    &quot;ordinality_number_8a4c0032&quot;,
+    row_number() over (order by &quot;unique_id_8a4c0032&quot;, &quot;ordinality_number_8a4c0032&quot;) as composite_key_8a4c0032,
+    &quot;unique_id_8a4c0032_base_null&quot;,
+    &quot;product_id&quot;,
+    &quot;price&quot;
+  from (
+    select
+      base2_1.&quot;unique_id_8a4c0032&quot;,
+      0 as ordinality_number_8a4c0032,
+      base2_1.&quot;product_rows&quot; is null as &quot;unique_id_8a4c0032_base_null&quot;,
+      cast(null as bigint) as &quot;product_id&quot;,
+      cast(null as decimal(10, 2)) as &quot;price&quot;
+    from (
+      select
+        row_number() over () as &quot;unique_id_8a4c0032&quot;,
+        step_product_rows__w0.&quot;product_rows&quot;
+      from step_product_rows__w0
+    ) as base2_1
+    union all
+    select
+      &quot;unique_id_8a4c0032&quot;,
+      &quot;ordinality_num&quot; as ordinality_number_8a4c0032,
+      &quot;unique_id_8a4c0032_base_null&quot;,
+      &quot;product_id&quot;,
+      &quot;price&quot;
+    from (
+      select
+        &quot;unique_id_8a4c0032&quot;,
+        &quot;ordinality_num&quot;,
+        &quot;unique_id_8a4c0032_base_null&quot;,
+        extract_field(
+          array_element(&quot;product_rows&quot;, cast(&quot;ordinality_num&quot; as int)),
+          named_struct(&#x27;product_id&#x27;, &#x27;_&#x27;)
+        ) as &quot;product_id&quot;,
+        extract_field(
+          array_element(&quot;product_rows&quot;, cast(&quot;ordinality_num&quot; as int)),
+          named_struct(&#x27;price&#x27;, &#x27;_&#x27;)
+        ) as &quot;price&quot;
+      from (
+        select
+          base2_2.&quot;unique_id_8a4c0032&quot;,
+          base2_2.&quot;product_rows&quot;,
+          base2_2.&quot;product_rows&quot; is null as &quot;unique_id_8a4c0032_base_null&quot;,
+          unnest(generate_series(1, cast(coalesce(array_length(base2_2.&quot;product_rows&quot;, 1), 0) as int))) as &quot;ordinality_num&quot;
+        from (
+          select
+            row_number() over () as &quot;unique_id_8a4c0032&quot;,
+            step_product_rows__w0.&quot;product_rows&quot;
+          from step_product_rows__w0
+        ) as base2_2
+      ) as _u
+    ) as unnested
+  ) as _unioned
+), source_external_with_bindings_bw1e6z6v__w1 as (
+  select
+    &quot;source_unnamed_2mm1h1gn&quot;.&quot;band_id&quot; as &quot;band_id&quot;, /*  */
+    &quot;source_unnamed_2ns31hna&quot;.&quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    &quot;source_unnamed_2ns31hna&quot;.&quot;base&quot; as &quot;base&quot;,
+    &quot;source_band_data_query&quot;.&quot;final_row__name&quot; as &quot;unnamed_feature_p6gp1q&quot;,
+    &quot;source_band_data_query&quot;.&quot;final_row__price_max&quot; as &quot;unnamed_feature_2m46z5&quot;,
+    &quot;source_band_data_query&quot;.&quot;final_row__price_min&quot; as &quot;unnamed_feature_2qxfnc&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;band_id&quot; as &quot;band_id&quot;
+      from step_band_id__w3
+    ) as _distinct_keys_1
+  ) as &quot;source_unnamed_2mm1h1gn&quot;
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        t2.&quot;composite_key_8a4c0032&quot; as &quot;unnested_data_id&quot;,
+        t2.&quot;base_row&quot; as &quot;base&quot;
+      from (
+        select
+          &quot;composite_key_8a4c0032&quot;,
+          named_struct(&#x27;product_id&#x27;, &quot;product_id&quot;, &#x27;price&#x27;, &quot;price&quot;) as &quot;base_row&quot;
+        from cte_1_unnested_data__w0
+      ) as t2
+    ) as _distinct_keys_2
+  ) as &quot;source_unnamed_2ns31hna&quot;
+  left join &quot;_fm_isolated_band_data_query__w2&quot; as &quot;source_band_data_query&quot;
+    on &quot;source_band_data_query&quot;.&quot;band_id&quot; = &quot;source_unnamed_2mm1h1gn&quot;.&quot;band_id&quot;
+), step_band_id__w1 as (
+  select
+    cast(&quot;band_id&quot; as bigint) as &quot;band_id&quot;,
+    &quot;base&quot; as &quot;base&quot;,
+    cast(&quot;unnamed_feature_2m46z5&quot; as decimal(10, 2)) as &quot;unnamed_feature_2m46z5&quot;,
+    cast(&quot;unnamed_feature_2qxfnc&quot; as decimal(10, 2)) as &quot;unnamed_feature_2qxfnc&quot;,
+    cast(&quot;unnamed_feature_p6gp1q&quot; as varchar) as &quot;unnamed_feature_p6gp1q&quot;,
+    cast(&quot;unnested_data_id&quot; as bigint) as &quot;unnested_data_id&quot;
+  from source_external_with_bindings_bw1e6z6v__w1
+), step_unnamed_feature_2xk38b__w1 as (
+  select
+    (
+      &quot;unnamed_feature_2qxfnc&quot; &lt;= &quot;base&quot;[&#x27;price&#x27;]
+      and &quot;base&quot;[&#x27;price&#x27;] &lt; &quot;unnamed_feature_2m46z5&quot;
+    ) as &quot;unnamed_feature_2xk38b&quot;,
+    &quot;unnamed_feature_2m46z5&quot;,
+    &quot;unnamed_feature_p6gp1q&quot;,
+    &quot;unnested_data_id&quot;
+  from step_band_id__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    cast(first_value(
+      case when &quot;unnamed_feature_2xk38b&quot; then &quot;unnamed_feature_p6gp1q&quot; else null end order by case when &quot;unnamed_feature_2xk38b&quot; then &quot;unnamed_feature_2m46z5&quot; else null end desc nulls last
+    ) as varchar) as &quot;price_band&quot;
+  from step_unnamed_feature_2xk38b__w1
+  group by
+    &quot;unnested_data_id&quot;
+), cte_3__w1 as (
+  select
+    &quot;unnested_data_id&quot;,
+    &quot;price_band&quot;
+  from cte_3_aggregation__w1
+), cte_1_inner_agg__w0 as (
+  select
+    &quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    &quot;price_band&quot; as &quot;price_band&quot;
+  from cte_3__w1
+), cte_1__w0 as (
+  select
+    unnested_data.&quot;unique_id_8a4c0032&quot;,
+    case
+      when first_value(unnested_data.&quot;unique_id_8a4c0032_base_null&quot;) ignore nulls
+      then null
+      else coalesce(
+        extract_field(
+          array_sort(
+            array_agg(
+              named_struct(
+                &#x27;k0_0&#x27;,
+                unnested_data.&quot;ordinality_number_8a4c0032&quot;,
+                &#x27;v_0&#x27;,
+                case
+                  when unnested_data.&quot;ordinality_number_8a4c0032&quot; &gt; 0
+                  then named_struct(
+                    &#x27;product_id&#x27;,
+                    unnested_data.&quot;product_id&quot;,
+                    &#x27;price&#x27;,
+                    unnested_data.&quot;price&quot;,
+                    &#x27;price_band&#x27;,
+                    inner_agg.&quot;price_band&quot;
+                  )
+                  else null
+                end
+              )
+            ) filter(where
+              (case
+                when unnested_data.&quot;ordinality_number_8a4c0032&quot; &gt; 0
+                then named_struct(
+                  &#x27;product_id&#x27;,
+                  unnested_data.&quot;product_id&quot;,
+                  &#x27;price&#x27;,
+                  unnested_data.&quot;price&quot;,
+                  &#x27;price_band&#x27;,
+                  inner_agg.&quot;price_band&quot;
+                )
+                else null
+              end is not null)),
+            &#x27;ASC&#x27;,
+            &#x27;NULLS LAST&#x27;
+          ),
+          named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+        ),
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;product_id&#x27;,
+              cast(null as bigint),
+              &#x27;price&#x27;,
+              cast(null as decimal(10, 2)),
+              &#x27;price_band&#x27;,
+              cast(null as varchar)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;extend_2n12dwrr&quot;
+  from cte_1_unnested_data__w0 as unnested_data
+  left join cte_1_inner_agg__w0 as inner_agg
+    on unnested_data.&quot;composite_key_8a4c0032&quot; = inner_agg.&quot;unnested_data_id&quot;
+  group by
+    unnested_data.&quot;unique_id_8a4c0032&quot;
+), step_enriched__w0 as (
+  select
+    extract_field(&quot;extend_2n12dwrr&quot;, &quot;_fm_shared_1&quot;, &quot;_fm_shared_1&quot;) as &quot;enriched&quot;
+  from (
+    select
+      *,
+      named_struct(&#x27;product_id&#x27;, &#x27;_&#x27;, &#x27;price&#x27;, &#x27;_&#x27;, &#x27;price_band&#x27;, &#x27;_&#x27;) as &quot;_fm_shared_1&quot;
+    from cte_1__w0
+  ) as cte_1__w0
+)
+select
+  &quot;enriched&quot; as &quot;enriched&quot;
+from step_enriched__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_extend_on_as_of"><h2>help_extend_on_as_of</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/extend_on.slt#002.help_extend_on_as_of</code>; tags: extend_on, non_equi_join, as_of_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_rows := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT) AS account_id,
+        ARRAY(TIMESTAMP &#x27;2024-06-15 12:00:00&#x27;, TIMESTAMP &#x27;2024-06-20 12:00:00&#x27;) AS ref_ts
+    ),
+    events := ENTITY(),
+    event_id := INPUT(BIGINT#events),
+    event_data := INLINE_COLUMNS(
+        event_id BIGINT#events BIND TO event_id,
+        account_id BIGINT#accounts,
+        event_ts TIMESTAMP,
+        status VARCHAR
+        FROM CSV(
+            event_id,account_id,event_ts,status
+            1,1,2024-06-01 10:00:00,new
+            2,1,2024-06-10 10:00:00,active
+            3,1,2024-06-20 10:00:00,paused
+            4,2,2024-06-05 10:00:00,new
+            5,2,2024-06-25 10:00:00,active
+        )
+    ),
+    enriched := EXTEND(
+        account_rows
+        WITH MAX_BY(EVENT_DATA[STATUS], EVENT_DATA[EVENT_TS]) AS last_status
+        ON EVENT_DATA[ACCOUNT_ID] = BASE[ACCOUNT_ID]
+           AND EVENT_DATA[EVENT_TS] &lt;= BASE[REF_TS]
+    )
+RETURN
+    enriched
+FOR
+    NESTED event_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ENRICHED <span class=muted>Q</span></th></tr><tr><td>[{account_id: 1, ref_ts: 2024-06-15T12:00:00, last_status: active}, {account_id: 2, ref_ts: 2024-06-20T12:00:00, last_status: new}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;status&quot; AS &quot;final_row__status&quot;,
+    &quot;event_ts&quot; AS &quot;final_row__event_ts&quot;,
+    &quot;account_id&quot; AS &quot;final_row__account_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CAST(&quot;EVENT_TS&quot; AS TIMESTAMP(3)) AS &quot;EVENT_TS&quot;,
+      CAST(&quot;STATUS&quot; AS TEXT) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-06-01 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-06-10 10:00:00&#x27;, &#x27;active&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-06-20 10:00:00&#x27;, &#x27;paused&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;2024-06-05 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;2024-06-25 10:00:00&#x27;, &#x27;active&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;ACCOUNT_ID&quot;, &quot;EVENT_TS&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jccg664__w3 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENT_ID&quot;)
+), step_account_rows__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST([
+        CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+      ] AS TIMESTAMP(3)[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3))[])
+    END AS &quot;ACCOUNT_ROWS&quot;
+), step_event_id__w3 AS (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;
+  FROM keys_unnamed_2jccg664__w3
+), CTE_1_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    base2.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_2A5D3CA6&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+    base2.&quot;ACCOUNT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;,
+    LIST_EXTRACT(base2.&quot;ACCOUNT_ROWS&quot;, base2.&quot;ordinality_num&quot;).&quot;account_id&quot; AS &quot;account_id&quot;,
+    LIST_EXTRACT(base2.&quot;ACCOUNT_ROWS&quot;, base2.&quot;ordinality_num&quot;).&quot;ref_ts&quot; AS &quot;ref_ts&quot;
+  FROM (
+    SELECT
+      *,
+      UNNEST(GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;ACCOUNT_ROWS&quot;), 0))) AS &quot;ordinality_num&quot;
+    FROM (
+      SELECT
+        ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_2A5D3CA6&quot;,
+        step_account_rows__w0.&quot;ACCOUNT_ROWS&quot;
+      FROM step_account_rows__w0
+    ) AS base2
+  ) AS base2
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(ARG_MAX_NULL(
+      CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__status&quot; AS TEXT),
+      CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3))
+    ) FILTER(WHERE
+      (
+        CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__account_id&quot; AS BIGINT) = CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3)))
+        ).&quot;account_id&quot; AS BIGINT)
+        AND CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3)) &lt;= CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3)))
+        ).&quot;ref_ts&quot; AS TIMESTAMP(3))
+      )) AS TEXT) AS &quot;LAST_STATUS&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+      FROM step_event_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2JCCG664&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_2A5D3CA6&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+          ROW(&quot;account_id&quot;, &quot;ref_ts&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_1_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS &quot;source_EVENT_DATA_QUERY&quot;
+    ON &quot;source_EVENT_DATA_QUERY&quot;.&quot;EVENT_ID&quot; = &quot;source_UNNAMED_2JCCG664&quot;.&quot;EVENT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_1_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot; AS &quot;LAST_STATUS&quot;
+  FROM CTE_3__w1
+), CTE_1__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    CASE
+      WHEN ANY_VALUE(unnested_data.&quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(LIST_TRANSFORM(
+          LIST_SORT(
+            ARRAY_AGG(
+              {&#x27;k0&#x27;: unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot;, &#x27;v&#x27;: ROW(unnested_data.&quot;account_id&quot;, unnested_data.&quot;ref_ts&quot;, inner_agg.&quot;LAST_STATUS&quot;)}
+            ) FILTER(WHERE
+              unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot; &gt; 0)
+          ),
+          LAMBDA _fm_e : _fm_e.v
+        ) AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3), &quot;last_status&quot; TEXT)[]),
+        CAST([] AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3), &quot;last_status&quot; TEXT)[])
+      )
+    END AS &quot;EXTEND_WMMP116C&quot;
+  FROM CTE_1_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_1_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_2A5D3CA6&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      &quot;EXTEND_WMMP116C&quot;,
+      LAMBDA _fm_x : ROW(_fm_x.&quot;account_id&quot;, _fm_x.&quot;ref_ts&quot;, _fm_x.&quot;last_status&quot;)
+    ) AS STRUCT(&quot;account_id&quot; BIGINT, &quot;ref_ts&quot; TIMESTAMP(3), &quot;last_status&quot; TEXT)[]) AS &quot;ENRICHED&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;STATUS&quot; AS &quot;final_row__status&quot;,
+    &quot;EVENT_TS&quot; AS &quot;final_row__event_ts&quot;,
+    &quot;ACCOUNT_ID&quot; AS &quot;final_row__account_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CAST(&quot;EVENT_TS&quot; AS TIMESTAMP(3)) AS &quot;EVENT_TS&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-06-01 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-06-10 10:00:00&#x27;, &#x27;active&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-06-20 10:00:00&#x27;, &#x27;paused&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;2024-06-05 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;2024-06-25 10:00:00&#x27;, &#x27;active&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;ACCOUNT_ID&quot;, &quot;EVENT_TS&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jccg664__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;EVENT_ID&quot;)
+), step_account_rows__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+      ] AS TIMESTAMP(3)[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;account_id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;ref_ts&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ACCOUNT_ROWS&quot;
+), step_event_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;
+  FROM keys_unnamed_2jccg664__w3
+), CTE_1_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    t.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_2A5D3CA6&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+    base2.&quot;ACCOUNT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;,
+    CAST(base2.&quot;ACCOUNT_ROWS&quot;[t.&quot;ordinality_num&quot;] -&gt;&gt; &#x27;account_id&#x27; AS BIGINT) AS &quot;account_id&quot;,
+    CAST(base2.&quot;ACCOUNT_ROWS&quot;[t.&quot;ordinality_num&quot;] -&gt;&gt; &#x27;ref_ts&#x27; AS TIMESTAMP(3)) AS &quot;ref_ts&quot;
+  FROM (
+    SELECT
+      ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_2A5D3CA6&quot;,
+      step_account_rows__w0.&quot;ACCOUNT_ROWS&quot;
+    FROM step_account_rows__w0
+  ) AS base2
+  LEFT JOIN GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(base2.&quot;ACCOUNT_ROWS&quot;, 1), 0)) AS t(&quot;ordinality_num&quot;)
+    ON TRUE
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST((
+      ARRAY_AGG(
+        CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) ORDER BY CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3)) DESC NULLS LAST
+      ) FILTER(WHERE
+        (
+          CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__account_id&quot; AS BIGINT) = CAST((
+            CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS JSONB)
+          ) -&gt;&gt; &#x27;account_id&#x27; AS BIGINT)
+          AND CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3)) &lt;= CAST((
+            CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS JSONB)
+          ) -&gt;&gt; &#x27;ref_ts&#x27; AS TIMESTAMP(3))
+        ))
+    )[1] AS VARCHAR) AS &quot;LAST_STATUS&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+      FROM step_event_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2JCCG664&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_2A5D3CA6&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+          JSONB_BUILD_OBJECT(&#x27;account_id&#x27;, &quot;account_id&quot;, &#x27;ref_ts&#x27;, &quot;ref_ts&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_1_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS &quot;source_EVENT_DATA_QUERY&quot;
+    ON &quot;source_EVENT_DATA_QUERY&quot;.&quot;EVENT_ID&quot; = &quot;source_UNNAMED_2JCCG664&quot;.&quot;EVENT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_1_inner_agg__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot; AS &quot;LAST_STATUS&quot;
+  FROM CTE_3__w1
+), CTE_1__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    CASE
+      WHEN BOOL_AND(unnested_data.&quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          JSONB_BUILD_OBJECT(
+            &#x27;account_id&#x27;,
+            unnested_data.&quot;account_id&quot;,
+            &#x27;ref_ts&#x27;,
+            unnested_data.&quot;ref_ts&quot;,
+            &#x27;last_status&#x27;,
+            inner_agg.&quot;LAST_STATUS&quot;
+          ) ORDER BY unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot;
+        ) FILTER(WHERE
+          unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot; &gt; 0) AS JSONB[]),
+        CAST(ARRAY[] AS JSONB[])
+      )
+    END AS &quot;EXTEND_WMMP116C&quot;
+  FROM CTE_1_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_1_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_2A5D3CA6&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;
+), step_enriched__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CASE
+      WHEN &quot;EXTEND_WMMP116C&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;account_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;account_id&#x27; AS BIGINT),
+          &#x27;ref_ts&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;ref_ts&#x27; AS TIMESTAMP(3)),
+          &#x27;last_status&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;last_status&#x27; AS VARCHAR)
+        )
+      FROM UNNEST(&quot;EXTEND_WMMP116C&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS JSONB[]) AS &quot;ENRICHED&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  CASE
+    WHEN &quot;ENRICHED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;account_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;account_id&#x27;),
+          &#x27;ref_ts&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;ref_ts&#x27;),
+          &#x27;last_status&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;last_status&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ENRICHED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;status&quot; AS &quot;final_row__status&quot;,
+    &quot;event_ts&quot; AS &quot;final_row__event_ts&quot;,
+    &quot;account_id&quot; AS &quot;final_row__account_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CAST(REPLACE(&quot;EVENT_TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;EVENT_TS&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-06-01 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-06-10 10:00:00&#x27;, &#x27;active&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-06-20 10:00:00&#x27;, &#x27;paused&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;2024-06-05 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;2024-06-25 10:00:00&#x27;, &#x27;active&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;ACCOUNT_ID&quot;, &quot;EVENT_TS&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jccg664__w3 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENT_ID&quot;)
+), step_account_rows__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      OR CAST(ARRAY[CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3))) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))),
+          CARDINALITY(
+            CAST(ARRAY[CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3)))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))),
+              CARDINALITY(
+                CAST(ARRAY[CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3)))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT)), _fm_i),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(&#x27;2024-06-15 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-06-20 12:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3))),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(account_id BIGINT, ref_ts TIMESTAMP(3))))
+    END AS &quot;ACCOUNT_ROWS&quot;
+), step_event_id__w3 AS (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;
+  FROM keys_unnamed_2jccg664__w3
+), CTE_1_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    t.&quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_2A5D3CA6&quot;,
+    ROW_NUMBER() OVER () AS &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+    base2.&quot;ACCOUNT_ROWS&quot; IS NULL AS &quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;,
+    IF(t.&quot;ordinality_num&quot; &gt; 0, ELEMENT_AT(base2.&quot;ACCOUNT_ROWS&quot;, t.&quot;ordinality_num&quot;), NULL).account_id AS &quot;account_id&quot;,
+    IF(t.&quot;ordinality_num&quot; &gt; 0, ELEMENT_AT(base2.&quot;ACCOUNT_ROWS&quot;, t.&quot;ordinality_num&quot;), NULL).ref_ts AS &quot;ref_ts&quot;
+  FROM (
+    SELECT
+      ROW_NUMBER() OVER () AS &quot;UNIQUE_ID_2A5D3CA6&quot;,
+      step_account_rows__w0.&quot;ACCOUNT_ROWS&quot;
+    FROM step_account_rows__w0
+  ) AS base2
+  LEFT JOIN UNNEST(SEQUENCE(0, COALESCE(CARDINALITY(base2.&quot;ACCOUNT_ROWS&quot;), 0))) AS t(&quot;ordinality_num&quot;)
+    ON TRUE
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(MAX_BY(
+      CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR),
+      CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3))
+    ) FILTER(WHERE
+      (
+        CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__account_id&quot; AS BIGINT) = CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS ROW(account_id BIGINT, ref_ts TIMESTAMP(3)))
+        ).&quot;account_id&quot; AS BIGINT)
+        AND CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS TIMESTAMP(3)) &lt;= CAST((
+          CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS ROW(account_id BIGINT, ref_ts TIMESTAMP(3)))
+        ).&quot;ref_ts&quot; AS TIMESTAMP(3))
+      )) AS VARCHAR) AS &quot;LAST_STATUS&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+      FROM step_event_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2JCCG664&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_2A5D3CA6&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+          ROW(&quot;account_id&quot;, &quot;ref_ts&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_1_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS &quot;source_EVENT_DATA_QUERY&quot;
+    ON &quot;source_EVENT_DATA_QUERY&quot;.&quot;EVENT_ID&quot; = &quot;source_UNNAMED_2JCCG664&quot;.&quot;EVENT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS BIGINT)
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_1_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot; AS &quot;LAST_STATUS&quot;
+  FROM CTE_3__w1
+), CTE_1__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    CASE
+      WHEN ARBITRARY(unnested_data.&quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          ROW(unnested_data.&quot;account_id&quot;, unnested_data.&quot;ref_ts&quot;, inner_agg.&quot;LAST_STATUS&quot;) ORDER BY unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot;
+        ) FILTER(WHERE
+          unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot; &gt; 0) AS ARRAY(ROW(account_id BIGINT, ref_ts TIMESTAMP(3), last_status VARCHAR))),
+        CAST(ARRAY[] AS ARRAY(ROW(account_id BIGINT, ref_ts TIMESTAMP(3), last_status VARCHAR)))
+      )
+    END AS &quot;EXTEND_WMMP116C&quot;
+  FROM CTE_1_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_1_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_2A5D3CA6&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      &quot;EXTEND_WMMP116C&quot;,
+      _fm_x -&gt; ROW(_fm_x.&quot;account_id&quot;, _fm_x.&quot;ref_ts&quot;, _fm_x.&quot;last_status&quot;)
+    ) AS ARRAY(ROW(account_id BIGINT, ref_ts TIMESTAMP(3), last_status VARCHAR))) AS &quot;ENRICHED&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;STATUS&quot;) AS &quot;final_row__status&quot;,
+    toNullable(&quot;EVENT_TS&quot;) AS &quot;final_row__event_ts&quot;,
+    toNullable(&quot;ACCOUNT_ID&quot;) AS &quot;final_row__account_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;,
+      CAST(_source.&quot;ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+      CAST(_source.&quot;EVENT_TS&quot; AS Nullable(DateTime64(3))) AS &quot;EVENT_TS&quot;,
+      CAST(_source.&quot;STATUS&quot; AS Nullable(String)) AS &quot;STATUS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ACCOUNT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;EVENT_TS&quot;,
+        tupleElement(_fm_t, 4) AS &quot;STATUS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-06-01 10:00:00&#x27;, &#x27;new&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-06-10 10:00:00&#x27;, &#x27;active&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-06-20 10:00:00&#x27;, &#x27;paused&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;2024-06-05 10:00:00&#x27;, &#x27;new&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2&#x27;, &#x27;2024-06-25 10:00:00&#x27;, &#x27;active&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2jccg664__w3 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENT_ID&quot;
+  ) AS t
+), step_account_rows__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-06-15 12:00:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-06-20 12:00:00&#x27; AS Nullable(DateTime64(6)))
+          ] AS Array(Nullable(DateTime64(3)))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-06-15 12:00:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-06-20 12:00:00&#x27; AS Nullable(DateTime64(6)))
+                ] AS Array(Nullable(DateTime64(3))))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3)))))) AS Array(Nullable(Tuple(account_id Nullable(Int64), ref_ts Nullable(DateTime64(3)))))) AS &quot;ACCOUNT_ROWS&quot;
+), step_event_id__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2jccg664__w3.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;
+  FROM keys_unnamed_2jccg664__w3
+), CTE_1_unnested_data__w0 AS (
+  SELECT
+    base2.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    &quot;ordinality_num&quot; AS &quot;ORDINALITY_NUMBER_2A5D3CA6&quot;,
+    CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+    CAST(base2.&quot;ACCOUNT_ROWS&quot; IS NULL AS Nullable(Bool)) AS &quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;,
+    CAST(
+      base2.&quot;ACCOUNT_ROWS&quot;,
+      replaceRegexpOne(toTypeName(base2.&quot;ACCOUNT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )[&quot;ordinality_num&quot;].account_id AS &quot;account_id&quot;,
+    CAST(
+      base2.&quot;ACCOUNT_ROWS&quot;,
+      replaceRegexpOne(toTypeName(base2.&quot;ACCOUNT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )[&quot;ordinality_num&quot;].ref_ts AS &quot;ref_ts&quot;
+  FROM (
+    SELECT
+      CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS &quot;UNIQUE_ID_2A5D3CA6&quot;,
+      step_account_rows__w0.&quot;ACCOUNT_ROWS&quot;
+    FROM step_account_rows__w0
+  ) AS base2
+  LEFT ARRAY JOIN range(
+    0,
+    COALESCE(
+      LENGTH(
+        CAST(
+          base2.&quot;ACCOUNT_ROWS&quot;,
+          replaceRegexpOne(toTypeName(base2.&quot;ACCOUNT_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ),
+      0
+    ) + 1
+  ) AS &quot;ordinality_num&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS Nullable(Int64)) AS &quot;UNNESTED_DATA_ID&quot;,
+    CAST(tupleElement(
+      argMax(
+        tuple(CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String))),
+        CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS Nullable(DateTime64(3)))
+      ) FILTER(WHERE
+        (
+          CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__account_id&quot; AS Nullable(Int64)) = CAST((
+            CAST(CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3))))) AS Nullable(Tuple(account_id Nullable(Int64), ref_ts Nullable(DateTime64(3)))))
+          ).&quot;account_id&quot; AS Nullable(Int64))
+          AND CAST(&quot;source_EVENT_DATA_QUERY&quot;.&quot;final_row__event_ts&quot; AS Nullable(DateTime64(3))) &lt;= CAST((
+            CAST(CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;BASE&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3))))) AS Nullable(Tuple(account_id Nullable(Int64), ref_ts Nullable(DateTime64(3)))))
+          ).&quot;ref_ts&quot; AS Nullable(DateTime64(3)))
+        )),
+      1
+    ) AS Nullable(String)) AS &quot;LAST_STATUS&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+      FROM step_event_id__w3
+    ) AS _distinct_keys_1
+  ) AS &quot;source_UNNAMED_2JCCG664&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2.&quot;COMPOSITE_KEY_2A5D3CA6&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+        t2.&quot;BASE_ROW&quot; AS &quot;BASE&quot;
+      FROM (
+        SELECT
+          &quot;COMPOSITE_KEY_2A5D3CA6&quot;,
+          tuple(&quot;account_id&quot;, &quot;ref_ts&quot;) AS &quot;BASE_ROW&quot;
+        FROM CTE_1_unnested_data__w0
+      ) AS t2
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_2NS31HNA&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENT_DATA_QUERY__w2&quot; AS &quot;source_EVENT_DATA_QUERY&quot;
+    ON &quot;source_EVENT_DATA_QUERY&quot;.&quot;EVENT_ID&quot; = &quot;source_UNNAMED_2JCCG664&quot;.&quot;EVENT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2NS31HNA&quot;.&quot;UNNESTED_DATA_ID&quot; AS Nullable(Int64))
+), CTE_3__w1 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_1_inner_agg__w0 AS (
+  SELECT
+    &quot;UNNESTED_DATA_ID&quot; AS &quot;UNNESTED_DATA_ID&quot;,
+    &quot;LAST_STATUS&quot; AS &quot;LAST_STATUS&quot;
+  FROM CTE_3__w1
+), CTE_1__w0 AS (
+  SELECT
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;,
+    CASE
+      WHEN any(unnested_data.&quot;UNIQUE_ID_2A5D3CA6_BASE_NULL&quot;)
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+            groupArrayIf(
+              tuple(
+                tuple(unnested_data.&quot;account_id&quot;, unnested_data.&quot;ref_ts&quot;, inner_agg.&quot;LAST_STATUS&quot;),
+                isNull(unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot;),
+                unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot;
+              ),
+              unnested_data.&quot;ORDINALITY_NUMBER_2A5D3CA6&quot; &gt; 0
+            )
+          )
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3)), Nullable(String))))) AS Array(
+          Nullable(Tuple(
+            account_id Nullable(Int64),
+            ref_ts Nullable(DateTime64(3)),
+            last_status Nullable(String)
+          ))
+        )),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3)), Nullable(String))))) AS Array(
+          Nullable(Tuple(
+            account_id Nullable(Int64),
+            ref_ts Nullable(DateTime64(3)),
+            last_status Nullable(String)
+          ))
+        ))
+      )
+    END AS &quot;EXTEND_WMMP116C&quot;
+  FROM CTE_1_unnested_data__w0 AS unnested_data
+  LEFT JOIN CTE_1_inner_agg__w0 AS inner_agg
+    ON unnested_data.&quot;COMPOSITE_KEY_2A5D3CA6&quot; = inner_agg.&quot;UNNESTED_DATA_ID&quot;
+  GROUP BY
+    unnested_data.&quot;UNIQUE_ID_2A5D3CA6&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;EXTEND_WMMP116C&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; CAST(
+          tuple(_fm_x.&quot;account_id&quot;, _fm_x.&quot;ref_ts&quot;, _fm_x.&quot;last_status&quot;),
+          concat(
+            &#x27;Tuple(&#x27;,
+            &#x27;`account_id` &#x27;,
+            toTypeName(_fm_x.&quot;account_id&quot;),
+            &#x27;, `ref_ts` &#x27;,
+            toTypeName(_fm_x.&quot;ref_ts&quot;),
+            &#x27;, `last_status` &#x27;,
+            toTypeName(_fm_x.&quot;last_status&quot;),
+            &#x27;)&#x27;
+          )
+        ),
+        CAST(
+          &quot;EXTEND_WMMP116C&quot;,
+          replaceRegexpOne(toTypeName(&quot;EXTEND_WMMP116C&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3)), Nullable(String))))) AS Array(
+        Nullable(Tuple(
+          account_id Nullable(Int64),
+          ref_ts Nullable(DateTime64(3)),
+          last_status Nullable(String)
+        ))
+      ))
+    END AS &quot;ENRICHED&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  &quot;ENRICHED&quot; AS &quot;ENRICHED&quot;
+FROM step_enriched__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_event_data_query__w2&quot; as (
+  select
+    *,
+    &quot;status&quot; as &quot;final_row__status&quot;,
+    &quot;event_ts&quot; as &quot;final_row__event_ts&quot;,
+    &quot;account_id&quot; as &quot;final_row__account_id&quot;
+  from (
+    select
+      cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+      cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;,
+      cast(&quot;event_ts&quot; as timestamp(3)) as &quot;event_ts&quot;,
+      cast(&quot;status&quot; as varchar) as &quot;status&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-06-01 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-06-10 10:00:00&#x27;, &#x27;active&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-06-20 10:00:00&#x27;, &#x27;paused&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;2024-06-05 10:00:00&#x27;, &#x27;new&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;2024-06-25 10:00:00&#x27;, &#x27;active&#x27;)) as _source(&quot;event_id&quot;, &quot;account_id&quot;, &quot;event_ts&quot;, &quot;status&quot;)
+  ) as _wrapped
+), keys_unnamed_2jccg664__w3 as (
+  select
+    &quot;event_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;event_id&quot;
+  ) as t
+), step_account_rows__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint)), &#x27;account_id&#x27;),
+      array_to_structs(
+        make_array(cast(&#x27;2024-06-15 12:00:00&#x27; as timestamp), cast(&#x27;2024-06-20 12:00:00&#x27; as timestamp)),
+        &#x27;ref_ts&#x27;
+      )
+    ) as &quot;account_rows&quot;
+), step_event_id__w3 as (
+  select
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;
+  from keys_unnamed_2jccg664__w3
+), cte_1_unnested_data__w0 as (
+  select
+    &quot;unique_id_2a5d3ca6&quot;,
+    &quot;ordinality_number_2a5d3ca6&quot;,
+    row_number() over (order by &quot;unique_id_2a5d3ca6&quot;, &quot;ordinality_number_2a5d3ca6&quot;) as composite_key_2a5d3ca6,
+    &quot;unique_id_2a5d3ca6_base_null&quot;,
+    &quot;account_id&quot;,
+    &quot;ref_ts&quot;
+  from (
+    select
+      base2_1.&quot;unique_id_2a5d3ca6&quot;,
+      0 as ordinality_number_2a5d3ca6,
+      base2_1.&quot;account_rows&quot; is null as &quot;unique_id_2a5d3ca6_base_null&quot;,
+      cast(null as bigint) as &quot;account_id&quot;,
+      cast(null as timestamp(3)) as &quot;ref_ts&quot;
+    from (
+      select
+        row_number() over () as &quot;unique_id_2a5d3ca6&quot;,
+        step_account_rows__w0.&quot;account_rows&quot;
+      from step_account_rows__w0
+    ) as base2_1
+    union all
+    select
+      &quot;unique_id_2a5d3ca6&quot;,
+      &quot;ordinality_num&quot; as ordinality_number_2a5d3ca6,
+      &quot;unique_id_2a5d3ca6_base_null&quot;,
+      &quot;account_id&quot;,
+      &quot;ref_ts&quot;
+    from (
+      select
+        &quot;unique_id_2a5d3ca6&quot;,
+        &quot;ordinality_num&quot;,
+        &quot;unique_id_2a5d3ca6_base_null&quot;,
+        extract_field(
+          array_element(&quot;account_rows&quot;, cast(&quot;ordinality_num&quot; as int)),
+          named_struct(&#x27;account_id&#x27;, &#x27;_&#x27;)
+        ) as &quot;account_id&quot;,
+        extract_field(
+          array_element(&quot;account_rows&quot;, cast(&quot;ordinality_num&quot; as int)),
+          named_struct(&#x27;ref_ts&#x27;, &#x27;_&#x27;)
+        ) as &quot;ref_ts&quot;
+      from (
+        select
+          base2_2.&quot;unique_id_2a5d3ca6&quot;,
+          base2_2.&quot;account_rows&quot;,
+          base2_2.&quot;account_rows&quot; is null as &quot;unique_id_2a5d3ca6_base_null&quot;,
+          unnest(generate_series(1, cast(coalesce(array_length(base2_2.&quot;account_rows&quot;, 1), 0) as int))) as &quot;ordinality_num&quot;
+        from (
+          select
+            row_number() over () as &quot;unique_id_2a5d3ca6&quot;,
+            step_account_rows__w0.&quot;account_rows&quot;
+          from step_account_rows__w0
+        ) as base2_2
+      ) as _u
+    ) as unnested
+  ) as _unioned
+), source_external_with_bindings_2dv91uu1__w1 as (
+  select
+    &quot;source_unnamed_2jccg664&quot;.&quot;event_id&quot; as &quot;event_id&quot;, /*  */
+    &quot;source_unnamed_2ns31hna&quot;.&quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    &quot;source_unnamed_2ns31hna&quot;.&quot;base&quot; as &quot;base&quot;,
+    &quot;source_event_data_query&quot;.&quot;final_row__status&quot; as &quot;unnamed_feature_23d23w&quot;,
+    &quot;source_event_data_query&quot;.&quot;final_row__event_ts&quot; as &quot;unnamed_feature_zcc1nu&quot;,
+    &quot;source_event_data_query&quot;.&quot;final_row__account_id&quot; as &quot;unnamed_feature_25ackr&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;event_id&quot; as &quot;event_id&quot;
+      from step_event_id__w3
+    ) as _distinct_keys_1
+  ) as &quot;source_unnamed_2jccg664&quot;
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        t2.&quot;composite_key_2a5d3ca6&quot; as &quot;unnested_data_id&quot;,
+        t2.&quot;base_row&quot; as &quot;base&quot;
+      from (
+        select
+          &quot;composite_key_2a5d3ca6&quot;,
+          named_struct(&#x27;account_id&#x27;, &quot;account_id&quot;, &#x27;ref_ts&#x27;, &quot;ref_ts&quot;) as &quot;base_row&quot;
+        from cte_1_unnested_data__w0
+      ) as t2
+    ) as _distinct_keys_2
+  ) as &quot;source_unnamed_2ns31hna&quot;
+  left join &quot;_fm_isolated_event_data_query__w2&quot; as &quot;source_event_data_query&quot;
+    on &quot;source_event_data_query&quot;.&quot;event_id&quot; = &quot;source_unnamed_2jccg664&quot;.&quot;event_id&quot;
+), step_base__w1 as (
+  select
+    &quot;base&quot; as &quot;base&quot;,
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+    cast(&quot;unnamed_feature_23d23w&quot; as varchar) as &quot;unnamed_feature_23d23w&quot;,
+    cast(&quot;unnamed_feature_25ackr&quot; as bigint) as &quot;unnamed_feature_25ackr&quot;,
+    cast(&quot;unnamed_feature_zcc1nu&quot; as timestamp(3)) as &quot;unnamed_feature_zcc1nu&quot;,
+    cast(&quot;unnested_data_id&quot; as bigint) as &quot;unnested_data_id&quot;
+  from source_external_with_bindings_2dv91uu1__w1
+), step_unnamed_feature_mbtxd3__w1 as (
+  select
+    (
+      (&quot;unnamed_feature_25ackr&quot; = &quot;base&quot;[&#x27;account_id&#x27;])
+      and &quot;unnamed_feature_zcc1nu&quot; &lt;= &quot;base&quot;[&#x27;ref_ts&#x27;]
+    ) as &quot;unnamed_feature_mbtxd3&quot;,
+    &quot;unnamed_feature_23d23w&quot;,
+    &quot;unnamed_feature_zcc1nu&quot;,
+    &quot;unnested_data_id&quot;
+  from step_base__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    cast(first_value(
+      case when &quot;unnamed_feature_mbtxd3&quot; then &quot;unnamed_feature_23d23w&quot; else null end order by case when &quot;unnamed_feature_mbtxd3&quot; then &quot;unnamed_feature_zcc1nu&quot; else null end desc nulls last
+    ) as varchar) as &quot;last_status&quot;
+  from step_unnamed_feature_mbtxd3__w1
+  group by
+    &quot;unnested_data_id&quot;
+), cte_3__w1 as (
+  select
+    &quot;unnested_data_id&quot;,
+    &quot;last_status&quot;
+  from cte_3_aggregation__w1
+), cte_1_inner_agg__w0 as (
+  select
+    &quot;unnested_data_id&quot; as &quot;unnested_data_id&quot;,
+    &quot;last_status&quot; as &quot;last_status&quot;
+  from cte_3__w1
+), cte_1__w0 as (
+  select
+    unnested_data.&quot;unique_id_2a5d3ca6&quot;,
+    case
+      when first_value(unnested_data.&quot;unique_id_2a5d3ca6_base_null&quot;) ignore nulls
+      then null
+      else coalesce(
+        extract_field(
+          array_sort(
+            array_agg(
+              named_struct(
+                &#x27;k0_0&#x27;,
+                unnested_data.&quot;ordinality_number_2a5d3ca6&quot;,
+                &#x27;v_0&#x27;,
+                case
+                  when unnested_data.&quot;ordinality_number_2a5d3ca6&quot; &gt; 0
+                  then named_struct(
+                    &#x27;account_id&#x27;,
+                    unnested_data.&quot;account_id&quot;,
+                    &#x27;ref_ts&#x27;,
+                    unnested_data.&quot;ref_ts&quot;,
+                    &#x27;last_status&#x27;,
+                    inner_agg.&quot;last_status&quot;
+                  )
+                  else null
+                end
+              )
+            ) filter(where
+              (case
+                when unnested_data.&quot;ordinality_number_2a5d3ca6&quot; &gt; 0
+                then named_struct(
+                  &#x27;account_id&#x27;,
+                  unnested_data.&quot;account_id&quot;,
+                  &#x27;ref_ts&#x27;,
+                  unnested_data.&quot;ref_ts&quot;,
+                  &#x27;last_status&#x27;,
+                  inner_agg.&quot;last_status&quot;
+                )
+                else null
+              end is not null)),
+            &#x27;ASC&#x27;,
+            &#x27;NULLS LAST&#x27;
+          ),
+          named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+        ),
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;account_id&#x27;,
+              cast(null as bigint),
+              &#x27;ref_ts&#x27;,
+              cast(null as timestamp(3)),
+              &#x27;last_status&#x27;,
+              cast(null as varchar)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;extend_wmmp116c&quot;
+  from cte_1_unnested_data__w0 as unnested_data
+  left join cte_1_inner_agg__w0 as inner_agg
+    on unnested_data.&quot;composite_key_2a5d3ca6&quot; = inner_agg.&quot;unnested_data_id&quot;
+  group by
+    unnested_data.&quot;unique_id_2a5d3ca6&quot;
+), step_enriched__w0 as (
+  select
+    extract_field(&quot;extend_wmmp116c&quot;, &quot;_fm_shared_1&quot;, &quot;_fm_shared_1&quot;) as &quot;enriched&quot;
+  from (
+    select
+      *,
+      named_struct(&#x27;account_id&#x27;, &#x27;_&#x27;, &#x27;ref_ts&#x27;, &#x27;_&#x27;, &#x27;last_status&#x27;, &#x27;_&#x27;) as &quot;_fm_shared_1&quot;
+    from cte_1__w0
+  ) as cte_1__w0
+)
+select
+  &quot;enriched&quot; as &quot;enriched&quot;
+from step_enriched__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

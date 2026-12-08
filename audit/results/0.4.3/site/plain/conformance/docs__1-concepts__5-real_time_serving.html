@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real time serving (docs/1-concepts/5-real_time_serving.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Concepts · <code>docs/1-concepts/5-real_time_serving.slt</code></p><h1>Real time serving</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/concepts/real_time_serving">https://docs.featuremesh.com/docs/concepts/real_time_serving</a>. 11 snippets.</p><ul><li><a href="#real_time_serving_postgres_setup">real_time_serving_postgres_setup</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_redis_setup">real_time_serving_redis_setup</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_feature_setup">real_time_serving_feature_setup</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_sources">real_time_serving_sources</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_model">real_time_serving_model</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_prepared_statement">real_time_serving_prepared_statement</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_refresh">real_time_serving_refresh</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_call">real_time_serving_call</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_teardown_features">real_time_serving_teardown_features</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_postgres_teardown">real_time_serving_postgres_teardown</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#real_time_serving_redis_teardown">real_time_serving_redis_teardown</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="real_time_serving_postgres_setup"><h2>real_time_serving_postgres_setup</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#001.real_time_serving_postgres_setup</code></p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DROP TABLE IF EXISTS serving_slt_concept_customers;
+DROP TABLE IF EXISTS serving_slt_concept_events;
+CREATE TABLE serving_slt_concept_customers (
+    customer_id BIGINT PRIMARY KEY,
+    country VARCHAR NOT NULL,
+    account_age_days BIGINT NOT NULL
+);
+CREATE TABLE serving_slt_concept_events (
+    event_id BIGINT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    event_ts TIMESTAMP NOT NULL,
+    kind VARCHAR NOT NULL
+);
+CREATE INDEX serving_slt_concept_events_account ON serving_slt_concept_events (account_id, event_ts);
+INSERT INTO serving_slt_concept_customers (customer_id, country, account_age_days) VALUES
+    (1, &#x27;FR&#x27;, 400),
+    (2, &#x27;FR&#x27;, 12),
+    (3, &#x27;DE&#x27;, 900),
+    (4, &#x27;FR&#x27;, 200);
+INSERT INTO serving_slt_concept_events (event_id, account_id, event_ts, kind) VALUES
+    (1, 1, (now() AT TIME ZONE &#x27;UTC&#x27;) - INTERVAL &#x27;3 days&#x27;, &#x27;refund&#x27;),
+    (2, 1, (now() AT TIME ZONE &#x27;UTC&#x27;) - INTERVAL &#x27;40 days&#x27;, &#x27;purchase&#x27;),
+    (3, 2, (now() AT TIME ZONE &#x27;UTC&#x27;) - INTERVAL &#x27;2 days&#x27;, &#x27;purchase&#x27;),
+    (4, 3, (now() AT TIME ZONE &#x27;UTC&#x27;) - INTERVAL &#x27;5 days&#x27;, &#x27;refund&#x27;),
+    (5, 4, (now() AT TIME ZONE &#x27;UTC&#x27;) - INTERVAL &#x27;60 days&#x27;, &#x27;refund&#x27;);</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="real_time_serving_redis_setup"><h2>real_time_serving_redis_setup</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#002.real_time_serving_redis_setup</code></p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DEL serving_slt:concept:customer:1 serving_slt:concept:customer:2 serving_slt:concept:customer:3 serving_slt:concept:customer:4
+HSET serving_slt:concept:customer:1 tier Standard
+HSET serving_slt:concept:customer:2 tier Standard
+HSET serving_slt:concept:customer:3 tier VIP
+HSET serving_slt:concept:customer:4 tier Standard</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="real_time_serving_feature_setup"><h2>real_time_serving_feature_setup</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#003.real_time_serving_feature_setup</code></p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.PAYMENTS UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="real_time_serving_sources"><h2>real_time_serving_sources</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#004.real_time_serving_sources</code>; depends on real_time_serving_postgres_setup, real_time_serving_redis_setup, real_time_serving_feature_setup</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.PAYMENTS AS
+PERSIST
+    redis_src := SOURCE_KV(
+        &#x27;redis://host.docker.internal:26379&#x27;
+        WITH (
+            TIMEOUT = &#x27;500ms&#x27;
+        )
+    ),
+    postgres_src := SOURCE_DB(
+        &#x27;postgresql://featuremesh@host.docker.internal:25432/featuremesh?sslmode=disable&#x27;
+        WITH (
+            TIMEOUT = &#x27;2s&#x27;,
+            TABLES = ARRAY(
+                &#x27;serving_slt_concept_customers&#x27;,
+                &#x27;serving_slt_concept_events&#x27;
+            ),
+            PASSWORD = SECRET(&#x27;env&#x27;, &#x27;FEATUREMESH_DEMOS_PG_PASSWORD&#x27;)
+        )
+    ),
+    risk_api := SOURCE_HTTP(
+        &#x27;http://host.docker.internal:18010&#x27;
+        WITH (
+            METHOD = &#x27;POST&#x27;,
+            PATH = &#x27;/v1/risk&#x27;,
+            HEADERS = ROW(&#x27;2&#x27; AS &quot;x-api-version&quot;),
+            TIMEOUT = &#x27;500ms&#x27;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.PAYMENTS.POSTGRES_SRC</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.REDIS_SRC</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.RISK_API</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="real_time_serving_model"><h2>real_time_serving_model</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#005.real_time_serving_model</code>; depends on real_time_serving_sources</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.PAYMENTS AS
+PERSIST
+    customers := ENTITY(),
+    events := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    event_id := INPUT(BIGINT#events),
+    amount := INPUT(DECIMAL(12,2)),
+    payment_country := INPUT(VARCHAR),
+    req_ts := INPUT(TIMESTAMP),
+    -- 1. A field of a Redis hash
+    tier := EXTERNAL_KV(
+        KEY &#x27;serving_slt:concept:customer:&#x27;
+        || KEY_TO_SCALAR(customer_id)::VARCHAR
+        FIELD &#x27;tier&#x27;
+        FROM redis_src
+    )[value],
+    -- 2. The customer&#x27;s row in PostgreSQL
+    customer := EXTERNAL_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        country VARCHAR,
+        account_age_days BIGINT
+        FROM TABLE(postgres_src[serving_slt_concept_customers])
+    ),
+    -- 3. Refunds of the last 30 days, over the customer&#x27;s PostgreSQL events
+    evt := EXTERNAL_COLUMNS(
+        event_id BIGINT#events BIND TO event_id,
+        account_id BIGINT#customers,
+        event_ts TIMESTAMP,
+        kind VARCHAR
+        FROM TABLE(postgres_src[serving_slt_concept_events])
+    ),
+    in_last_30d := evt[account_id] = customer_id
+    AND evt[event_ts] &gt; req_ts - INTERVAL &#x27;30 days&#x27;,
+    recent_refunds := RELATED(COUNT_IF(evt[kind] = &#x27;refund&#x27;) ON in_last_30d),
+    -- 4. A risk score from an HTTP API, sent fields of the customer&#x27;s row
+    risk_score := JSON_PARSE_AS(
+        EXTERNAL_HTTP(
+            FROM risk_api
+            WITH (
+                BODY = ROW(
+                    &#x27;fraud-v4&#x27; AS model,
+                    ROW(
+                        KEY_TO_SCALAR(customer_id) AS id,
+                        customer[country] AS country,
+                        customer[account_age_days] AS account_age_days
+                    ) AS customer,
+                    ROW(amount AS amount, payment_country AS country) AS order
+                )
+            )
+        )[value] AS ROW&lt;score DECIMAL(3,2)&gt;
+    )[score],
+    -- The decision rule over the four reads
+    approved := (risk_score &lt; 0.5 AND recent_refunds = 0) OR tier = &#x27;VIP&#x27;,
+    payment_decision := ROW(
+        tier AS tier,
+        recent_refunds AS recent_refunds,
+        risk_score AS risk_score,
+        approved AS approved
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.PAYMENTS.AMOUNT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.APPROVED</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.CUSTOMER</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.CUSTOMERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.CUSTOMER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.EVENTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.EVENT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.EVT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.IN_LAST_30D</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.PAYMENT_COUNTRY</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.PAYMENT_DECISION</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.RECENT_REFUNDS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.REQ_TS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.RISK_SCORE</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.PAYMENTS.TIER</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="real_time_serving_prepared_statement"><h2>real_time_serving_prepared_statement</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#006.real_time_serving_prepared_statement</code>; depends on real_time_serving_model</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURE FM.PAYMENTS.PAYMENT_DECISION_PS AS
+PREPARED_STATEMENT(
+    FM.PAYMENTS.PAYMENT_DECISION
+    USING (
+        FM.PAYMENTS.CUSTOMER_ID,
+        FM.PAYMENTS.AMOUNT,
+        FM.PAYMENTS.PAYMENT_COUNTRY,
+        FM.PAYMENTS.REQ_TS := REQUEST_TIME()
+    )
+);</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.PAYMENTS.PAYMENT_DECISION_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="real_time_serving_refresh"><h2>real_time_serving_refresh</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#007.real_time_serving_refresh</code>; depends on real_time_serving_prepared_statement</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>RECOMPILE SERVING;</pre>
+<h3>Expected result</h3><table><tr><th>FEATURE <span class=muted>VARCHAR</span></th><th>KIND <span class=muted>VARCHAR</span></th><th>STATUS <span class=muted>VARCHAR</span></th><th>MESSAGE <span class=muted>VARCHAR</span></th><th>SINCE <span class=muted>VARCHAR</span></th></tr><tr><td>FM.PAYMENTS.PAYMENT_DECISION_PS</td><td>PREPARED_STATEMENT</td><td>LOADED</td></tr><tr><td>FM.PAYMENTS.POSTGRES_SRC</td><td>SOURCE_DB</td><td>LOADED</td></tr><tr><td>FM.PAYMENTS.REDIS_SRC</td><td>SOURCE_KV</td><td>LOADED</td></tr><tr><td>FM.PAYMENTS.RISK_API</td><td>SOURCE_HTTP</td><td>LOADED</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="real_time_serving_call"><h2>real_time_serving_call</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#008.real_time_serving_call</code>; depends on real_time_serving_refresh</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre></pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="real_time_serving_teardown_features"><h2>real_time_serving_teardown_features</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#009.real_time_serving_teardown_features</code></p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.PAYMENTS UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="real_time_serving_postgres_teardown"><h2>real_time_serving_postgres_teardown</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#010.real_time_serving_postgres_teardown</code>; depends on real_time_serving_teardown_features</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DROP TABLE IF EXISTS serving_slt_concept_customers;
+DROP TABLE IF EXISTS serving_slt_concept_events;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="real_time_serving_redis_teardown"><h2>real_time_serving_redis_teardown</h2>
+<p class=muted>Id <code>docs/1-concepts/5-real_time_serving.slt#011.real_time_serving_redis_teardown</code>; depends on real_time_serving_teardown_features</p>
+<p>Gates:</p><pre>onlyif serving: featuremeshd only (serving backend)</pre>
+<h3>FeatureQL</h3><pre>DEL serving_slt:concept:customer:1 serving_slt:concept:customer:2 serving_slt:concept:customer:3 serving_slt:concept:customer:4</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: featuremeshd only (serving backend)</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+</body>
+</html>

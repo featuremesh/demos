@@ -1,0 +1,3244 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data contracts (docs/7-guides/2-backends/3-data_contracts.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/2-backends/3-data_contracts.slt</code></p><h1>Data contracts</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/backends/data_contracts">https://docs.featuremesh.com/docs/guides/backends/data_contracts</a>. 19 snippets.</p><ul><li><a href="#data_contracts_setup">data_contracts_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_setup_bigquery">data_contracts_setup_bigquery</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_read_as">data_contracts_read_as</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_false_declaration_rounds">data_contracts_false_declaration_rounds</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_false_declaration_truncates">data_contracts_false_declaration_truncates</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_duplicate_key">data_contracts_duplicate_key</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_determined_by_table">data_contracts_determined_by_table</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_check_facts">data_contracts_check_facts</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#data_contracts_check_run">data_contracts_check_run</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_postgres">data_contracts_check_run_postgres</a>: DuckDB not run here, PostgreSQL pass, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_trino">data_contracts_check_run_trino</a>: DuckDB not run here, PostgreSQL not run here, Trino pass, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_clickhouse">data_contracts_check_run_clickhouse</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse pass, Serving not run here</li><li><a href="#data_contracts_check_run_bigquery">data_contracts_check_run_bigquery</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_snowflake">data_contracts_check_run_snowflake</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_databricks">data_contracts_check_run_databricks</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_check_run_serving">data_contracts_check_run_serving</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#data_contracts_check_run_mysql">data_contracts_check_run_mysql</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#data_contracts_csv_repeat">data_contracts_csv_repeat</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#data_contracts_teardown">data_contracts_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="data_contracts_setup"><h2>data_contracts_setup</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#001.data_contracts_setup</code></p>
+<p>Gates:</p><pre>skipif bigquery: DuckDB DDL transpiled for the other families; data_contracts_setup_bigquery keeps their hand types (SQLGlot spells them differently)</pre>
+<h3>FeatureQL</h3><pre>{% set dec1 = &quot;NUMERIC&quot; if &quot;risingwave&quot; in target else &quot;DECIMAL(10, 1)&quot; %}
+{% set text_type = &quot;VARCHAR&quot; if backend == &quot;trino&quot; else &quot;TEXT&quot; %}
+{{ create_schema(&#x27;docs_contracts&#x27;) }}
+{% filter transpile(&#x27;duckdb&#x27;, &#x27;databricks&#x27;, &#x27;mysql&#x27;) -%}
+DROP TABLE IF EXISTS docs_contracts.accounts;
+CREATE TABLE docs_contracts.accounts AS
+SELECT * FROM (
+    VALUES
+    (1, &#x27;gold&#x27;),
+    (1, &#x27;silver&#x27;)
+) AS t(account_id, status);
+DROP TABLE IF EXISTS docs_contracts.ratings;
+CREATE TABLE docs_contracts.ratings AS
+SELECT 1 AS account_id, CAST(1.5 AS {{ dec1 }}) AS rating;
+DROP TABLE IF EXISTS docs_contracts.visits;
+CREATE TABLE docs_contracts.visits AS
+SELECT * FROM (
+    VALUES
+    (CAST(1 AS BIGINT), CAST(7 AS BIGINT), CAST(&#x27;FR&#x27; AS {{ text_type }})),
+    (2, 7, &#x27;ES&#x27;),
+    (3, 8, &#x27;FR&#x27;)
+) AS t(visit_id, user_id, country);
+SELECT 1 AS OK;
+{%- endfilter %}</pre>
+<h3>Expected result</h3><table><tr><th>OK <span class=muted>BIGINT</span></th></tr><tr><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>CREATE SCHEMA IF NOT EXISTS docs_contracts;
+
+DROP TABLE IF EXISTS docs_contracts.accounts;
+
+CREATE TABLE docs_contracts.accounts AS
+SELECT * FROM (
+    VALUES
+    (1, &#x27;gold&#x27;),
+    (1, &#x27;silver&#x27;)
+) AS t(account_id, status);
+
+DROP TABLE IF EXISTS docs_contracts.ratings;
+
+CREATE TABLE docs_contracts.ratings AS
+SELECT 1 AS account_id, CAST(1.5 AS DECIMAL(10, 1)) AS rating;
+
+DROP TABLE IF EXISTS docs_contracts.visits;
+
+CREATE TABLE docs_contracts.visits AS
+SELECT * FROM (
+    VALUES
+    (CAST(1 AS BIGINT), CAST(7 AS BIGINT), CAST(&#x27;FR&#x27; AS TEXT)),
+    (2, 7, &#x27;ES&#x27;),
+    (3, 8, &#x27;FR&#x27;)
+) AS t(visit_id, user_id, country);
+
+SELECT 1 AS OK;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino:</p><pre>CREATE SCHEMA IF NOT EXISTS docs_contracts;
+
+DROP TABLE IF EXISTS docs_contracts.accounts;
+
+CREATE TABLE docs_contracts.accounts AS
+SELECT * FROM (
+    VALUES
+    (1, &#x27;gold&#x27;),
+    (1, &#x27;silver&#x27;)
+) AS t(account_id, status);
+
+DROP TABLE IF EXISTS docs_contracts.ratings;
+
+CREATE TABLE docs_contracts.ratings AS
+SELECT 1 AS account_id, CAST(1.5 AS DECIMAL(10, 1)) AS rating;
+
+DROP TABLE IF EXISTS docs_contracts.visits;
+
+CREATE TABLE docs_contracts.visits AS
+SELECT * FROM (
+    VALUES
+    (CAST(1 AS BIGINT), CAST(7 AS BIGINT), CAST(&#x27;FR&#x27; AS VARCHAR)),
+    (2, 7, &#x27;ES&#x27;),
+    (3, 8, &#x27;FR&#x27;)
+) AS t(visit_id, user_id, country);
+
+SELECT 1 AS OK;</pre>
+<p>ClickHouse:</p><pre>CREATE DATABASE IF NOT EXISTS docs_contracts;
+
+DROP TABLE IF EXISTS docs_contracts.accounts;
+
+CREATE TABLE docs_contracts.accounts AS
+SELECT * FROM (
+    VALUES
+    (1, &#x27;gold&#x27;),
+    (1, &#x27;silver&#x27;)
+) AS t(account_id, status);
+
+DROP TABLE IF EXISTS docs_contracts.ratings;
+
+CREATE TABLE docs_contracts.ratings AS
+SELECT 1 AS account_id, CAST(1.5 AS DECIMAL(10, 1)) AS rating;
+
+DROP TABLE IF EXISTS docs_contracts.visits;
+
+CREATE TABLE docs_contracts.visits AS
+SELECT * FROM (
+    VALUES
+    (CAST(1 AS BIGINT), CAST(7 AS BIGINT), CAST(&#x27;FR&#x27; AS TEXT)),
+    (2, 7, &#x27;ES&#x27;),
+    (3, 8, &#x27;FR&#x27;)
+) AS t(visit_id, user_id, country);
+
+SELECT 1 AS OK;</pre>
+<p>Serving:</p><pre>create schema if not exists docs_contracts;
+
+drop table if exists docs_contracts.accounts;
+
+create table docs_contracts.accounts as
+select * from (
+    values
+    (1, &#x27;gold&#x27;),
+    (1, &#x27;silver&#x27;)
+) as t(account_id, status);
+
+drop table if exists docs_contracts.ratings;
+
+create table docs_contracts.ratings as
+select 1 as account_id, cast(1.5 as decimal(10, 1)) as rating;
+
+drop table if exists docs_contracts.visits;
+
+create table docs_contracts.visits as
+select * from (
+    values
+    (cast(1 as bigint), cast(7 as bigint), cast(&#x27;FR&#x27; as text)),
+    (2, 7, &#x27;ES&#x27;),
+    (3, 8, &#x27;FR&#x27;)
+) as t(visit_id, user_id, country);
+
+select 1 as ok;</pre>
+</section>
+<section class=snippet id="data_contracts_setup_bigquery"><h2>data_contracts_setup_bigquery</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#002.data_contracts_setup_bigquery</code></p>
+<p>Gates:</p><pre>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</pre>
+<h3>FeatureQL</h3><pre>{{ create_schema(&#x27;docs_contracts&#x27;) }}
+DROP TABLE IF EXISTS docs_contracts.accounts;
+CREATE TABLE docs_contracts.accounts AS
+SELECT
+  *
+FROM UNNEST([
+  STRUCT(1 AS account_id, &#x27;gold&#x27; AS status),
+  STRUCT(1 AS account_id, &#x27;silver&#x27; AS status)
+]) AS t;
+DROP TABLE IF EXISTS docs_contracts.ratings;
+CREATE TABLE docs_contracts.ratings AS
+SELECT
+  1 AS account_id,
+  CAST(1.5 AS NUMERIC) AS rating;
+DROP TABLE IF EXISTS docs_contracts.visits;
+CREATE TABLE docs_contracts.visits AS
+SELECT
+  *
+FROM UNNEST([
+  STRUCT(1 AS visit_id, 7 AS user_id, &#x27;FR&#x27; AS country),
+  STRUCT(2 AS visit_id, 7 AS user_id, &#x27;ES&#x27; AS country),
+  STRUCT(3 AS visit_id, 8 AS user_id, &#x27;FR&#x27; AS country)
+]) AS t;
+SELECT
+  1 AS OK;</pre>
+<h3>Expected result</h3><table><tr><th>OK <span class=muted>BIGINT</span></th></tr><tr><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif bigquery: BigQuery DDL of data_contracts_setup, kept by hand: typed literals on every row (SQLGlot casts the first STRUCT only); hidden from the docs page.</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_read_as"><h2>data_contracts_read_as</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#003.data_contracts_read_as</code>; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_id := INPUT(BIGINT#accounts),
+    ratings := EXTERNAL_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        rating DECIMAL(10,1)
+        FROM TABLE(docs_contracts.ratings)
+    )
+RETURN
+    account_id,
+    stored := ratings[rating],
+    rating := ratings[rating]::BIGINT
+FOR
+    account_id := BIND_VALUE(1)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACCOUNT_ID <span class=muted>BIGINT</span></th><th>STORED <span class=muted>DATE</span></th><th>RATING <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>1.5</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2jrvxnr9__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;ACCOUNT_ID&quot;)
+), step_rating__w0 AS (
+  SELECT
+    CAST(CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1)) AS BIGINT) AS &quot;RATING&quot;,
+    CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1)) AS &quot;STORED&quot;
+  FROM keys_unnamed_2jrvxnr9__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STORED&quot; AS &quot;STORED&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_rating__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2jrvxnr9__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS &quot;t&quot;(&quot;ACCOUNT_ID&quot;)
+), step_rating__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(ROUND(CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1))) AS BIGINT) AS &quot;RATING&quot;,
+    CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1)) AS &quot;STORED&quot;
+  FROM keys_unnamed_2jrvxnr9__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STORED&quot; AS &quot;STORED&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_rating__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2jrvxnr9__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ACCOUNT_ID&quot;)
+), step_rating__w0 AS (
+  SELECT
+    CAST(CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1)) AS BIGINT) AS &quot;RATING&quot;,
+    CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS DECIMAL(10, 1)) AS &quot;STORED&quot;
+  FROM keys_unnamed_2jrvxnr9__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2jrvxnr9__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STORED&quot; AS &quot;STORED&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_rating__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;rating&quot;) AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(account_id AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+      rating
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), step_rating__w0 AS (
+  SELECT
+    CAST(SIGN(CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS Nullable(Decimal(10, 1)))) * FLOOR(
+      ABS(CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS Nullable(Decimal(10, 1)))) + 0.5
+    ) AS Nullable(Int64)) AS &quot;RATING&quot;,
+    CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS Nullable(Decimal(10, 1))) AS &quot;STORED&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;ACCOUNT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STORED&quot; AS &quot;STORED&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_rating__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ratings_query__w1&quot; as (
+  select
+    *,
+    &quot;rating&quot; as &quot;final_row__rating&quot;
+  from (
+    select
+      cast(account_id as bigint) as &quot;account_id&quot;,
+      rating
+    from docs_contracts.ratings
+  ) as _wrapped
+), keys_unnamed_2jrvxnr9__w2 as (
+  select
+    &quot;account_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;account_id&quot;
+  ) as t
+), step_account_id__w2 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;
+  from keys_unnamed_2jrvxnr9__w2
+), source_external_with_bindings_m6tawymr__w0 as (
+  select
+    &quot;source_unnamed_2jrvxnr9&quot;.&quot;account_id&quot; as &quot;account_id&quot;, /*  */
+    &quot;source_ratings_query&quot;.&quot;final_row__rating&quot; as &quot;stored&quot;
+  from (
+    select
+      &quot;account_id&quot; as &quot;account_id&quot;
+    from step_account_id__w2
+  ) as &quot;source_unnamed_2jrvxnr9&quot;
+  left join &quot;_fm_isolated_ratings_query__w1&quot; as &quot;source_ratings_query&quot;
+    on &quot;source_ratings_query&quot;.&quot;account_id&quot; = &quot;source_unnamed_2jrvxnr9&quot;.&quot;account_id&quot;
+), step_account_id__w0 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;,
+    cast(&quot;stored&quot; as decimal(10, 1)) as &quot;stored&quot;
+  from source_external_with_bindings_m6tawymr__w0
+), step_rating__w0 as (
+  select
+    cast(round(&quot;stored&quot;) as bigint) as &quot;rating&quot;,
+    &quot;account_id&quot;,
+    &quot;stored&quot;
+  from step_account_id__w0
+)
+select
+  &quot;account_id&quot; as &quot;account_id&quot;,
+  &quot;stored&quot; as &quot;stored&quot;,
+  &quot;rating&quot; as &quot;rating&quot;
+from step_rating__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="data_contracts_false_declaration_rounds"><h2>data_contracts_false_declaration_rounds</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#004.data_contracts_false_declaration_rounds</code>; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<p>Gates:</p><pre>onlyif duckdb OR jj_duckdb OR postgres OR trino OR bigquery OR snowflake OR mysql: these engines round a DECIMAL cast to BIGINT</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_id := INPUT(BIGINT#accounts),
+    ratings := EXTERNAL_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        rating BIGINT
+        FROM TABLE(docs_contracts.ratings)
+    )
+RETURN
+    account_id,
+    rating := ratings[rating]
+FOR
+    account_id := BIND_VALUE(1)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACCOUNT_ID <span class=muted>BIGINT</span></th><th>RATING <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif duckdb OR jj_duckdb OR postgres OR trino OR bigquery OR snowflake OR mysql: these engines round a DECIMAL cast to BIGINT</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif duckdb OR jj_duckdb OR postgres OR trino OR bigquery OR snowflake OR mysql: these engines round a DECIMAL cast to BIGINT</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS BIGINT) AS &quot;RATING&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_account_id__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS &quot;t&quot;(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS BIGINT) AS &quot;RATING&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_account_id__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;rating&quot; AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      RATING
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS BIGINT) AS &quot;RATING&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_account_id__w0</pre>
+</section>
+<section class=snippet id="data_contracts_false_declaration_truncates"><h2>data_contracts_false_declaration_truncates</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#005.data_contracts_false_declaration_truncates</code>; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<p>Gates:</p><pre>onlyif databricks OR clickhouse OR serving: these engines truncate a DECIMAL cast to BIGINT</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_id := INPUT(BIGINT#accounts),
+    ratings := EXTERNAL_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        rating BIGINT
+        FROM TABLE(docs_contracts.ratings)
+    )
+RETURN
+    account_id,
+    rating := ratings[rating]
+FOR
+    account_id := BIND_VALUE(1)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACCOUNT_ID <span class=muted>BIGINT</span></th><th>RATING <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif databricks OR clickhouse OR serving: these engines truncate a DECIMAL cast to BIGINT</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif databricks OR clickhouse OR serving: these engines truncate a DECIMAL cast to BIGINT</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif databricks OR clickhouse OR serving: these engines truncate a DECIMAL cast to BIGINT</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;rating&quot;) AS &quot;final_row__rating&quot;
+  FROM (
+    SELECT
+      CAST(account_id AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+      rating
+    FROM docs_contracts.ratings
+  ) AS _wrapped
+), step_account_id__w0 AS (
+  SELECT
+    CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_RATINGS_QUERY&quot;.&quot;final_row__rating&quot; AS Nullable(Int64)) AS &quot;RATING&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;ACCOUNT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_RATINGS_QUERY__w1&quot; AS &quot;source_RATINGS_QUERY&quot;
+    ON &quot;source_RATINGS_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;RATING&quot; AS &quot;RATING&quot;
+FROM step_account_id__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ratings_query__w1&quot; as (
+  select
+    *,
+    &quot;rating&quot; as &quot;final_row__rating&quot;
+  from (
+    select
+      cast(account_id as bigint) as &quot;account_id&quot;,
+      rating
+    from docs_contracts.ratings
+  ) as _wrapped
+), keys_unnamed_2mteyxag__w2 as (
+  select
+    &quot;account_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;account_id&quot;
+  ) as t
+), step_account_id__w2 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;
+  from keys_unnamed_2mteyxag__w2
+), source_external_with_bindings_ug3hgrgm__w0 as (
+  select
+    &quot;source_unnamed_2mteyxag&quot;.&quot;account_id&quot; as &quot;account_id&quot;, /*  */
+    &quot;source_ratings_query&quot;.&quot;final_row__rating&quot; as &quot;rating&quot;
+  from (
+    select
+      &quot;account_id&quot; as &quot;account_id&quot;
+    from step_account_id__w2
+  ) as &quot;source_unnamed_2mteyxag&quot;
+  left join &quot;_fm_isolated_ratings_query__w1&quot; as &quot;source_ratings_query&quot;
+    on &quot;source_ratings_query&quot;.&quot;account_id&quot; = &quot;source_unnamed_2mteyxag&quot;.&quot;account_id&quot;
+), step_account_id__w0 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;,
+    cast(&quot;rating&quot; as bigint) as &quot;rating&quot;
+  from source_external_with_bindings_ug3hgrgm__w0
+)
+select
+  &quot;account_id&quot; as &quot;account_id&quot;,
+  &quot;rating&quot; as &quot;rating&quot;
+from step_account_id__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="data_contracts_duplicate_key"><h2>data_contracts_duplicate_key</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#006.data_contracts_duplicate_key</code>; tags: pip_tier2; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_id := INPUT(BIGINT#accounts),
+    accounts_src := EXTERNAL_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        status VARCHAR
+        FROM TABLE(docs_contracts.accounts)
+    )
+RETURN
+    account_id,
+    status := accounts_src[status]
+FOR
+    account_id := BIND_VALUE(1)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACCOUNT_ID <span class=muted>BIGINT</span></th><th>STATUS <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>gold</td></tr><tr><td>1</td><td>silver</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;status&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      STATUS
+    FROM docs_contracts.accounts
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;final_row__status&quot; AS TEXT) AS &quot;STATUS&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS &quot;source_ACCOUNTS_SRC_QUERY&quot;
+    ON &quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STATUS&quot; AS &quot;STATUS&quot;
+FROM step_account_id__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;status&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      STATUS
+    FROM docs_contracts.accounts
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS &quot;t&quot;(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) AS &quot;STATUS&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS &quot;source_ACCOUNTS_SRC_QUERY&quot;
+    ON &quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STATUS&quot; AS &quot;STATUS&quot;
+FROM step_account_id__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;status&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(ACCOUNT_ID AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      STATUS
+    FROM docs_contracts.accounts
+  ) AS _wrapped
+), keys_unnamed_2mteyxag__w2 AS (
+  SELECT
+    &quot;ACCOUNT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ACCOUNT_ID&quot;)
+), step_account_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) AS &quot;STATUS&quot;
+  FROM keys_unnamed_2mteyxag__w2
+  LEFT JOIN &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS &quot;source_ACCOUNTS_SRC_QUERY&quot;
+    ON &quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(keys_unnamed_2mteyxag__w2.&quot;ACCOUNT_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STATUS&quot; AS &quot;STATUS&quot;
+FROM step_account_id__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;status&quot;) AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(account_id AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+      status
+    FROM docs_contracts.accounts
+  ) AS _wrapped
+), step_account_id__w0 AS (
+  SELECT
+    CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+    CAST(&quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) AS &quot;STATUS&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;ACCOUNT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_ACCOUNTS_SRC_QUERY__w1&quot; AS &quot;source_ACCOUNTS_SRC_QUERY&quot;
+    ON &quot;source_ACCOUNTS_SRC_QUERY&quot;.&quot;ACCOUNT_ID&quot; = CAST(t.&quot;ACCOUNT_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ACCOUNT_ID&quot; AS &quot;ACCOUNT_ID&quot;,
+  &quot;STATUS&quot; AS &quot;STATUS&quot;
+FROM step_account_id__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_accounts_src_query__w1&quot; as (
+  select
+    *,
+    &quot;status&quot; as &quot;final_row__status&quot;
+  from (
+    select
+      cast(account_id as bigint) as &quot;account_id&quot;,
+      status
+    from docs_contracts.accounts
+  ) as _wrapped
+), keys_unnamed_2mteyxag__w2 as (
+  select
+    &quot;account_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;account_id&quot;
+  ) as t
+), step_account_id__w2 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;
+  from keys_unnamed_2mteyxag__w2
+), source_external_with_bindings_2pvey1jt__w0 as (
+  select
+    &quot;source_unnamed_2mteyxag&quot;.&quot;account_id&quot; as &quot;account_id&quot;, /*  */
+    &quot;source_accounts_src_query&quot;.&quot;final_row__status&quot; as &quot;status&quot;
+  from (
+    select
+      &quot;account_id&quot; as &quot;account_id&quot;
+    from step_account_id__w2
+  ) as &quot;source_unnamed_2mteyxag&quot;
+  left join &quot;_fm_isolated_accounts_src_query__w1&quot; as &quot;source_accounts_src_query&quot;
+    on &quot;source_accounts_src_query&quot;.&quot;account_id&quot; = &quot;source_unnamed_2mteyxag&quot;.&quot;account_id&quot;
+), step_account_id__w0 as (
+  select
+    cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;,
+    cast(&quot;status&quot; as varchar) as &quot;status&quot;
+  from source_external_with_bindings_2pvey1jt__w0
+)
+select
+  &quot;account_id&quot; as &quot;account_id&quot;,
+  &quot;status&quot; as &quot;status&quot;
+from step_account_id__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="data_contracts_determined_by_table"><h2>data_contracts_determined_by_table</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#007.data_contracts_determined_by_table</code>; tags: pip_tier2; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    visits := ENTITY(),
+    visit_id := INPUT(BIGINT#visits),
+    src := EXTERNAL_COLUMNS(
+        visit_id BIGINT#visits BIND TO visit_id,
+        user_id BIGINT#users,
+        country VARCHAR DETERMINED BY (USER_ID)
+        FROM TABLE(docs_contracts.visits)
+    ),
+    country := src[country],
+    uniq := COUNT(DISTINCT src[user_id]) GROUP BY (country)
+RETURN
+    total := (SUM(uniq) PER country)::BIGINT
+FOR
+    visit_id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>TOTAL <span class=muted>BIGINT</span></th></tr><tr><td>3</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(VISIT_ID AS BIGINT) AS &quot;VISIT_ID&quot;,
+      USER_ID,
+      COUNTRY
+    FROM docs_contracts.visits
+  ) AS _wrapped
+), keys_unnamed_bnfab1ym__w2 AS (
+  SELECT
+    &quot;VISIT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;VISIT_ID&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) AS &quot;COUNTRY&quot;,
+    CAST(COUNT(DISTINCT CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT)) AS BIGINT) AS &quot;UNIQ&quot;
+  FROM keys_unnamed_bnfab1ym__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;source_SRC_QUERY&quot;
+    ON &quot;source_SRC_QUERY&quot;.&quot;VISIT_ID&quot; = CAST(keys_unnamed_bnfab1ym__w2.&quot;VISIT_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS TEXT)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2_aggregation__w0
+), step_unnamed_per_not_null_2zcw71z1__w0 AS (
+  SELECT
+    (&quot;COUNTRY&quot; IS NOT NULL) AS &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;,
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      TRY_CAST(SUM(&quot;UNIQ&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;UNIQ&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(UNIQ) FILTER (WHERE UNNAMED_PER_NOT_NULL_2ZCW71Z1). Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM step_unnamed_per_not_null_2zcw71z1__w0
+  WHERE
+    &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;
+), CTE_4__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4_aggregation__w0
+), step_total__w0 AS (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_MC1RF9&quot;
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS NOT MATERIALIZED (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(VISIT_ID AS BIGINT) AS &quot;VISIT_ID&quot;,
+      USER_ID,
+      COUNTRY
+    FROM docs_contracts.visits
+  ) AS _wrapped
+), keys_unnamed_bnfab1ym__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;VISIT_ID&quot; AS BIGINT) AS &quot;VISIT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;VISIT_ID&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;COUNTRY&quot;,
+    CAST(COUNT(DISTINCT CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT)) AS BIGINT) AS &quot;UNIQ&quot;
+  FROM keys_unnamed_bnfab1ym__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;source_SRC_QUERY&quot;
+    ON &quot;source_SRC_QUERY&quot;.&quot;VISIT_ID&quot; = CAST(keys_unnamed_bnfab1ym__w2.&quot;VISIT_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR)
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2_aggregation__w0
+), step_unnamed_per_not_null_2zcw71z1__w0 AS NOT MATERIALIZED (
+  SELECT
+    (&quot;COUNTRY&quot; IS NOT NULL) AS &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;,
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(&quot;UNIQ&quot;) &gt;= -9223372036854775808 AND SUM(&quot;UNIQ&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(UNIQ) FILTER (WHERE UNNAMED_PER_NOT_NULL_2ZCW71Z1). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;UNIQ&quot;) &gt;= -9223372036854775808 AND SUM(&quot;UNIQ&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;UNIQ&quot;)
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM step_unnamed_per_not_null_2zcw71z1__w0
+  WHERE
+    &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;
+), CTE_4__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4_aggregation__w0
+), step_total__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_MC1RF9&quot;
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(VISIT_ID AS BIGINT) AS &quot;VISIT_ID&quot;,
+      USER_ID,
+      COUNTRY
+    FROM docs_contracts.visits
+  ) AS _wrapped
+), keys_unnamed_bnfab1ym__w2 AS (
+  SELECT
+    &quot;VISIT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;VISIT_ID&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;COUNTRY&quot;,
+    CAST(COUNT(DISTINCT CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT)) AS BIGINT) AS &quot;UNIQ&quot;
+  FROM keys_unnamed_bnfab1ym__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;source_SRC_QUERY&quot;
+    ON &quot;source_SRC_QUERY&quot;.&quot;VISIT_ID&quot; = CAST(keys_unnamed_bnfab1ym__w2.&quot;VISIT_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2_aggregation__w0
+), step_unnamed_per_not_null_2zcw71z1__w0 AS (
+  SELECT
+    (&quot;COUNTRY&quot; IS NOT NULL) AS &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;,
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;UNIQ&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;UNIQ&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(UNIQ) FILTER (WHERE UNNAMED_PER_NOT_NULL_2ZCW71Z1). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;UNIQ&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;UNIQ&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;UNIQ&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM step_unnamed_per_not_null_2zcw71z1__w0
+  WHERE
+    &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;
+), CTE_4__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4_aggregation__w0
+), step_total__w0 AS (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_MC1RF9&quot;
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;country&quot;) AS &quot;final_row__country&quot;,
+    toNullable(&quot;user_id&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(visit_id AS Nullable(Int64)) AS &quot;VISIT_ID&quot;,
+      user_id,
+      country
+    FROM docs_contracts.visits
+  ) AS _wrapped
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS Nullable(String)) AS &quot;COUNTRY&quot;,
+    CAST(COUNT(DISTINCT CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64))) AS Nullable(Int64)) AS &quot;UNIQ&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;VISIT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;source_SRC_QUERY&quot;
+    ON &quot;source_SRC_QUERY&quot;.&quot;VISIT_ID&quot; = CAST(t.&quot;VISIT_ID&quot; AS Nullable(Int64))
+  GROUP BY
+    CAST(&quot;source_SRC_QUERY&quot;.&quot;final_row__country&quot; AS Nullable(String))
+), CTE_2__w0 AS (
+  SELECT
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2_aggregation__w0
+), step_unnamed_per_not_null_2zcw71z1__w0 AS (
+  SELECT
+    CAST((&quot;COUNTRY&quot; IS NOT NULL) AS Nullable(Bool)) AS &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;,
+    &quot;COUNTRY&quot;,
+    &quot;UNIQ&quot;
+  FROM CTE_2__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;UNIQ&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;UNIQ&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(UNIQ) FILTER (WHERE UNNAMED_PER_NOT_NULL_2ZCW71Z1). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;UNIQ&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;UNIQ&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;UNIQ&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM step_unnamed_per_not_null_2zcw71z1__w0
+  WHERE
+    &quot;UNNAMED_PER_NOT_NULL_2ZCW71Z1&quot;
+), CTE_4__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4_aggregation__w0
+), step_total__w0 AS (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_MC1RF9&quot;
+    ) AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+    &quot;UNNAMED_FEATURE_MC1RF9&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_src_query__w1&quot; as (
+  select
+    *,
+    &quot;country&quot; as &quot;final_row__country&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(visit_id as bigint) as &quot;visit_id&quot;,
+      user_id,
+      country
+    from docs_contracts.visits
+  ) as _wrapped
+), keys_unnamed_bnfab1ym__w2 as (
+  select
+    &quot;visit_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;visit_id&quot;
+  ) as t
+), step_visit_id__w2 as (
+  select
+    cast(&quot;visit_id&quot; as bigint) as &quot;visit_id&quot;
+  from keys_unnamed_bnfab1ym__w2
+), source_external_with_bindings_a3kgj62f__w0 as (
+  select
+    &quot;source_unnamed_bnfab1ym&quot;.&quot;visit_id&quot; as &quot;visit_id&quot;, /*  */
+    &quot;source_src_query&quot;.&quot;final_row__country&quot; as &quot;country&quot;,
+    &quot;source_src_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_gghm39&quot;
+  from (
+    select
+      &quot;visit_id&quot; as &quot;visit_id&quot;
+    from step_visit_id__w2
+  ) as &quot;source_unnamed_bnfab1ym&quot;
+  left join &quot;_fm_isolated_src_query__w1&quot; as &quot;source_src_query&quot;
+    on &quot;source_src_query&quot;.&quot;visit_id&quot; = &quot;source_unnamed_bnfab1ym&quot;.&quot;visit_id&quot;
+), step_country__w0 as (
+  select
+    cast(&quot;country&quot; as varchar) as &quot;country&quot;,
+    cast(&quot;unnamed_feature_gghm39&quot; as bigint) as &quot;unnamed_feature_gghm39&quot;,
+    cast(&quot;visit_id&quot; as bigint) as &quot;visit_id&quot;
+  from source_external_with_bindings_a3kgj62f__w0
+), cte_2_aggregation__w0 as (
+  select
+    &quot;country&quot; as &quot;country&quot;,
+    cast(count(distinct &quot;unnamed_feature_gghm39&quot;) as bigint) as &quot;uniq&quot;
+  from step_country__w0
+  group by
+    &quot;country&quot;
+), cte_2__w0 as (
+  select
+    &quot;country&quot;,
+    &quot;uniq&quot;
+  from cte_2_aggregation__w0
+), step_unnamed_per_not_null_2zcw71z1__w0 as (
+  select
+    (&quot;country&quot; is not null) as &quot;unnamed_per_not_null_2zcw71z1&quot;,
+    &quot;country&quot;,
+    &quot;uniq&quot;
+  from cte_2__w0
+), cte_4_aggregation__w0 as (
+  select
+    case
+      when not (
+        sum(cast(&quot;uniq&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;uniq&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(UNIQ) FILTER (WHERE UNNAMED_PER_NOT_NULL_2ZCW71Z1). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;uniq&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_mc1rf9&quot;
+  from step_unnamed_per_not_null_2zcw71z1__w0
+  where
+    &quot;unnamed_per_not_null_2zcw71z1&quot;
+), cte_4__w0 as (
+  select
+    &quot;unnamed_feature_mc1rf9&quot;
+  from cte_4_aggregation__w0
+), step_total__w0 as (
+  select
+    cast((
+      &quot;unnamed_feature_mc1rf9&quot;
+    ) as bigint) as &quot;total&quot;,
+    &quot;unnamed_feature_mc1rf9&quot;
+  from cte_4__w0
+)
+select
+  &quot;total&quot; as &quot;total&quot;
+from step_total__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="data_contracts_check_facts"><h2>data_contracts_check_facts</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#008.data_contracts_check_facts</code></p>
+<h3>FeatureQL</h3><pre>EXPLAIN (FIELDS (DATA_CONTRACTS))
+DEFINE
+    USERS := ENTITY(),
+    VISITS := ENTITY(),
+    VISIT_ID := INPUT(BIGINT#VISITS),
+    VISITS_SRC := EXTERNAL_COLUMNS(
+        visit_id BIGINT#VISITS BIND TO VISIT_ID,
+        user_id BIGINT#USERS,
+        country VARCHAR DETERMINED BY (user_id)
+        FROM TABLE(docs_contracts.visits)
+    )
+RETURN VISIT_ID, COUNTRY := VISITS_SRC[country]
+FOR VISIT_ID := BIND_VALUES(ARRAY[1, 2, 3]);</pre>
+<h3>Expected result</h3><table><tr><th>OUTPUT <span class=muted>VARCHAR</span></th></tr><tr><td>length(data_contracts)</td><td>1</td></tr><tr><td>data_contracts[0].feature</td><td>&quot;VISITS_SRC&quot;</td></tr><tr><td>data_contracts[0].source</td><td>&quot;TABLE(docs_contracts.visits)&quot;</td></tr><tr><td>data_contracts[0].facts[*].kind</td><td>[&quot;COLUMN_TYPE&quot;, &quot;COLUMN_TYPE&quot;, &quot;COLUMN_TYPE&quot;, &quot;UNIQUE_KEY&quot;, &quot;DETERMINED_BY&quot;]</td></tr><tr><td>data_contracts[0].facts[*].fact</td><td>[&quot;VISIT_ID is stored as BIGINT&quot;, &quot;USER_ID is stored as BIGINT&quot;, &quot;COUNTRY is stored as VARCHAR&quot;, &quot;VISIT_ID is unique&quot;, &quot;COUNTRY has one value per USER_ID&quot;]</td></tr><tr><td>contains(data_contracts[0].sql, &#x27;docs_contracts.visits&#x27;)</td><td>true</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="data_contracts_check_run"><h2>data_contracts_check_run</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#009.data_contracts_check_run</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif duckdb: runs the DuckDB check SQL that data_contracts_check_facts printed</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          VISIT_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          USER_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          COUNTRY
+        )))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>VARCHAR</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif duckdb: runs the DuckDB check SQL that data_contracts_check_facts printed</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif duckdb: runs the DuckDB check SQL that data_contracts_check_facts printed</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif duckdb: runs the DuckDB check SQL that data_contracts_check_facts printed</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif duckdb: runs the DuckDB check SQL that data_contracts_check_facts printed</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          VISIT_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          USER_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_MATCHES(
+        TRIM(UPPER(TYPEOF((
+          COUNTRY
+        )))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS TEXT) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+</section>
+<section class=snippet id="data_contracts_check_run_postgres"><h2>data_contracts_check_run_postgres</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#010.data_contracts_check_run_postgres</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>skipif postgres/risingwave AND exclude-sqlg-incompatibility: RisingWave has no TEXT type of its own and reports the column as character varying
+onlyif postgres: runs the Postgres check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        VISIT_ID
+      )) AS TEXT))) ~ &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    VISIT_ID
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        USER_ID
+      )) AS TEXT))) ~ &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    USER_ID
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        COUNTRY
+      )) AS TEXT))) ~ &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    COUNTRY
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>bigint</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>bigint</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>text</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif postgres: runs the Postgres check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif postgres: runs the Postgres check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif postgres: runs the Postgres check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif postgres: runs the Postgres check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>PostgreSQL:</p><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        VISIT_ID
+      )) AS TEXT))) ~ &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    VISIT_ID
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        USER_ID
+      )) AS TEXT))) ~ &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    USER_ID
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(CAST(PG_TYPEOF((
+        COUNTRY
+      )) AS TEXT))) ~ &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(CAST(PG_TYPEOF((
+    COUNTRY
+  )) AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS TEXT) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS TEXT) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS TEXT) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS TEXT) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS TEXT)) AS TEXT) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+</section>
+<section class=snippet id="data_contracts_check_run_trino"><h2>data_contracts_check_run_trino</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#011.data_contracts_check_run_trino</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif trino: runs the Trino check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          VISIT_ID
+        ))))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    VISIT_ID
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          USER_ID
+        ))))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    USER_ID
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          COUNTRY
+        ))))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    COUNTRY
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>VARCHAR</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif trino: runs the Trino check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif trino: runs the Trino check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif trino: runs the Trino check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif trino: runs the Trino check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>Trino:</p><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          VISIT_ID
+        ))))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    VISIT_ID
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          USER_ID
+        ))))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    USER_ID
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(UPPER(TYPEOF((
+          COUNTRY
+        ))))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(UPPER(TYPEOF((
+    COUNTRY
+  )))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+</section>
+<section class=snippet id="data_contracts_check_run_clickhouse"><h2>data_contracts_check_run_clickhouse</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#012.data_contracts_check_run_clickhouse</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif clickhouse: runs the ClickHouse check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>SELECT
+  *
+FROM (
+  WITH src AS (
+    SELECT
+      *
+    FROM docs_contracts.visits
+  )
+  SELECT
+    CAST(1 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            visit_id
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)\\)|(?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      visit_id
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      visit_id
+    FROM src
+    WHERE
+      NOT (
+        visit_id IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(2 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            user_id
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)\\)|(?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      user_id
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      user_id
+    FROM src
+    WHERE
+      NOT (
+        user_id IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(3 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            country
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)\\)|(?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      country
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      country
+    FROM src
+    WHERE
+      NOT (
+        country IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(4 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;UNIQUE_KEY&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;VISIT_ID is unique&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(*) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MIN(CAST(visit_id AS Nullable(String))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      visit_id
+    FROM src
+    WHERE
+      NOT (
+        visit_id IS NULL
+      )
+    GROUP BY
+      visit_id
+    HAVING
+      COUNT(*) &gt; 1
+  ) AS repeated
+  UNION ALL
+  SELECT
+    CAST(5 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;DETERMINED_BY&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(*) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MIN(CAST(user_id AS Nullable(String))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      user_id
+    FROM src
+    GROUP BY
+      user_id
+    HAVING
+      COUNT(DISTINCT country) &gt; 1
+  ) AS repeated
+) AS _l_0
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>Int64</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>Int64</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>String</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif clickhouse: runs the ClickHouse check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif clickhouse: runs the ClickHouse check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif clickhouse: runs the ClickHouse check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif clickhouse: runs the ClickHouse check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>ClickHouse:</p><pre>SELECT
+  *
+FROM (
+  WITH src AS (
+    SELECT
+      *
+    FROM docs_contracts.visits
+  )
+  SELECT
+    CAST(1 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            visit_id
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)\\)|(?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      visit_id
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      visit_id
+    FROM src
+    WHERE
+      NOT (
+        visit_id IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(2 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            user_id
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)\\)|(?:(?:BIGINT|UINT64|UINT16|UINT32|INT64|UINT8|LONG)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      user_id
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      user_id
+    FROM src
+    WHERE
+      NOT (
+        user_id IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(3 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;COLUMN_TYPE&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(
+      CASE
+        WHEN NOT match(
+          TRIM(UPPER(toTypeName((
+            country
+          )))),
+          &#x27;^(?:(?:NULLABLE\\((?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)\\)|(?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)))$&#x27;
+        )
+        THEN 1
+      END
+    ) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MAX(toTypeName((
+      country
+    ))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      country
+    FROM src
+    WHERE
+      NOT (
+        country IS NULL
+      )
+    LIMIT 1
+  ) AS one_row
+  UNION ALL
+  SELECT
+    CAST(4 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;UNIQUE_KEY&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;VISIT_ID is unique&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(*) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MIN(CAST(visit_id AS Nullable(String))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      visit_id
+    FROM src
+    WHERE
+      NOT (
+        visit_id IS NULL
+      )
+    GROUP BY
+      visit_id
+    HAVING
+      COUNT(*) &gt; 1
+  ) AS repeated
+  UNION ALL
+  SELECT
+    CAST(5 AS Nullable(Int64)) AS n,
+    CAST(&#x27;VISITS_SRC&#x27; AS Nullable(String)) AS feature,
+    CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS Nullable(String)) AS source,
+    CAST(&#x27;DETERMINED_BY&#x27; AS Nullable(String)) AS kind,
+    CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS Nullable(String)) AS assumption,
+    CAST(COUNT(*) AS Nullable(Int64)) AS violations,
+    CAST(0 AS Nullable(Int64)) AS expected,
+    CAST(MIN(CAST(user_id AS Nullable(String))) AS Nullable(String)) AS observed
+  FROM (
+    SELECT
+      user_id
+    FROM src
+    GROUP BY
+      user_id
+    HAVING
+      COUNT(DISTINCT country) &gt; 1
+  ) AS repeated
+) AS _l_0
+ORDER BY
+  n</pre>
+</section>
+<section class=snippet id="data_contracts_check_run_bigquery"><h2>data_contracts_check_run_bigquery</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#013.data_contracts_check_run_bigquery</code>; depends on data_contracts_setup, data_contracts_setup_bigquery</p>
+<p>Gates:</p><pre>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS INT64) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT regexp_contains(
+        TRIM(UPPER(TYPEOF((
+          VISIT_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS INT64) AS violations,
+  CAST(0 AS INT64) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS INT64) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT regexp_contains(
+        TRIM(UPPER(TYPEOF((
+          USER_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS INT64) AS violations,
+  CAST(0 AS INT64) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS INT64) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT regexp_contains(
+        TRIM(UPPER(TYPEOF((
+          COUNTRY
+        )))),
+        &#x27;^(?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS INT64) AS violations,
+  CAST(0 AS INT64) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS INT64) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS STRING) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS STRING) AS assumption,
+  CAST(COUNT(*) AS INT64) AS violations,
+  CAST(0 AS INT64) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS STRING)) AS STRING) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS INT64) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS STRING) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS STRING) AS assumption,
+  CAST(COUNT(*) AS INT64) AS violations,
+  CAST(0 AS INT64) AS expected,
+  CAST(MIN(CAST(USER_ID AS STRING)) AS STRING) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n NULLS LAST</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>INT64</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>INT64</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>STRING</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif bigquery: runs the BigQuery check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_check_run_snowflake"><h2>data_contracts_check_run_snowflake</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#014.data_contracts_check_run_snowflake</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(
+          UPPER(
+            CASE
+              WHEN (
+                VISIT_ID
+              ) IS NULL
+              THEN &#x27;INTEGER&#x27;
+              ELSE TYPEOF(TO_VARIANT((
+                VISIT_ID
+              )))
+            END
+          )
+        ),
+        &#x27;(INTEGER|DECIMAL|BIGINT|UINT64|INT64|LONG)&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(
+    CASE
+      WHEN (
+        VISIT_ID
+      ) IS NULL
+      THEN &#x27;INTEGER&#x27;
+      ELSE TYPEOF(TO_VARIANT((
+        VISIT_ID
+      )))
+    END
+  ) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(
+          UPPER(
+            CASE
+              WHEN (
+                USER_ID
+              ) IS NULL
+              THEN &#x27;INTEGER&#x27;
+              ELSE TYPEOF(TO_VARIANT((
+                USER_ID
+              )))
+            END
+          )
+        ),
+        &#x27;(INTEGER|DECIMAL|BIGINT|UINT64|INT64|LONG)&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(
+    CASE
+      WHEN (
+        USER_ID
+      ) IS NULL
+      THEN &#x27;INTEGER&#x27;
+      ELSE TYPEOF(TO_VARIANT((
+        USER_ID
+      )))
+    END
+  ) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(
+          UPPER(
+            CASE
+              WHEN (
+                COUNTRY
+              ) IS NULL
+              THEN &#x27;VARCHAR&#x27;
+              ELSE TYPEOF(TO_VARIANT((
+                COUNTRY
+              )))
+            END
+          )
+        ),
+        &#x27;(CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(
+    CASE
+      WHEN (
+        COUNTRY
+      ) IS NULL
+      THEN &#x27;VARCHAR&#x27;
+      ELSE TYPEOF(TO_VARIANT((
+        COUNTRY
+      )))
+    END
+  ) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>INTEGER</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>INTEGER</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>VARCHAR</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif snowflake: runs the Snowflake check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_check_run_databricks"><h2>data_contracts_check_run_databricks</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#015.data_contracts_check_run_databricks</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(TYPEOF((
+          VISIT_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(TYPEOF((
+          USER_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS STRING) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS STRING) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT REGEXP_LIKE(
+        TRIM(UPPER(TYPEOF((
+          COUNTRY
+        )))),
+        &#x27;^(?:(?:CHARACTER\\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)$&#x27;
+      )
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS STRING) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS STRING) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS STRING) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS STRING)) AS STRING) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS STRING) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS STRING) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS STRING) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS STRING) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS STRING)) AS STRING) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n NULLS LAST</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>bigint</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>bigint</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>string</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif databricks: runs the Databricks check SQL that data_contracts_check_facts prints for this backend</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_check_run_serving"><h2>data_contracts_check_run_serving</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#016.data_contracts_check_run_serving</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif serving: runs the DataFusion check SQL that data_contracts_check_facts prints for serving</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT NOT REGEXP_MATCH(
+        TRIM(UPPER(TYPEOF((
+          VISIT_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      ) IS NULL
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT NOT REGEXP_MATCH(
+        TRIM(UPPER(TYPEOF((
+          USER_ID
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      ) IS NULL
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT NOT REGEXP_MATCH(
+        TRIM(UPPER(TYPEOF((
+          COUNTRY
+        )))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      ) IS NULL
+      THEN 1
+    END
+  ) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS BIGINT) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS VARCHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS VARCHAR) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS VARCHAR) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS VARCHAR) AS assumption,
+  CAST(COUNT(*) AS BIGINT) AS violations,
+  CAST(0 AS BIGINT) AS expected,
+  CAST(MIN(CAST(USER_ID AS VARCHAR)) AS VARCHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>Int64</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>Int64</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>Utf8View</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: runs the DataFusion check SQL that data_contracts_check_facts prints for serving</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: runs the DataFusion check SQL that data_contracts_check_facts prints for serving</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: runs the DataFusion check SQL that data_contracts_check_facts prints for serving</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: runs the DataFusion check SQL that data_contracts_check_facts prints for serving</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>Serving:</p><pre>with src as (
+  select
+    *
+  from docs_contracts.visits
+)
+select
+  cast(1 as bigint) as n,
+  cast(&#x27;VISITS_SRC&#x27; as varchar) as feature,
+  cast(&#x27;TABLE(docs_contracts.visits)&#x27; as varchar) as source,
+  cast(&#x27;COLUMN_TYPE&#x27; as varchar) as kind,
+  cast(&#x27;VISIT_ID is stored as BIGINT&#x27; as varchar) as assumption,
+  cast(count(
+    case
+      when not not regexp_match(
+        trim(upper(typeof((
+          visit_id
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      ) is null
+      then 1
+    end
+  ) as bigint) as violations,
+  cast(0 as bigint) as expected,
+  cast(max(typeof((
+    visit_id
+  ))) as varchar) as observed
+from (
+  select
+    visit_id
+  from src
+  where
+    not visit_id is null
+  limit 1
+) as one_row
+union all
+select
+  cast(2 as bigint) as n,
+  cast(&#x27;VISITS_SRC&#x27; as varchar) as feature,
+  cast(&#x27;TABLE(docs_contracts.visits)&#x27; as varchar) as source,
+  cast(&#x27;COLUMN_TYPE&#x27; as varchar) as kind,
+  cast(&#x27;USER_ID is stored as BIGINT&#x27; as varchar) as assumption,
+  cast(count(
+    case
+      when not not regexp_match(
+        trim(upper(typeof((
+          user_id
+        )))),
+        &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG)(?:\([^)]*\))?)$&#x27;
+      ) is null
+      then 1
+    end
+  ) as bigint) as violations,
+  cast(0 as bigint) as expected,
+  cast(max(typeof((
+    user_id
+  ))) as varchar) as observed
+from (
+  select
+    user_id
+  from src
+  where
+    not user_id is null
+  limit 1
+) as one_row
+union all
+select
+  cast(3 as bigint) as n,
+  cast(&#x27;VISITS_SRC&#x27; as varchar) as feature,
+  cast(&#x27;TABLE(docs_contracts.visits)&#x27; as varchar) as source,
+  cast(&#x27;COLUMN_TYPE&#x27; as varchar) as kind,
+  cast(&#x27;COUNTRY is stored as VARCHAR&#x27; as varchar) as assumption,
+  cast(count(
+    case
+      when not not regexp_match(
+        trim(upper(typeof((
+          country
+        )))),
+        &#x27;^(?:(?:CHARACTER\ VARYING|LARGEUTF8|UTF8VIEW|VARCHAR|STRING|UTF8|TEXT)(?:\([^)]*\))?)$&#x27;
+      ) is null
+      then 1
+    end
+  ) as bigint) as violations,
+  cast(0 as bigint) as expected,
+  cast(max(typeof((
+    country
+  ))) as varchar) as observed
+from (
+  select
+    country
+  from src
+  where
+    not country is null
+  limit 1
+) as one_row
+union all
+select
+  cast(4 as bigint) as n,
+  cast(&#x27;VISITS_SRC&#x27; as varchar) as feature,
+  cast(&#x27;TABLE(docs_contracts.visits)&#x27; as varchar) as source,
+  cast(&#x27;UNIQUE_KEY&#x27; as varchar) as kind,
+  cast(&#x27;VISIT_ID is unique&#x27; as varchar) as assumption,
+  cast(count(*) as bigint) as violations,
+  cast(0 as bigint) as expected,
+  cast(min(cast(visit_id as varchar)) as varchar) as observed
+from (
+  select
+    visit_id
+  from src
+  where
+    not visit_id is null
+  group by
+    visit_id
+  having
+    count(*) &gt; 1
+) as repeated
+union all
+select
+  cast(5 as bigint) as n,
+  cast(&#x27;VISITS_SRC&#x27; as varchar) as feature,
+  cast(&#x27;TABLE(docs_contracts.visits)&#x27; as varchar) as source,
+  cast(&#x27;DETERMINED_BY&#x27; as varchar) as kind,
+  cast(&#x27;COUNTRY has one value per USER_ID&#x27; as varchar) as assumption,
+  cast(count(*) as bigint) as violations,
+  cast(0 as bigint) as expected,
+  cast(min(cast(user_id as varchar)) as varchar) as observed
+from (
+  select
+    user_id
+  from src
+  group by
+    user_id
+  having
+    count(distinct country) &gt; 1
+) as repeated
+order by
+  n</pre>
+</section>
+<section class=snippet id="data_contracts_check_run_mysql"><h2>data_contracts_check_run_mysql</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#017.data_contracts_check_run_mysql</code>; depends on data_contracts_setup</p>
+<p>Gates:</p><pre>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</pre>
+<h3>FeatureQL</h3><pre>WITH src AS (
+  SELECT
+    *
+  FROM docs_contracts.visits
+)
+SELECT
+  CAST(1 AS SIGNED) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS CHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS CHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS CHAR) AS kind,
+  CAST(&#x27;VISIT_ID is stored as BIGINT&#x27; AS CHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(TYPEOF((
+        VISIT_ID
+      )))) REGEXP &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG|INT)(?:\\([^)]*\\))?)$&#x27;
+      THEN 1
+    END
+  ) AS SIGNED) AS violations,
+  CAST(0 AS SIGNED) AS expected,
+  CAST(MAX(TYPEOF((
+    VISIT_ID
+  ))) AS CHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(2 AS SIGNED) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS CHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS CHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS CHAR) AS kind,
+  CAST(&#x27;USER_ID is stored as BIGINT&#x27; AS CHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(TYPEOF((
+        USER_ID
+      )))) REGEXP &#x27;^(?:(?:BIGINT|UINT64|INT64|LONG|INT)(?:\\([^)]*\\))?)$&#x27;
+      THEN 1
+    END
+  ) AS SIGNED) AS violations,
+  CAST(0 AS SIGNED) AS expected,
+  CAST(MAX(TYPEOF((
+    USER_ID
+  ))) AS CHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  WHERE
+    NOT USER_ID IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(3 AS SIGNED) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS CHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS CHAR) AS source,
+  CAST(&#x27;COLUMN_TYPE&#x27; AS CHAR) AS kind,
+  CAST(&#x27;COUNTRY is stored as VARCHAR&#x27; AS CHAR) AS assumption,
+  CAST(COUNT(
+    CASE
+      WHEN NOT TRIM(UPPER(TYPEOF((
+        COUNTRY
+      )))) REGEXP &#x27;^(?:(?:CHARACTER\\ VARYING|MEDIUMTEXT|LARGEUTF8|UTF8VIEW|LONGTEXT|VARCHAR|STRING|UTF8|TEXT)(?:\\([^)]*\\))?)$&#x27;
+      THEN 1
+    END
+  ) AS SIGNED) AS violations,
+  CAST(0 AS SIGNED) AS expected,
+  CAST(MAX(TYPEOF((
+    COUNTRY
+  ))) AS CHAR) AS observed
+FROM (
+  SELECT
+    COUNTRY
+  FROM src
+  WHERE
+    NOT COUNTRY IS NULL
+  LIMIT 1
+) AS one_row
+UNION ALL
+SELECT
+  CAST(4 AS SIGNED) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS CHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS CHAR) AS source,
+  CAST(&#x27;UNIQUE_KEY&#x27; AS CHAR) AS kind,
+  CAST(&#x27;VISIT_ID is unique&#x27; AS CHAR) AS assumption,
+  CAST(COUNT(*) AS SIGNED) AS violations,
+  CAST(0 AS SIGNED) AS expected,
+  CAST(MIN(CAST(VISIT_ID AS CHAR)) AS CHAR) AS observed
+FROM (
+  SELECT
+    VISIT_ID
+  FROM src
+  WHERE
+    NOT VISIT_ID IS NULL
+  GROUP BY
+    VISIT_ID
+  HAVING
+    COUNT(*) &gt; 1
+) AS repeated
+UNION ALL
+SELECT
+  CAST(5 AS SIGNED) AS n,
+  CAST(&#x27;VISITS_SRC&#x27; AS CHAR) AS feature,
+  CAST(&#x27;TABLE(docs_contracts.visits)&#x27; AS CHAR) AS source,
+  CAST(&#x27;DETERMINED_BY&#x27; AS CHAR) AS kind,
+  CAST(&#x27;COUNTRY has one value per USER_ID&#x27; AS CHAR) AS assumption,
+  CAST(COUNT(*) AS SIGNED) AS violations,
+  CAST(0 AS SIGNED) AS expected,
+  CAST(MIN(CAST(USER_ID AS CHAR)) AS CHAR) AS observed
+FROM (
+  SELECT
+    USER_ID
+  FROM src
+  GROUP BY
+    USER_ID
+  HAVING
+    COUNT(DISTINCT COUNTRY) &gt; 1
+) AS repeated
+ORDER BY
+  CASE WHEN n IS NULL THEN 1 ELSE 0 END, n</pre>
+<h3>Expected result</h3><table><tr><th>n <span class=muted>BIGINT</span></th><th>feature <span class=muted>VARCHAR</span></th><th>source <span class=muted>VARCHAR</span></th><th>kind <span class=muted>VARCHAR</span></th><th>assumption <span class=muted>VARCHAR</span></th><th>violations <span class=muted>BIGINT</span></th><th>expected <span class=muted>BIGINT</span></th><th>observed <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>VISIT_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>2</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>USER_ID is stored as BIGINT</td><td>0</td><td>0</td><td>BIGINT</td></tr><tr><td>3</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>COLUMN_TYPE</td><td>COUNTRY is stored as VARCHAR</td><td>0</td><td>0</td><td>VARCHAR</td></tr><tr><td>4</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>UNIQUE_KEY</td><td>VISIT_ID is unique</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>VISITS_SRC</td><td>TABLE(docs_contracts.visits)</td><td>DETERMINED_BY</td><td>COUNTRY has one value per USER_ID</td><td>1</td><td>0</td><td>7</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</td></tr><tr><td>Serving</td><td>not run here</td><td>onlyif mysql AND include-bug: the MySQL check SQL calls TYPEOF, which MySQL lacks (SQLTYPEOF is not available there); EXPLAIN should refuse the type facts or probe the type another way</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_csv_repeat"><h2>data_contracts_csv_repeat</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#018.data_contracts_csv_repeat</code></p>
+<h3>Statement</h3><pre>DEFINE
+    accounts := ENTITY(),
+    account_id := INPUT(BIGINT#accounts),
+    accounts_src := INLINE_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        status VARCHAR
+        FROM CSV(
+            account_id,status
+            1,gold
+            1,silver
+        )
+    )
+RETURN
+    account_id,
+    status := accounts_src[status]
+FOR
+    account_id := BIND_VALUE(1)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/BIND-TO-DUPLICATE-KEY BIND TO declares one row per key. Inline CSV rows repeat ACCOUNT_ID 1 when defining feature ACCOUNTS_SRC.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr></table>
+</section>
+<section class=snippet id="data_contracts_teardown"><h2>data_contracts_teardown</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/3-data_contracts.slt#019.data_contracts_teardown</code></p>
+<h3>FeatureQL</h3><pre>DROP TABLE IF EXISTS docs_contracts.accounts;
+DROP TABLE IF EXISTS docs_contracts.ratings;
+DROP TABLE IF EXISTS docs_contracts.visits;
+{{ drop_schema(&#x27;docs_contracts&#x27;) }}</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>DROP TABLE IF EXISTS docs_contracts.accounts;
+
+DROP TABLE IF EXISTS docs_contracts.ratings;
+
+DROP TABLE IF EXISTS docs_contracts.visits;
+
+DROP SCHEMA IF EXISTS docs_contracts CASCADE;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>DROP TABLE IF EXISTS docs_contracts.accounts;
+
+DROP TABLE IF EXISTS docs_contracts.ratings;
+
+DROP TABLE IF EXISTS docs_contracts.visits;
+
+DROP DATABASE IF EXISTS docs_contracts;</pre>
+<p>Serving:</p><pre>drop table if exists docs_contracts.accounts;
+
+drop table if exists docs_contracts.ratings;
+
+drop table if exists docs_contracts.visits;
+
+drop schema if exists docs_contracts cascade;
+
+select 1;</pre>
+</section>
+</body>
+</html>

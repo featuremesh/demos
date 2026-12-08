@@ -1,0 +1,1866 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Growth accounting (docs/3-featureql/6-business_functions/3-growth_accounting.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/6-business_functions/3-growth_accounting.slt</code></p><h1>Growth accounting</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/business_functions/growth_accounting">https://docs.featuremesh.com/docs/featureql/business_functions/growth_accounting</a>. 1 snippets.</p><ul><li><a href="#activity_bits">activity_bits</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="activity_bits"><h2>activity_bits</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/3-growth_accounting.slt#001.activity_bits</code>; tags: growth_accounting</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    activity := INPUT(ARRAY&lt;DATE&gt;),
+    date_ref := INPUT(DATE)
+RETURN
+    activity,
+    activity_bits := TO_ACTIVITY_BITS(activity, date_ref),
+    representation := BINARY_REPRESENTATION(activity_bits),
+    count_active_7 := COUNT_ACTIVE(activity_bits, 7),
+    is_active_7 := IS_ACTIVE(activity_bits, 7),
+    is_active_7_7 := IS_ACTIVE(activity_bits, 7, 7),
+    recency_days := RECENCY(activity_bits),
+    status_7 := ACTIVITY_STATUS(activity_bits, 7),
+    status_7_14 := ACTIVITY_STATUS(activity_bits, 7, 14),
+    activity_bits_new := UPDATE_ACTIVITY_BIT(activity_bits, TRUE),
+    activity_new := FROM_ACTIVITY_BITS(activity_bits_new, DATE &#x27;2025-01-21&#x27;)
+FOR
+    (activity, date_ref) := BIND_VALUES(
+        ARRAY(
+            ROW(
+                ARRAY(
+                    DATE &#x27;2025-01-19&#x27;,
+                    DATE &#x27;2025-01-20&#x27;,
+                    DATE &#x27;2025-01-18&#x27;,
+                    DATE &#x27;2025-01-10&#x27;
+                ),
+                DATE &#x27;2025-01-20&#x27;
+            ),
+            ROW(ARRAY(DATE &#x27;2025-01-07&#x27;), DATE &#x27;2025-01-20&#x27;),
+            ROW(ARRAY(DATE &#x27;2025-01-06&#x27;), DATE &#x27;2025-01-20&#x27;),
+            ROW(ARRAY(DATE &#x27;2025-01-01&#x27;), DATE &#x27;2025-01-20&#x27;),
+            ROW(ARRAY(DATE &#x27;2024-12-01&#x27;), DATE &#x27;2025-01-20&#x27;)
+        )
+    )
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>ACTIVITY <span class=muted>ARRAY</span></th><th>ACTIVITY_BITS <span class=muted>BIGINT</span></th><th>REPRESENTATION <span class=muted>VARCHAR</span></th><th>COUNT_ACTIVE_7 <span class=muted>BIGINT</span></th><th>IS_ACTIVE_7 <span class=muted>BOOLEAN</span></th><th>IS_ACTIVE_7_7 <span class=muted>BOOLEAN</span></th><th>RECENCY_DAYS <span class=muted>BIGINT</span></th><th>STATUS_7 <span class=muted>VARCHAR</span></th><th>STATUS_7_14 <span class=muted>VARCHAR</span></th><th>ACTIVITY_BITS_NEW <span class=muted>BIGINT</span></th><th>ACTIVITY_NEW <span class=muted>ARRAY</span></th></tr><tr><td>[2024-12-01]</td><td>1125899906842624</td><td>100000000000000000000000000000000000000000000000000</td><td>0</td><td>false</td><td>false</td><td>50</td><td>stale</td><td>stale</td><td>2251799813685249</td><td>[2025-01-21, 2024-12-01]</td></tr><tr><td>[2025-01-01]</td><td>524288</td><td>10000000000000000000</td><td>0</td><td>false</td><td>false</td><td>19</td><td>stale</td><td>churned</td><td>1048577</td><td>[2025-01-21, 2025-01-01]</td></tr><tr><td>[2025-01-06]</td><td>16384</td><td>100000000000000</td><td>0</td><td>false</td><td>false</td><td>14</td><td>stale</td><td>churned</td><td>32769</td><td>[2025-01-21, 2025-01-06]</td></tr><tr><td>[2025-01-07]</td><td>8192</td><td>10000000000000</td><td>0</td><td>false</td><td>true</td><td>13</td><td>churned</td><td>churned</td><td>16385</td><td>[2025-01-21, 2025-01-07]</td></tr><tr><td>[2025-01-19, 2025-01-20, 2025-01-18, 2025-01-10]</td><td>1031</td><td>10000000111</td><td>3</td><td>true</td><td>true</td><td>0</td><td>retained</td><td>retained</td><td>2063</td><td>[2025-01-21, 2025-01-20, 2025-01-19, 2025-01-18, 2025-01-10]</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE_2</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_56p8ek1e__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;ACTIVITY&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;DATE_REF&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: CAST([
+          CAST(&#x27;2025-01-19&#x27; AS DATE),
+          CAST(&#x27;2025-01-20&#x27; AS DATE),
+          CAST(&#x27;2025-01-18&#x27; AS DATE),
+          CAST(&#x27;2025-01-10&#x27; AS DATE)
+        ] AS DATE[]), &#x27;field_2&#x27;: CAST(&#x27;2025-01-20&#x27; AS DATE)},
+        {&#x27;field_1&#x27;: CAST([CAST(&#x27;2025-01-07&#x27; AS DATE)] AS DATE[]), &#x27;field_2&#x27;: CAST(&#x27;2025-01-20&#x27; AS DATE)},
+        {&#x27;field_1&#x27;: CAST([CAST(&#x27;2025-01-06&#x27; AS DATE)] AS DATE[]), &#x27;field_2&#x27;: CAST(&#x27;2025-01-20&#x27; AS DATE)},
+        {&#x27;field_1&#x27;: CAST([CAST(&#x27;2025-01-01&#x27; AS DATE)] AS DATE[]), &#x27;field_2&#x27;: CAST(&#x27;2025-01-20&#x27; AS DATE)},
+        {&#x27;field_1&#x27;: CAST([CAST(&#x27;2024-12-01&#x27; AS DATE)] AS DATE[]), &#x27;field_2&#x27;: CAST(&#x27;2025-01-20&#x27; AS DATE)}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_activity__w0 AS (
+  SELECT
+    CAST(&quot;ACTIVITY&quot; AS DATE[]) AS &quot;ACTIVITY&quot;,
+    CAST(&quot;DATE_REF&quot; AS DATE) AS &quot;DATE_REF&quot;
+  FROM keys_unnamed_56p8ek1e__w0
+), step_activity_bits__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL AS BIGINT)
+      ELSE (
+        CAST(CASE WHEN DATE_DIFF(&#x27;DAY&#x27;, &quot;DATE_REF&quot;, LIST_MIN(&quot;ACTIVITY&quot;)) &lt; -56 THEN 1 ELSE 0 END AS BIGINT) &lt;&lt; 56
+      ) | CAST(COALESCE(
+        LIST_BIT_OR(
+          LIST_TRANSFORM(
+            LIST_FILTER(
+              &quot;ACTIVITY&quot;,
+              LAMBDA _fm_d : _fm_d &gt;= &quot;DATE_REF&quot; - INTERVAL 56 DAY AND _fm_d &lt;= &quot;DATE_REF&quot;
+            ),
+            LAMBDA _fm_d : CAST(POWER(2, CAST(DATE_DIFF(&#x27;DAY&#x27;, _fm_d, &quot;DATE_REF&quot;) AS BIGINT)) AS BIGINT)
+          )
+        ),
+        0
+      ) AS BIGINT)
+    END AS &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY&quot;
+  FROM step_activity__w0
+), step_activity_bits_new__w0 AS (
+  SELECT
+    (
+      CAST(CASE WHEN (
+        &quot;ACTIVITY_BITS&quot; &gt;&gt; 55
+      ) &gt; 0 THEN 1 ELSE 0 END AS BIGINT) &lt;&lt; 56
+    ) | (
+      (
+        (
+          &quot;ACTIVITY_BITS&quot; &lt;&lt; 1
+        ) | CAST(CASE WHEN TRUE THEN 1 ELSE 0 END AS BIGINT)
+      ) &amp; CAST(POWER(2, 56) AS BIGINT) - 1
+    ) AS &quot;ACTIVITY_BITS_NEW&quot;,
+    CAST(BIT_COUNT((
+      &quot;ACTIVITY_BITS&quot; &gt;&gt; 0
+    ) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1) AS BIGINT) AS &quot;COUNT_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_2&quot; AS &quot;IS_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_1&quot; AS &quot;IS_ACTIVE_7_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; &amp; 72057594037927935 = 0
+      THEN NULL
+      ELSE CAST(LOG(
+        2,
+        NULLIF(&quot;ACTIVITY_BITS&quot; &amp; 72057594037927935 &amp; 0 - &quot;ACTIVITY_BITS&quot; &amp; 72057594037927935, 0)
+      ) AS BIGINT)
+    END AS &quot;RECENCY_DAYS&quot;,
+    TO_BASE(&quot;ACTIVITY_BITS&quot;, 2) AS &quot;REPRESENTATION&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS TEXT)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT &quot;_FM_SHARED_1&quot;
+        AND (
+          NOT (
+            &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT) + CAST(7 AS BIGINT)
+          ) &amp; CAST(POWER(
+            2,
+            CASE
+              WHEN (
+                56 - CAST(7 AS BIGINT) - CAST(7 AS BIGINT)
+              ) IS NULL OR 0 IS NULL
+              THEN NULL
+              ELSE GREATEST(56 - CAST(7 AS BIGINT) - CAST(7 AS BIGINT), 0)
+            END
+          ) AS BIGINT) - 1 &gt; 0
+          AND NOT (
+            &quot;ACTIVITY_BITS&quot; &gt;&gt; 56
+          ) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;retained&#x27; ELSE &#x27;resurrected&#x27; END
+          ELSE CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;churned&#x27; ELSE &#x27;stale&#x27; END
+        END
+      END
+    END AS &quot;STATUS_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS TEXT)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT (
+          &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT)
+        ) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+        AND (
+          NOT (
+            &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT) + CAST(14 AS BIGINT)
+          ) &amp; CAST(POWER(
+            2,
+            CASE
+              WHEN (
+                56 - CAST(7 AS BIGINT) - CAST(14 AS BIGINT)
+              ) IS NULL OR 0 IS NULL
+              THEN NULL
+              ELSE GREATEST(56 - CAST(7 AS BIGINT) - CAST(14 AS BIGINT), 0)
+            END
+          ) AS BIGINT) - 1 &gt; 0
+          AND NOT (
+            &quot;ACTIVITY_BITS&quot; &gt;&gt; 56
+          ) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE
+            WHEN (
+              &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT)
+            ) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+            THEN &#x27;retained&#x27;
+            ELSE &#x27;resurrected&#x27;
+          END
+          ELSE CASE
+            WHEN (
+              &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT)
+            ) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+            THEN &#x27;churned&#x27;
+            ELSE &#x27;stale&#x27;
+          END
+        END
+      END
+    END AS &quot;STATUS_7_14&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;
+  FROM (
+    SELECT
+      *,
+      (
+        &quot;ACTIVITY_BITS&quot; &gt;&gt; 0
+      ) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1 &gt; 0 AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        (
+          &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(7 AS BIGINT)
+        ) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1 &gt; 0 AS &quot;_FM_SHARED_1&quot;
+      FROM step_activity_bits__w0
+    ) AS step_activity_bits__w0
+  ) AS step_activity_bits__w0
+), step_activity_new__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY_BITS_NEW&quot; IS NULL
+      THEN CAST(NULL AS DATE[])
+      ELSE COALESCE(
+        CAST((
+          SELECT
+            ARRAY_AGG(
+              CAST(CAST(&#x27;2025-01-21&#x27; AS DATE) - CAST(CAST(position AS TEXT) || &#x27; days&#x27; AS INTERVAL) AS DATE)
+            )
+          FROM (
+            SELECT
+              UNNEST(GENERATE_SERIES(
+                0,
+                CASE
+                  WHEN 55 IS NULL
+                  OR CASE
+                    WHEN &quot;ACTIVITY_BITS_NEW&quot; = 0
+                    THEN 1
+                    ELSE 1 + CAST(LOG(2, &quot;ACTIVITY_BITS_NEW&quot;) AS BIGINT)
+                  END IS NULL
+                  THEN NULL
+                  ELSE LEAST(
+                    55,
+                    CASE
+                      WHEN &quot;ACTIVITY_BITS_NEW&quot; = 0
+                      THEN 1
+                      ELSE 1 + CAST(LOG(2, &quot;ACTIVITY_BITS_NEW&quot;) AS BIGINT)
+                    END
+                  )
+                END
+              )) AS position
+          )
+          WHERE
+            &quot;ACTIVITY_BITS_NEW&quot; &amp; (
+              1 &lt;&lt; position
+            ) &lt;&gt; 0
+        ) AS DATE[]),
+        CAST([] AS DATE[])
+      )
+    END AS &quot;ACTIVITY_NEW&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY_BITS_NEW&quot;,
+    &quot;COUNT_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7_7&quot;,
+    &quot;RECENCY_DAYS&quot;,
+    &quot;REPRESENTATION&quot;,
+    &quot;STATUS_7&quot;,
+    &quot;STATUS_7_14&quot;
+  FROM step_activity_bits_new__w0
+)
+SELECT
+  &quot;ACTIVITY&quot;,
+  &quot;ACTIVITY_BITS&quot;,
+  &quot;REPRESENTATION&quot;,
+  &quot;COUNT_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7_7&quot;,
+  &quot;RECENCY_DAYS&quot;,
+  &quot;STATUS_7&quot;,
+  &quot;STATUS_7_14&quot;,
+  &quot;ACTIVITY_BITS_NEW&quot;,
+  &quot;ACTIVITY_NEW&quot;
+FROM step_activity_new__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_56p8ek1e__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ACTIVITY&quot; AS DATE[]) AS &quot;ACTIVITY&quot;,
+    CAST(&quot;t&quot;.&quot;DATE_REF&quot; AS DATE) AS &quot;DATE_REF&quot;
+  FROM (VALUES
+    (
+      CAST(ARRAY[
+        CAST(&#x27;2025-01-19&#x27; AS DATE),
+        CAST(&#x27;2025-01-20&#x27; AS DATE),
+        CAST(&#x27;2025-01-18&#x27; AS DATE),
+        CAST(&#x27;2025-01-10&#x27; AS DATE)
+      ] AS DATE[]),
+      CAST(&#x27;2025-01-20&#x27; AS DATE)
+    ),
+    (CAST(ARRAY[CAST(&#x27;2025-01-07&#x27; AS DATE)] AS DATE[]), CAST(&#x27;2025-01-20&#x27; AS DATE)),
+    (CAST(ARRAY[CAST(&#x27;2025-01-06&#x27; AS DATE)] AS DATE[]), CAST(&#x27;2025-01-20&#x27; AS DATE)),
+    (CAST(ARRAY[CAST(&#x27;2025-01-01&#x27; AS DATE)] AS DATE[]), CAST(&#x27;2025-01-20&#x27; AS DATE)),
+    (CAST(ARRAY[CAST(&#x27;2024-12-01&#x27; AS DATE)] AS DATE[]), CAST(&#x27;2025-01-20&#x27; AS DATE))) AS &quot;t&quot;(&quot;ACTIVITY&quot;, &quot;DATE_REF&quot;)
+), step_activity__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ACTIVITY&quot; AS DATE[]) AS &quot;ACTIVITY&quot;,
+    &quot;DATE_REF&quot;
+  FROM keys_unnamed_56p8ek1e__w0
+), step_activity_bits__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL AS BIGINT)
+      ELSE CAST(CAST(CASE
+        WHEN CAST(EXTRACT(epoch FROM CAST((
+          SELECT
+            MIN(_fm_u._fm_d)
+          FROM UNNEST(&quot;ACTIVITY&quot;) AS _fm_u(_fm_d)
+        ) AS TIMESTAMP) - CAST(&quot;DATE_REF&quot; AS TIMESTAMP)) / 86400 AS BIGINT) &lt; -56
+        THEN 1
+        ELSE 0
+      END AS BIGINT) &lt;&lt; CAST(56 AS INT) | COALESCE(
+        (
+          SELECT
+            BIT_OR(
+              CAST(1 AS BIGINT) &lt;&lt; CAST(CAST(&quot;DATE_REF&quot; AS DATE) - CAST(_fm_u._fm_d AS DATE) AS INT)
+            )
+          FROM UNNEST(&quot;ACTIVITY&quot;) AS _fm_u(_fm_d)
+          WHERE
+            CAST(&quot;DATE_REF&quot; AS DATE) - CAST(_fm_u._fm_d AS DATE) BETWEEN 0 AND 56
+        ),
+        0
+      ) AS BIGINT)
+    END AS &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY&quot;
+  FROM step_activity__w0
+), step_activity_bits_new__w0 AS MATERIALIZED (
+  SELECT
+    (
+      CAST(CASE WHEN &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(55 AS INT) &gt; 0 THEN 1 ELSE 0 END AS BIGINT) &lt;&lt; CAST(56 AS INT)
+    ) | (
+      (
+        (
+          &quot;ACTIVITY_BITS&quot; &lt;&lt; CAST(1 AS INT)
+        ) | CAST(CASE WHEN TRUE THEN 1 ELSE 0 END AS BIGINT)
+      ) &amp; CAST(POWER(2, 56) AS BIGINT) - 1
+    ) AS &quot;ACTIVITY_BITS_NEW&quot;,
+    CAST(CAST(LENGTH(
+      REPLACE(
+        CAST(CAST(&quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(0 AS INT) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1 AS BIT(64)) AS TEXT),
+        &#x27;0&#x27;,
+        &#x27;&#x27;
+      )
+    ) AS BIGINT) AS BIGINT) AS &quot;COUNT_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_2&quot; AS &quot;IS_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_1&quot; AS &quot;IS_ACTIVE_7_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; &amp; 72057594037927935 = 0
+      THEN NULL
+      ELSE CAST(CAST(LOG(
+        CAST(2 AS DECIMAL),
+        CAST(NULLIF(&quot;ACTIVITY_BITS&quot; &amp; 72057594037927935 &amp; 0 - &quot;ACTIVITY_BITS&quot; &amp; 72057594037927935, 0) AS DECIMAL)
+      ) AS DOUBLE PRECISION) AS BIGINT)
+    END AS &quot;RECENCY_DAYS&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; = 0
+      THEN &#x27;0&#x27;
+      ELSE CASE WHEN &quot;ACTIVITY_BITS&quot; &lt; 0 THEN &#x27;-&#x27; ELSE &#x27;&#x27; END || ARRAY_TO_STRING(
+        ARRAY(SELECT
+          SUBSTRING(&#x27;0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ&#x27; FROM CAST(CAST(DIV(ABS(CAST(&quot;ACTIVITY_BITS&quot; AS DECIMAL)), POWER(CAST(2 AS DECIMAL), _fm_g._fm_k)) % 2 AS INT) + 1 AS INT) FOR CAST(1 AS INT))
+        FROM GENERATE_SERIES(
+          0,
+          CAST(FLOOR(
+            CAST(LOG(
+              CAST(2 AS DECIMAL),
+              CAST(GREATEST(ABS(CAST(&quot;ACTIVITY_BITS&quot; AS DECIMAL)), 1) AS DECIMAL)
+            ) AS DOUBLE PRECISION)
+          ) AS INT) + 1
+        ) AS _fm_g(_fm_k)
+        WHERE
+          POWER(CAST(2 AS DECIMAL), _fm_g._fm_k) &lt;= ABS(CAST(&quot;ACTIVITY_BITS&quot; AS DECIMAL))
+        ORDER BY
+          _fm_g._fm_k DESC),
+        &#x27;&#x27;
+      )
+    END AS &quot;REPRESENTATION&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS VARCHAR)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT &quot;_FM_SHARED_1&quot;
+        AND (
+          NOT &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) + CAST(7 AS BIGINT) AS INT) &amp; CAST(POWER(2, GREATEST(56 - CAST(7 AS BIGINT) - CAST(7 AS BIGINT), 0)) AS BIGINT) - 1 &gt; 0
+          AND NOT &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(56 AS INT) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;retained&#x27; ELSE &#x27;resurrected&#x27; END
+          ELSE CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;churned&#x27; ELSE &#x27;stale&#x27; END
+        END
+      END
+    END AS &quot;STATUS_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS VARCHAR)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) AS INT) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+        AND (
+          NOT &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) + CAST(14 AS BIGINT) AS INT) &amp; CAST(POWER(2, GREATEST(56 - CAST(7 AS BIGINT) - CAST(14 AS BIGINT), 0)) AS BIGINT) - 1 &gt; 0
+          AND NOT &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(56 AS INT) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE
+            WHEN &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) AS INT) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+            THEN &#x27;retained&#x27;
+            ELSE &#x27;resurrected&#x27;
+          END
+          ELSE CASE
+            WHEN &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) AS INT) &amp; CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1 &gt; 0
+            THEN &#x27;churned&#x27;
+            ELSE &#x27;stale&#x27;
+          END
+        END
+      END
+    END AS &quot;STATUS_7_14&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;
+  FROM (
+    SELECT
+      *,
+      &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(0 AS INT) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1 &gt; 0 AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        &quot;ACTIVITY_BITS&quot; &gt;&gt; CAST(CAST(7 AS BIGINT) AS INT) &amp; CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1 &gt; 0 AS &quot;_FM_SHARED_1&quot;
+      FROM step_activity_bits__w0
+    ) AS step_activity_bits__w0
+  ) AS step_activity_bits__w0
+), step_activity_new__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY_BITS_NEW&quot; IS NULL
+      THEN CAST(NULL AS DATE[])
+      ELSE CAST(CASE
+        WHEN &quot;ACTIVITY_BITS_NEW&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          CAST(&#x27;2025-01-21&#x27; AS DATE) - _fm_g._fm_p
+        FROM GENERATE_SERIES(0, 55) AS _fm_g(_fm_p)
+        WHERE
+          (
+            &quot;ACTIVITY_BITS_NEW&quot; &gt;&gt; CAST(_fm_g._fm_p AS INT)
+          ) &amp; 1 = 1
+        ORDER BY
+          _fm_g._fm_p)
+      END AS DATE[])
+    END AS &quot;ACTIVITY_NEW&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY_BITS_NEW&quot;,
+    &quot;COUNT_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7_7&quot;,
+    &quot;RECENCY_DAYS&quot;,
+    &quot;REPRESENTATION&quot;,
+    &quot;STATUS_7&quot;,
+    &quot;STATUS_7_14&quot;
+  FROM step_activity_bits_new__w0
+)
+SELECT
+  &quot;ACTIVITY&quot;,
+  &quot;ACTIVITY_BITS&quot;,
+  &quot;REPRESENTATION&quot;,
+  &quot;COUNT_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7_7&quot;,
+  &quot;RECENCY_DAYS&quot;,
+  &quot;STATUS_7&quot;,
+  &quot;STATUS_7_14&quot;,
+  &quot;ACTIVITY_BITS_NEW&quot;,
+  &quot;ACTIVITY_NEW&quot;
+FROM step_activity_new__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_56p8ek1e__w0 AS (
+  SELECT
+    &quot;ACTIVITY&quot;,
+    &quot;DATE_REF&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(
+    CAST(ARRAY[CAST(&#x27;2025-01-19&#x27; AS DATE), CAST(&#x27;2025-01-20&#x27; AS DATE), CAST(&#x27;2025-01-18&#x27; AS DATE), CAST(&#x27;2025-01-10&#x27; AS DATE)] AS ARRAY(DATE)),
+    CAST(&#x27;2025-01-20&#x27; AS DATE)
+  ) AS ROW(field_1 ARRAY(DATE), field_2 DATE)), CAST(ROW(CAST(ARRAY[CAST(&#x27;2025-01-07&#x27; AS DATE)] AS ARRAY(DATE)), CAST(&#x27;2025-01-20&#x27; AS DATE)) AS ROW(field_1 ARRAY(DATE), field_2 DATE)), CAST(ROW(CAST(ARRAY[CAST(&#x27;2025-01-06&#x27; AS DATE)] AS ARRAY(DATE)), CAST(&#x27;2025-01-20&#x27; AS DATE)) AS ROW(field_1 ARRAY(DATE), field_2 DATE)), CAST(ROW(CAST(ARRAY[CAST(&#x27;2025-01-01&#x27; AS DATE)] AS ARRAY(DATE)), CAST(&#x27;2025-01-20&#x27; AS DATE)) AS ROW(field_1 ARRAY(DATE), field_2 DATE)), CAST(ROW(CAST(ARRAY[CAST(&#x27;2024-12-01&#x27; AS DATE)] AS ARRAY(DATE)), CAST(&#x27;2025-01-20&#x27; AS DATE)) AS ROW(field_1 ARRAY(DATE), field_2 DATE))] AS ARRAY(ROW(field_1 ARRAY(DATE), field_2 DATE)))) AS t(&quot;ACTIVITY&quot;, &quot;DATE_REF&quot;)
+), step_activity__w0 AS (
+  SELECT
+    CAST(&quot;ACTIVITY&quot; AS ARRAY(DATE)) AS &quot;ACTIVITY&quot;,
+    CAST(&quot;DATE_REF&quot; AS DATE) AS &quot;DATE_REF&quot;
+  FROM keys_unnamed_56p8ek1e__w0
+), step_activity_bits__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL AS BIGINT)
+      ELSE CAST(BITWISE_OR(
+        BITWISE_LEFT_SHIFT(
+          CAST(CASE
+            WHEN DATE_DIFF(&#x27;DAY&#x27;, &quot;DATE_REF&quot;, ARRAY_MIN(&quot;ACTIVITY&quot;)) &lt; -56
+            THEN 1
+            ELSE 0
+          END AS BIGINT),
+          CAST(56 AS INTEGER)
+        ),
+        BITWISE_AND(
+          CAST(REDUCE(
+            FILTER(
+              &quot;ACTIVITY&quot;,
+              _fm_date -&gt; _fm_date &lt;= &quot;DATE_REF&quot; AND _fm_date &gt;= &quot;DATE_REF&quot; - INTERVAL &#x27;56&#x27; DAY
+            ),
+            0,
+            (_fm_acc, _fm_date) -&gt; BITWISE_OR(
+              _fm_acc,
+              BITWISE_LEFT_SHIFT(CAST(1 AS BIGINT), CAST(-DATE_DIFF(&#x27;DAY&#x27;, &quot;DATE_REF&quot;, _fm_date) AS INTEGER))
+            ),
+            _fm_acc -&gt; _fm_acc
+          ) AS BIGINT),
+          CAST(POWER(2, 57) AS BIGINT) - 1
+        )
+      ) AS BIGINT)
+    END AS &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY&quot;
+  FROM step_activity__w0
+), step_activity_bits_new__w0 AS (
+  SELECT
+    BITWISE_OR(
+      (
+        BITWISE_LEFT_SHIFT(
+          CAST(CASE
+            WHEN BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(55 AS INTEGER)) &gt; 0
+            THEN 1
+            ELSE 0
+          END AS BIGINT),
+          CAST(56 AS INTEGER)
+        )
+      ),
+      (
+        BITWISE_AND(
+          (
+            BITWISE_OR(
+              (
+                BITWISE_LEFT_SHIFT(&quot;ACTIVITY_BITS&quot;, 1)
+              ),
+              CAST(CASE WHEN TRUE THEN 1 ELSE 0 END AS BIGINT)
+            )
+          ),
+          CAST(POWER(2, 56) AS BIGINT) - 1
+        )
+      )
+    ) AS &quot;ACTIVITY_BITS_NEW&quot;,
+    CAST(BIT_COUNT(
+      BITWISE_AND(
+        BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(0 AS INTEGER)),
+        CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1
+      ),
+      64
+    ) AS BIGINT) AS &quot;COUNT_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_2&quot; AS &quot;IS_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_1&quot; AS &quot;IS_ACTIVE_7_7&quot;,
+    CASE
+      WHEN BITWISE_AND(&quot;ACTIVITY_BITS&quot;, 72057594037927935) = 0
+      THEN NULL
+      ELSE CAST(LOG(
+        2,
+        NULLIF(
+          BITWISE_AND(
+            BITWISE_AND(&quot;ACTIVITY_BITS&quot;, 72057594037927935),
+            0 - BITWISE_AND(&quot;ACTIVITY_BITS&quot;, 72057594037927935)
+          ),
+          0
+        )
+      ) AS BIGINT)
+    END AS &quot;RECENCY_DAYS&quot;,
+    TO_BASE(&quot;ACTIVITY_BITS&quot;, 2) AS &quot;REPRESENTATION&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS VARCHAR)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT &quot;_FM_SHARED_1&quot;
+        AND (
+          NOT BITWISE_AND(
+            BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) + CAST(7 AS BIGINT) AS INTEGER)),
+            CAST(POWER(2, GREATEST(56 - CAST(7 AS BIGINT) - CAST(7 AS BIGINT), 0)) AS BIGINT) - 1
+          ) &gt; 0
+          AND NOT BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(56 AS INTEGER)) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;retained&#x27; ELSE &#x27;resurrected&#x27; END
+          ELSE CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;churned&#x27; ELSE &#x27;stale&#x27; END
+        END
+      END
+    END AS &quot;STATUS_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS VARCHAR)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT BITWISE_AND(
+          BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) AS INTEGER)),
+          CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1
+        ) &gt; 0
+        AND (
+          NOT BITWISE_AND(
+            BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) + CAST(14 AS BIGINT) AS INTEGER)),
+            CAST(POWER(2, GREATEST(56 - CAST(7 AS BIGINT) - CAST(14 AS BIGINT), 0)) AS BIGINT) - 1
+          ) &gt; 0
+          AND NOT BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(56 AS INTEGER)) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE
+            WHEN BITWISE_AND(
+              BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) AS INTEGER)),
+              CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1
+            ) &gt; 0
+            THEN &#x27;retained&#x27;
+            ELSE &#x27;resurrected&#x27;
+          END
+          ELSE CASE
+            WHEN BITWISE_AND(
+              BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) AS INTEGER)),
+              CAST(POWER(2, CAST(14 AS BIGINT)) AS BIGINT) - 1
+            ) &gt; 0
+            THEN &#x27;churned&#x27;
+            ELSE &#x27;stale&#x27;
+          END
+        END
+      END
+    END AS &quot;STATUS_7_14&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;
+  FROM (
+    SELECT
+      *,
+      BITWISE_AND(
+        BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(0 AS INTEGER)),
+        CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1
+      ) &gt; 0 AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        BITWISE_AND(
+          BITWISE_RIGHT_SHIFT(&quot;ACTIVITY_BITS&quot;, CAST(CAST(7 AS BIGINT) AS INTEGER)),
+          CAST(POWER(2, CAST(7 AS BIGINT)) AS BIGINT) - 1
+        ) &gt; 0 AS &quot;_FM_SHARED_1&quot;
+      FROM step_activity_bits__w0
+    ) AS step_activity_bits__w0
+  ) AS step_activity_bits__w0
+), step_activity_new__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY_BITS_NEW&quot; IS NULL
+      THEN CAST(NULL AS ARRAY(DATE))
+      ELSE CAST(FILTER(
+        TRANSFORM(
+          SEQUENCE(0, LEAST(55, LENGTH(TO_BASE(&quot;ACTIVITY_BITS_NEW&quot;, 2)) - 1)),
+          _fm_p -&gt; CASE
+            WHEN SUBSTR(REVERSE(TO_BASE(&quot;ACTIVITY_BITS_NEW&quot;, 2)), _fm_p + 1, 1) = &#x27;1&#x27;
+            THEN DATE_ADD(&#x27;DAY&#x27;, CAST(-_fm_p AS BIGINT), CAST(&#x27;2025-01-21&#x27; AS DATE))
+            ELSE NULL
+          END
+        ),
+        _fm_d -&gt; (_fm_d IS NOT NULL)
+      ) AS ARRAY(DATE))
+    END AS &quot;ACTIVITY_NEW&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY_BITS_NEW&quot;,
+    &quot;COUNT_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7_7&quot;,
+    &quot;RECENCY_DAYS&quot;,
+    &quot;REPRESENTATION&quot;,
+    &quot;STATUS_7&quot;,
+    &quot;STATUS_7_14&quot;
+  FROM step_activity_bits_new__w0
+)
+SELECT
+  &quot;ACTIVITY&quot;,
+  &quot;ACTIVITY_BITS&quot;,
+  &quot;REPRESENTATION&quot;,
+  &quot;COUNT_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7_7&quot;,
+  &quot;RECENCY_DAYS&quot;,
+  &quot;STATUS_7&quot;,
+  &quot;STATUS_7_14&quot;,
+  &quot;ACTIVITY_BITS_NEW&quot;,
+  &quot;ACTIVITY_NEW&quot;
+FROM step_activity_new__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_56p8ek1e__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;t&quot;.&quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL, &#x27;Variant(Array(Nullable(Date32)))&#x27;)
+      ELSE CAST(&quot;t&quot;.&quot;ACTIVITY&quot; AS Array(Nullable(Date32)))
+    END AS &quot;ACTIVITY&quot;,
+    CAST(&quot;t&quot;.&quot;DATE_REF&quot; AS Nullable(Date32)) AS &quot;DATE_REF&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;ACTIVITY&quot;,
+      tupleElement(_fm_t, 2) AS &quot;DATE_REF&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(
+              CAST([
+                CAST(&#x27;2025-01-19&#x27; AS Nullable(Date32)),
+                CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32)),
+                CAST(&#x27;2025-01-18&#x27; AS Nullable(Date32)),
+                CAST(&#x27;2025-01-10&#x27; AS Nullable(Date32))
+              ] AS Array(Nullable(Date32))),
+              CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32))
+            ),
+            tuple(
+              CAST([CAST(&#x27;2025-01-07&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32))),
+              CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32))
+            ),
+            tuple(
+              CAST([CAST(&#x27;2025-01-06&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32))),
+              CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32))
+            ),
+            tuple(
+              CAST([CAST(&#x27;2025-01-01&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32))),
+              CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32))
+            ),
+            tuple(
+              CAST([CAST(&#x27;2024-12-01&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32))),
+              CAST(&#x27;2025-01-20&#x27; AS Nullable(Date32))
+            )
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_activity__w0 AS (
+  SELECT
+    CASE
+      WHEN keys_unnamed_56p8ek1e__w0.&quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL, &#x27;Variant(Array(Nullable(Date32)))&#x27;)
+      ELSE CAST(keys_unnamed_56p8ek1e__w0.&quot;ACTIVITY&quot; AS Array(Nullable(Date32)))
+    END AS &quot;ACTIVITY&quot;,
+    &quot;DATE_REF&quot;
+  FROM keys_unnamed_56p8ek1e__w0
+), step_activity_bits__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY&quot; IS NULL
+      THEN CAST(NULL AS Nullable(Int64))
+      ELSE CAST(bitOr(
+        bitShiftLeft(
+          CAST(CASE
+            WHEN DATE_DIFF(
+              DAY,
+              &quot;DATE_REF&quot;,
+              CASE
+                WHEN isNull(&quot;ACTIVITY&quot;)
+                THEN NULL
+                ELSE arrayMin(
+                  CAST(&quot;ACTIVITY&quot;, replaceRegexpOne(toTypeName(&quot;ACTIVITY&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                )
+              END
+            ) &lt; -56
+            THEN 1
+            ELSE 0
+          END AS Nullable(Int64)),
+          56
+        ),
+        CASE
+          WHEN empty(
+            arrayFilter(
+              _fm_d -&gt; DATE_DIFF(DAY, _fm_d, &quot;DATE_REF&quot;) BETWEEN 0 AND 56,
+              CAST(&quot;ACTIVITY&quot;, replaceRegexpOne(toTypeName(&quot;ACTIVITY&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            )
+          )
+          THEN toInt64(0)
+          ELSE CASE
+            WHEN isNull(&quot;ACTIVITY&quot;)
+            THEN NULL
+            ELSE arrayReduce(
+              &#x27;groupBitOr&#x27;,
+              arrayMap(
+                _fm_d -&gt; bitShiftLeft(toInt64(1), DATE_DIFF(DAY, _fm_d, &quot;DATE_REF&quot;)),
+                arrayDistinct(
+                  arrayFilter(
+                    _fm_d -&gt; DATE_DIFF(DAY, _fm_d, &quot;DATE_REF&quot;) BETWEEN 0 AND 56,
+                    CAST(&quot;ACTIVITY&quot;, replaceRegexpOne(toTypeName(&quot;ACTIVITY&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                  )
+                )
+              )
+            )
+          END
+        END
+      ) AS Nullable(Int64))
+    END AS &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY&quot;
+  FROM step_activity__w0
+), step_activity_bits_new__w0 AS (
+  SELECT
+    bitOr(
+      (
+        bitShiftLeft(
+          CAST(CASE WHEN bitShiftRight(&quot;ACTIVITY_BITS&quot;, 55) &gt; 0 THEN 1 ELSE 0 END AS Nullable(Int64)),
+          56
+        )
+      ),
+      (
+        bitAnd(
+          (
+            bitOr(
+              (
+                bitShiftLeft(&quot;ACTIVITY_BITS&quot;, 1)
+              ),
+              CAST(CASE WHEN TRUE THEN 1 ELSE 0 END AS Nullable(Int64))
+            )
+          ),
+          CAST(POWER(2, 56) AS Nullable(Int64)) - 1
+        )
+      )
+    ) AS &quot;ACTIVITY_BITS_NEW&quot;,
+    CAST(bitCount(
+      bitAnd(
+        bitShiftRight(&quot;ACTIVITY_BITS&quot;, 0),
+        CAST(POWER(2, CAST(7 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+      )
+    ) AS Nullable(Int64)) AS &quot;COUNT_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_2&quot; AS &quot;IS_ACTIVE_7&quot;,
+    &quot;_FM_SHARED_1&quot; AS &quot;IS_ACTIVE_7_7&quot;,
+    CASE
+      WHEN bitAnd(&quot;ACTIVITY_BITS&quot;, 72057594037927935) = 0
+      THEN NULL
+      ELSE CAST(ln(
+        nullIf(
+          bitAnd(
+            bitAnd(&quot;ACTIVITY_BITS&quot;, 72057594037927935),
+            0 - bitAnd(&quot;ACTIVITY_BITS&quot;, 72057594037927935)
+          ),
+          0
+        )
+      ) / ln(2) AS Nullable(Int64))
+    END AS &quot;RECENCY_DAYS&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; = 0
+      THEN &#x27;0&#x27;
+      ELSE CONCAT(
+        CASE WHEN &quot;ACTIVITY_BITS&quot; &lt; 0 THEN &#x27;-&#x27; ELSE &#x27;&#x27; END,
+        arrayStringConcat(
+          arrayMap(
+            _fm_k -&gt; SUBSTRING(
+              &#x27;0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ&#x27;,
+              toUInt64(intDiv(abs(&quot;ACTIVITY_BITS&quot;), toUInt64(pow(2, _fm_k))) % 2) + 1,
+              1
+            ),
+            arrayReverse(
+              arrayFilter(_fm_k -&gt; _fm_k = 0 OR pow(2, _fm_k) &lt;= abs(&quot;ACTIVITY_BITS&quot;), range(0, 64))
+            )
+          )
+        )
+      )
+    END AS &quot;REPRESENTATION&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS Nullable(String))
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT &quot;_FM_SHARED_1&quot;
+        AND (
+          NOT bitAnd(
+            bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64)) + CAST(7 AS Nullable(Int64))),
+            CAST(POWER(2, GREATEST(56 - CAST(7 AS Nullable(Int64)) - CAST(7 AS Nullable(Int64)), 0)) AS Nullable(Int64)) - 1
+          ) &gt; 0
+          AND NOT bitShiftRight(&quot;ACTIVITY_BITS&quot;, 56) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;retained&#x27; ELSE &#x27;resurrected&#x27; END
+          ELSE CASE WHEN &quot;_FM_SHARED_1&quot; THEN &#x27;churned&#x27; ELSE &#x27;stale&#x27; END
+        END
+      END
+    END AS &quot;STATUS_7&quot;,
+    CASE
+      WHEN &quot;ACTIVITY_BITS&quot; IS NULL
+      THEN CAST(NULL AS Nullable(String))
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        AND NOT bitAnd(
+          bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64))),
+          CAST(POWER(2, CAST(14 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+        ) &gt; 0
+        AND (
+          NOT bitAnd(
+            bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64)) + CAST(14 AS Nullable(Int64))),
+            CAST(POWER(2, GREATEST(56 - CAST(7 AS Nullable(Int64)) - CAST(14 AS Nullable(Int64)), 0)) AS Nullable(Int64)) - 1
+          ) &gt; 0
+          AND NOT bitShiftRight(&quot;ACTIVITY_BITS&quot;, 56) &gt; 0
+        )
+        THEN &#x27;new&#x27;
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_2&quot;
+          THEN CASE
+            WHEN bitAnd(
+              bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64))),
+              CAST(POWER(2, CAST(14 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+            ) &gt; 0
+            THEN &#x27;retained&#x27;
+            ELSE &#x27;resurrected&#x27;
+          END
+          ELSE CASE
+            WHEN bitAnd(
+              bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64))),
+              CAST(POWER(2, CAST(14 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+            ) &gt; 0
+            THEN &#x27;churned&#x27;
+            ELSE &#x27;stale&#x27;
+          END
+        END
+      END
+    END AS &quot;STATUS_7_14&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(bitAnd(
+        bitShiftRight(&quot;ACTIVITY_BITS&quot;, 0),
+        CAST(POWER(2, CAST(7 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+      ) &gt; 0 AS Nullable(Bool)) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(bitAnd(
+          bitShiftRight(&quot;ACTIVITY_BITS&quot;, CAST(7 AS Nullable(Int64))),
+          CAST(POWER(2, CAST(7 AS Nullable(Int64))) AS Nullable(Int64)) - 1
+        ) &gt; 0 AS Nullable(Bool)) AS &quot;_FM_SHARED_1&quot;
+      FROM step_activity_bits__w0
+    ) AS step_activity_bits__w0
+  ) AS step_activity_bits__w0
+), step_activity_new__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ACTIVITY_BITS_NEW&quot; IS NULL
+      THEN CAST(NULL, &#x27;Variant(Array(Nullable(Date32)))&#x27;)
+      ELSE CASE
+        WHEN isNull(&quot;ACTIVITY_BITS_NEW&quot;)
+        THEN CAST(NULL, &#x27;Variant(Array(Nullable(Date)))&#x27;)
+        ELSE arrayMap(
+          _fm_p -&gt; addDays(CAST(&#x27;2025-01-21&#x27; AS Nullable(Date32)), -_fm_p),
+          arrayFilter(
+            _fm_p -&gt; bitAnd(bitShiftRight(toInt64(&quot;ACTIVITY_BITS_NEW&quot;), _fm_p), 1) = 1,
+            range(0, 55 + 1)
+          )
+        )
+      END
+    END AS &quot;ACTIVITY_NEW&quot;,
+    &quot;ACTIVITY&quot;,
+    &quot;ACTIVITY_BITS&quot;,
+    &quot;ACTIVITY_BITS_NEW&quot;,
+    &quot;COUNT_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7&quot;,
+    &quot;IS_ACTIVE_7_7&quot;,
+    &quot;RECENCY_DAYS&quot;,
+    &quot;REPRESENTATION&quot;,
+    &quot;STATUS_7&quot;,
+    &quot;STATUS_7_14&quot;
+  FROM step_activity_bits_new__w0
+)
+SELECT
+  &quot;ACTIVITY&quot;,
+  &quot;ACTIVITY_BITS&quot;,
+  &quot;REPRESENTATION&quot;,
+  &quot;COUNT_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7&quot;,
+  &quot;IS_ACTIVE_7_7&quot;,
+  &quot;RECENCY_DAYS&quot;,
+  &quot;STATUS_7&quot;,
+  &quot;STATUS_7_14&quot;,
+  &quot;ACTIVITY_BITS_NEW&quot;,
+  &quot;ACTIVITY_NEW&quot;
+FROM step_activity_new__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_56p8ek1e__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;activity&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;date_ref&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(
+          &#x27;field_1&#x27;,
+          make_array(
+            cast(&#x27;2025-01-19&#x27; as date),
+            cast(&#x27;2025-01-20&#x27; as date),
+            cast(&#x27;2025-01-18&#x27; as date),
+            cast(&#x27;2025-01-10&#x27; as date)
+          ),
+          &#x27;field_2&#x27;,
+          cast(&#x27;2025-01-20&#x27; as date)
+        ),
+        named_struct(
+          &#x27;field_1&#x27;,
+          make_array(cast(&#x27;2025-01-07&#x27; as date)),
+          &#x27;field_2&#x27;,
+          cast(&#x27;2025-01-20&#x27; as date)
+        ),
+        named_struct(
+          &#x27;field_1&#x27;,
+          make_array(cast(&#x27;2025-01-06&#x27; as date)),
+          &#x27;field_2&#x27;,
+          cast(&#x27;2025-01-20&#x27; as date)
+        ),
+        named_struct(
+          &#x27;field_1&#x27;,
+          make_array(cast(&#x27;2025-01-01&#x27; as date)),
+          &#x27;field_2&#x27;,
+          cast(&#x27;2025-01-20&#x27; as date)
+        ),
+        named_struct(
+          &#x27;field_1&#x27;,
+          make_array(cast(&#x27;2024-12-01&#x27; as date)),
+          &#x27;field_2&#x27;,
+          cast(&#x27;2025-01-20&#x27; as date)
+        )
+      )) as &quot;t&quot;
+  ) as _bind
+), step_activity__w0 as (
+  select
+    cast(&quot;activity&quot; as array&lt;date&gt;) as &quot;activity&quot;,
+    cast(&quot;date_ref&quot; as date) as &quot;date_ref&quot;
+  from keys_unnamed_56p8ek1e__w0
+), step_activity_bits__w0 as (
+  select
+    case
+      when &quot;activity&quot; is null
+      then cast(null as bigint)
+      else cast(((cast(case
+        when cast(date_part(&#x27;day&#x27;, cast(array_min(&quot;activity&quot;) as timestamp) - cast(&quot;date_ref&quot; as timestamp)) as bigint) &lt; -56
+        then 1
+        else 0
+      end as bigint) &lt;&lt; 56) | cast(0 + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 0 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 0 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 0) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 1 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 1 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 1) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 2 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 2 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 2) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 3 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 3 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 3) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 4 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 4 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 4) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 5 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 5 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 5) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 6 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 6 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 6) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 7 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 7 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 7) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 8 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 8 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 8) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 9 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 9 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 9) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 10 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 10 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 10) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 11 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 11 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 11) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 12 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 12 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 12) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 13 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 13 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 13) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 14 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 14 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 14) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 15 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 15 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 15) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 16 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 16 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 16) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 17 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 17 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 17) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 18 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 18 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 18) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 19 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 19 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 19) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 20 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 20 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 20) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 21 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 21 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 21) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 22 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 22 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 22) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 23 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 23 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 23) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 24 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 24 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 24) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 25 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 25 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 25) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 26 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 26 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 26) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 27 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 27 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 27) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 28 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 28 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 28) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 29 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 29 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 29) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 30 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 30 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 30) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 31 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 31 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 31) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 32 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 32 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 32) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 33 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 33 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 33) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 34 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 34 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 34) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 35 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 35 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 35) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 36 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 36 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 36) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 37 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 37 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 37) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 38 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 38 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 38) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 39 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 39 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 39) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 40 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 40 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 40) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 41 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 41 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 41) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 42 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 42 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 42) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 43 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 43 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 43) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 44 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 44 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 44) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 45 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 45 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 45) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 46 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 46 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 46) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 47 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 47 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 47) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 48 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 48 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 48) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 49 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 49 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 49) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 50 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 50 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 50) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 51 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 51 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 51) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 52 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 52 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 52) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 53 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 53 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 53) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 54 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 54 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 54) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 55 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 55 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 55) as bigint) + coalesce(
+        cast(case
+          when &quot;date_ref&quot; - interval 56 day is null
+          then null
+          else array_contains(&quot;activity&quot;, &quot;date_ref&quot; - interval 56 day)
+        end as bigint),
+        0
+      ) * cast(power(2, 56) as bigint) as bigint)) as bigint)
+    end as &quot;activity_bits&quot;,
+    &quot;activity&quot;
+  from step_activity__w0
+), step_activity_bits_new__w0 as (
+  select
+    ((
+      (cast(case when (&quot;activity_bits&quot; &gt;&gt; 55) &gt; 0 then 1 else 0 end as bigint) &lt;&lt; 56)
+    ) | (
+      ((
+        ((
+          (&quot;activity_bits&quot; &lt;&lt; 1)
+        ) | cast(case when true then 1 else 0 end as bigint))
+      ) &amp; cast(power(2, 56) as bigint) - 1)
+    )) as &quot;activity_bits_new&quot;,
+    bit_count(
+      cast(((&quot;activity_bits&quot; &gt;&gt; 0) &amp; cast(power(2, cast(7 as bigint)) as bigint) - 1) as bigint)
+    ) as &quot;count_active_7&quot;,
+    &quot;_fm_shared_2&quot; as &quot;is_active_7&quot;,
+    &quot;_fm_shared_1&quot; as &quot;is_active_7_7&quot;,
+    case
+      when (&quot;activity_bits&quot; &amp; 72057594037927935) = 0
+      then null
+      else cast(log(
+        2,
+        nullif(
+          (&quot;activity_bits&quot; &amp; 72057594037927935 &amp; 0 - (&quot;activity_bits&quot; &amp; 72057594037927935)),
+          0
+        )
+      ) as bigint)
+    end as &quot;recency_days&quot;,
+    to_base(&quot;activity_bits&quot;, 2) as &quot;representation&quot;,
+    case
+      when &quot;activity_bits&quot; is null
+      then cast(null as varchar)
+      else case
+        when &quot;_fm_shared_2&quot;
+        and not &quot;_fm_shared_1&quot;
+        and (
+          not ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint) + cast(7 as bigint)) &amp; cast(power(2, greatest(56 - cast(7 as bigint) - cast(7 as bigint), 0)) as bigint) - 1) &gt; 0
+          and not (&quot;activity_bits&quot; &gt;&gt; 56) &gt; 0
+        )
+        then &#x27;new&#x27;
+        else case
+          when &quot;_fm_shared_2&quot;
+          then case when &quot;_fm_shared_1&quot; then &#x27;retained&#x27; else &#x27;resurrected&#x27; end
+          else case when &quot;_fm_shared_1&quot; then &#x27;churned&#x27; else &#x27;stale&#x27; end
+        end
+      end
+    end as &quot;status_7&quot;,
+    case
+      when &quot;activity_bits&quot; is null
+      then cast(null as varchar)
+      else case
+        when &quot;_fm_shared_2&quot;
+        and not ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint)) &amp; cast(power(2, cast(14 as bigint)) as bigint) - 1) &gt; 0
+        and (
+          not ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint) + cast(14 as bigint)) &amp; cast(power(2, greatest(56 - cast(7 as bigint) - cast(14 as bigint), 0)) as bigint) - 1) &gt; 0
+          and not (&quot;activity_bits&quot; &gt;&gt; 56) &gt; 0
+        )
+        then &#x27;new&#x27;
+        else case
+          when &quot;_fm_shared_2&quot;
+          then case
+            when ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint)) &amp; cast(power(2, cast(14 as bigint)) as bigint) - 1) &gt; 0
+            then &#x27;retained&#x27;
+            else &#x27;resurrected&#x27;
+          end
+          else case
+            when ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint)) &amp; cast(power(2, cast(14 as bigint)) as bigint) - 1) &gt; 0
+            then &#x27;churned&#x27;
+            else &#x27;stale&#x27;
+          end
+        end
+      end
+    end as &quot;status_7_14&quot;,
+    &quot;activity&quot;,
+    &quot;activity_bits&quot;
+  from (
+    select
+      *,
+      ((&quot;activity_bits&quot; &gt;&gt; 0) &amp; cast(power(2, cast(7 as bigint)) as bigint) - 1) &gt; 0 as &quot;_fm_shared_2&quot;
+    from (
+      select
+        *,
+        ((&quot;activity_bits&quot; &gt;&gt; cast(7 as bigint)) &amp; cast(power(2, cast(7 as bigint)) as bigint) - 1) &gt; 0 as &quot;_fm_shared_1&quot;
+      from step_activity_bits__w0
+    ) as step_activity_bits__w0
+  ) as step_activity_bits__w0
+), step_activity_new__w0 as (
+  select
+    case
+      when &quot;activity_bits_new&quot; is null
+      then cast(null as array&lt;date&gt;)
+      else cast(flatten(
+        make_array(
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1) &lt;&gt; 0
+            then make_array(cast(&#x27;2025-01-21&#x27; as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-1&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-2&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 8) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-3&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 16) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-4&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 32) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-5&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 64) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-6&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 128) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-7&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 256) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-8&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 512) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-9&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1024) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-10&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2048) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-11&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4096) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-12&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 8192) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-13&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 16384) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-14&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 32768) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-15&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 65536) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-16&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 131072) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-17&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 262144) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-18&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 524288) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-19&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1048576) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-20&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2097152) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-21&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4194304) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-22&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 8388608) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-23&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 16777216) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-24&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 33554432) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-25&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 67108864) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-26&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 134217728) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-27&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 268435456) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-28&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 536870912) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-29&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1073741824) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-30&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2147483648) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-31&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4294967296) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-32&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 8589934592) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-33&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 17179869184) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-34&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 34359738368) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-35&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 68719476736) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-36&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 137438953472) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-37&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 274877906944) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-38&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 549755813888) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-39&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1099511627776) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-40&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2199023255552) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-41&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4398046511104) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-42&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 8796093022208) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-43&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 17592186044416) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-44&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 35184372088832) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-45&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 70368744177664) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-46&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 140737488355328) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-47&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 281474976710656) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-48&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 562949953421312) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-49&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 1125899906842624) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-50&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 2251799813685248) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-51&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 4503599627370496) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-52&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 9007199254740992) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-53&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 18014398509481984) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-54&#x27; day as date))
+            else make_array()
+          end,
+          case
+            when (&quot;activity_bits_new&quot; &amp; 36028797018963968) &lt;&gt; 0
+            then make_array(cast(cast(&#x27;2025-01-21&#x27; as date) + interval &#x27;-55&#x27; day as date))
+            else make_array()
+          end
+        )
+      ) as array&lt;date&gt;)
+    end as &quot;activity_new&quot;,
+    &quot;activity&quot;,
+    &quot;activity_bits&quot;,
+    &quot;activity_bits_new&quot;,
+    &quot;count_active_7&quot;,
+    &quot;is_active_7&quot;,
+    &quot;is_active_7_7&quot;,
+    &quot;recency_days&quot;,
+    &quot;representation&quot;,
+    &quot;status_7&quot;,
+    &quot;status_7_14&quot;
+  from step_activity_bits_new__w0
+)
+select
+  &quot;activity&quot;,
+  &quot;activity_bits&quot;,
+  &quot;representation&quot;,
+  &quot;count_active_7&quot;,
+  &quot;is_active_7&quot;,
+  &quot;is_active_7_7&quot;,
+  &quot;recency_days&quot;,
+  &quot;status_7&quot;,
+  &quot;status_7_14&quot;,
+  &quot;activity_bits_new&quot;,
+  &quot;activity_new&quot;
+from step_activity_new__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,97 @@
+//! SQL semantics FeatureQL relies on (NULL rules, hashing, statistics), written out in Rust.
+
+use crate::prelude::*;
+
+/// HASH01: the first 15 hex digits of MD5, over 2^60
+pub(crate) fn hash01(key: &str) -> f64 {
+    let digest = Md5::digest(key.as_bytes());
+    let mut v: u64 = 0;
+    for byte in &digest[..8] {
+        v = (v << 8) | u64::from(*byte);
+    }
+    (v >> 4) as f64 / 2f64.powi(60)
+}
+
+/// DATE_SUBTRACT(later, earlier, 'SECOND'): elapsed time, truncated toward zero
+pub(crate) fn seconds(later: NaiveDateTime, earlier: NaiveDateTime) -> i64 {
+    (later - earlier).num_seconds()
+}
+
+pub(crate) fn unixtime(ts: NaiveDateTime) -> f64 {
+    ts.and_utc().timestamp() as f64
+}
+
+/// a / NULLIF(b, 0)
+pub(crate) fn div(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) if b != 0.0 => Some(a / b),
+        _ => None,
+    }
+}
+
+pub(crate) fn mean(values: &[f64]) -> Option<f64> {
+    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+}
+
+pub(crate) fn stddev_samp(values: &[f64]) -> Option<f64> {
+    if values.len() < 2 {
+        return None;
+    }
+    let m = values.iter().sum::<f64>() / values.len() as f64;
+    Some((values.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (values.len() - 1) as f64).sqrt())
+}
+
+pub(crate) fn regr_slope(ys: &[f64], xs: &[f64]) -> Option<f64> {
+    if xs.len() < 2 {
+        return None;
+    }
+    let (mx, my) = (
+        xs.iter().sum::<f64>() / xs.len() as f64,
+        ys.iter().sum::<f64>() / ys.len() as f64,
+    );
+    let sxx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
+    (sxx != 0.0).then(|| {
+        xs.iter()
+            .zip(ys)
+            .map(|(x, y)| (x - mx) * (y - my))
+            .sum::<f64>()
+            / sxx
+    })
+}
+
+pub(crate) fn haversine_km(
+    lat1: Option<f64>,
+    lon1: Option<f64>,
+    lat2: Option<f64>,
+    lon2: Option<f64>,
+) -> Option<f64> {
+    let (lat1, lon1, lat2, lon2) = (lat1?, lon1?, lat2?, lon2?);
+    let a = ((lat1 - lat2).to_radians() / 2.0).sin().powi(2)
+        + lat2.to_radians().cos()
+            * lat1.to_radians().cos()
+            * ((lon1 - lon2).to_radians() / 2.0).sin().powi(2);
+    Some(2.0 * 6371.0 * a.sqrt().asin())
+}
+
+/// SUM(amount): NULL over no rows
+pub(crate) fn total(txns: &[&Tx]) -> Option<f64> {
+    (!txns.is_empty()).then(|| txns.iter().map(|t| t.amount).sum())
+}
+
+pub(crate) fn eq<T: PartialEq>(a: Option<T>, b: Option<T>) -> Option<bool> {
+    Some(a? == b?)
+}
+
+pub(crate) fn ts_out(ts: Option<NaiveDateTime>) -> Value {
+    ts.map_or(Value::Null, |t| {
+        json!(t.format("%Y-%m-%dT%H:%M:%S").to_string())
+    })
+}
+
+pub(crate) fn hours(n: i64) -> Duration {
+    Duration::hours(n)
+}
+pub(crate) fn days(n: i64) -> Duration {
+    Duration::days(n)
+}
+pub(crate) const NOW: Duration = Duration::zero();

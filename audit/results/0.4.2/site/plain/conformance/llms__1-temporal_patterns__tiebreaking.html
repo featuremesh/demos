@@ -1,0 +1,1887 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiebreaking (llms/1-temporal_patterns/tiebreaking.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Temporal patterns · <code>llms/1-temporal_patterns/tiebreaking.slt</code></p><h1>Tiebreaking</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/tiebreaking.md">https://docs.featuremesh.com/llms/tiebreaking.md</a>. 1 snippets.</p><ul><li><a href="#help_tiebreak_locf_same_timestamp">help_tiebreak_locf_same_timestamp</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_tiebreak_locf_same_timestamp"><h2>help_tiebreak_locf_same_timestamp</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/tiebreaking.slt#001.help_tiebreak_locf_same_timestamp</code>; tags: tiebreaking, locf</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    events := ZIP(
+        ARRAY(
+            TIMESTAMP &#x27;2024-01-01 12:00:00&#x27;,
+            TIMESTAMP &#x27;2024-01-01 12:00:00&#x27;,
+            TIMESTAMP &#x27;2024-01-02 00:00:00&#x27;
+        ) AS ts,
+        ARRAY(1::BIGINT, 2::BIGINT, 1::BIGINT) AS seq,
+        ARRAY(&#x27;A&#x27;, NULL::VARCHAR, NULL::VARCHAR) AS v
+    ),
+    with_grp := events.TRANSFORM(
+        RETURN
+            ts,
+            seq,
+            v,
+            grp := COUNT() FILTER (WHERE v IS NOT NULL) OVER (ORDER BY ts, seq)
+        ORDER BY
+            ts,
+            seq
+    ),
+    grp_vals := with_grp.TRANSFORM(
+        RETURN
+            grp,
+            filled_v := MAX(v) GROUP BY (grp)
+    ),
+    filled := ARRAY_MERGE(
+        with_grp,
+        grp_vals
+        VIA grp
+    )
+RETURN
+    out := filled.TRANSFORM(
+        RETURN
+            ts,
+            seq,
+            filled_v
+        ORDER BY
+            ts,
+            seq
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>OUT <span class=muted>Q</span></th></tr><tr><td>[{ts: 2024-01-01T12:00:00, seq: 1, filled_v: A}, {ts: 2024-01-01T12:00:00, seq: 2, filled_v: A}, {ts: 2024-01-02, seq: 1, filled_v: A}]</td></tr><tr><td>==== snowflake</td></tr><tr><td>ERROR UE/WINDOW-CUMULATIVE-FRAME-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST([
+          CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+        ] AS TIMESTAMP(3)[]) IS NULL
+        OR CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[]) IS NULL
+      )
+      OR CAST([&#x27;A&#x27;, CAST(NULL AS TEXT), CAST(NULL AS TEXT)] AS TEXT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[])
+            ),
+            ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[])),
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, CAST(NULL AS TEXT), CAST(NULL AS TEXT)] AS TEXT[]))
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, CAST(NULL AS TEXT), CAST(NULL AS TEXT)] AS TEXT[]), _fm_i)
+        )
+      ) AS STRUCT(&quot;ts&quot; TIMESTAMP(3), &quot;seq&quot; BIGINT, &quot;v&quot; TEXT)[])
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_GRP__w0 AS (
+  SELECT
+    t.st.&quot;ts&quot; AS &quot;ts&quot;,
+    t.st.&quot;seq&quot; AS &quot;seq&quot;,
+    t.st.&quot;v&quot; AS &quot;v&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ANY_VALUE(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;EVENTS&quot;, [])) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;TS&quot; AS &quot;TS&quot;,
+      t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+      t2.&quot;V&quot; AS &quot;V&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;ts&quot; AS &quot;TS&quot;,
+        &quot;seq&quot; AS &quot;SEQ&quot;,
+        &quot;v&quot; AS &quot;V&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_WITH_GRP__w0
+    ) AS t2
+  ), step_seq__w1 AS (
+    SELECT
+      CAST(&quot;SEQ&quot; AS BIGINT) AS &quot;SEQ&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;,
+      CAST(&quot;V&quot; AS TEXT) AS &quot;V&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_unnamed_feature_2t34kj__w1 AS (
+    SELECT
+      (&quot;V&quot; IS NOT NULL) AS &quot;UNNAMED_FEATURE_2T34KJ&quot;,
+      &quot;SEQ&quot;,
+      &quot;TS&quot;,
+      &quot;V&quot;,
+      &quot;XORD&quot;
+    FROM step_seq__w1
+  ), step_grp__w1 AS (
+    SELECT
+      CAST(COUNT(*) FILTER(WHERE
+        &quot;UNNAMED_FEATURE_2T34KJ&quot;) OVER (ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC) AS BIGINT) AS &quot;GRP&quot;,
+      &quot;SEQ&quot;,
+      &quot;TS&quot;,
+      &quot;V&quot;,
+      &quot;XORD&quot;
+    FROM step_unnamed_feature_2t34kj__w1
+  )
+  SELECT
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;SEQ&quot; AS &quot;SEQ&quot;,
+    &quot;V&quot; AS &quot;V&quot;,
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_grp__w1
+  ORDER BY
+    &quot;TS&quot; ASC,
+    &quot;SEQ&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_SLICE(
+      LIST_TRANSFORM(
+        LIST_SORT(
+          ARRAY_AGG(
+            {&#x27;k0&#x27;: &quot;TS&quot;, &#x27;k1&#x27;: &quot;SEQ&quot;, &#x27;k2&#x27;: &quot;XORD&quot;, &#x27;v&#x27;: {&#x27;ts&#x27;: &quot;TS&quot;, &#x27;seq&#x27;: &quot;SEQ&quot;, &#x27;v&#x27;: &quot;V&quot;, &#x27;grp&#x27;: &quot;GRP&quot;}}
+          )
+        ),
+        LAMBDA _fm_e : _fm_e.v
+      ),
+      1,
+      9999999
+    ) AS &quot;WITH_GRP&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;EVENTS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;WITH_GRP&quot;, []) END AS &quot;WITH_GRP&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;WITH_GRP&quot;,
+    CASE
+      WHEN &quot;WITH_GRP&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_TRANSFORM(
+          LIST_SORT(
+            LIST_TRANSFORM(
+              LIST_DISTINCT(&quot;_fm_r2&quot;),
+              LAMBDA _fm_g : {&#x27;p&#x27;: LIST_POSITION(&quot;_fm_r2&quot;, _fm_g), &#x27;g&#x27;: _fm_g}
+            )
+          ),
+          LAMBDA _fm_x : _fm_x.g
+        ),
+        LAMBDA _fm_g : {&#x27;grp&#x27;: _fm_g.k0, &#x27;filled_v&#x27;: CAST(CAST(LIST_MAX(
+          LIST_TRANSFORM(
+            LIST_FILTER(
+              &quot;WITH_GRP&quot;,
+              LAMBDA _fm_t : CAST(_fm_t.&quot;grp&quot; AS BIGINT) IS NOT DISTINCT FROM _fm_g.k0
+            ),
+            LAMBDA _fm_t : CAST(_fm_t.&quot;v&quot; AS TEXT)
+          )
+        ) AS TEXT) AS TEXT)}
+      )
+    END AS &quot;GRP_VALS&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;WITH_GRP&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;grp&quot; AS BIGINT)}) AS &quot;_fm_r2&quot;
+    FROM CTE_1__w0
+  ) AS s
+), CTE_3__w0 AS (
+  SELECT
+    &quot;WITH_GRP&quot; AS &quot;WITH_GRP&quot;,
+    &quot;GRP_VALS&quot; AS &quot;GRP_VALS&quot;,
+    CASE
+      WHEN &quot;WITH_GRP&quot; IS NULL
+      THEN NULL
+      WHEN &quot;GRP_VALS&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(ARRAY_LENGTH(&quot;WITH_GRP&quot;), 0) = 0
+      THEN []
+      ELSE COALESCE(
+        FLATTEN(
+          LIST_TRANSFORM(
+            &quot;WITH_GRP&quot;,
+            LAMBDA _fm_l : LIST_TRANSFORM(
+              [LIST_FILTER(&quot;GRP_VALS&quot;, LAMBDA _fm_r : _fm_r.&quot;grp&quot; = _fm_l.&quot;grp&quot;)],
+              LAMBDA _fm_m : CASE
+                WHEN ARRAY_LENGTH(_fm_m) &gt; 0
+                THEN LIST_TRANSFORM(
+                  _fm_m,
+                  LAMBDA _fm_r : CAST({&#x27;ts&#x27;: _fm_l.&quot;ts&quot;, &#x27;seq&#x27;: _fm_l.&quot;seq&quot;, &#x27;v&#x27;: _fm_l.&quot;v&quot;, &#x27;grp&#x27;: _fm_l.&quot;grp&quot;, &#x27;filled_v&#x27;: _fm_r.&quot;filled_v&quot;} AS STRUCT(ts TIMESTAMP(3), seq BIGINT, v TEXT, grp BIGINT, filled_v TEXT))
+                )
+                ELSE [
+                  CAST({&#x27;ts&#x27;: _fm_l.&quot;ts&quot;, &#x27;seq&#x27;: _fm_l.&quot;seq&quot;, &#x27;v&#x27;: _fm_l.&quot;v&quot;, &#x27;grp&#x27;: _fm_l.&quot;grp&quot;, &#x27;filled_v&#x27;: NULL} AS STRUCT(ts TIMESTAMP(3), seq BIGINT, v TEXT, grp BIGINT, filled_v TEXT))
+                ]
+              END
+            )[1]
+          )
+        ),
+        []
+      )
+    END AS &quot;FILLED&quot;
+  FROM CTE_2__w0
+), CTE_4__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;FILLED&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SELECT(
+          &quot;FILLED&quot;,
+          LIST_TRANSFORM(
+            LIST_SORT(
+              LIST_TRANSFORM(
+                &quot;FILLED&quot;,
+                LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)), &#x27;k2&#x27;: CAST(_fm_t.&quot;seq&quot; AS BIGINT) IS NULL, &#x27;k3&#x27;: CAST(_fm_t.&quot;seq&quot; AS BIGINT), &#x27;k4&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+              ),
+              &#x27;ASC&#x27;
+            ),
+            LAMBDA _fm_e : _fm_e.p
+          )
+        ),
+        LAMBDA _fm_t : {&#x27;ts&#x27;: CAST(_fm_t.&quot;ts&quot; AS TIMESTAMP(3)), &#x27;seq&#x27;: CAST(_fm_t.&quot;seq&quot; AS BIGINT), &#x27;filled_v&#x27;: CAST(_fm_t.&quot;filled_v&quot; AS TEXT)}
+      )
+    END AS &quot;OUT&quot;
+  FROM CTE_3__w0 AS s
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM CTE_4__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_events__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+        CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+      ] AS TIMESTAMP(3)[]) IS NULL
+      OR CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS VARCHAR[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;ts&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+              CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+            ] AS TIMESTAMP(3)[])
+          )[i],
+          &#x27;seq&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;v&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS VARCHAR[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP),
+                CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)
+              ] AS TIMESTAMP(3)[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS VARCHAR[]), 1),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_GRP__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;ts&#x27; AS &quot;ts&quot;,
+    t.st -&gt;&gt; &#x27;seq&#x27; AS &quot;seq&quot;,
+    t.st -&gt;&gt; &#x27;v&#x27; AS &quot;v&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys_1
+  JOIN UNNEST(COALESCE(_source_keys_1.&quot;EVENTS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), keys_source_import__w1 AS NOT MATERIALIZED (
+  SELECT
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;seq&quot; AS &quot;SEQ&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_WITH_GRP__w0
+  ) AS t2
+), step_seq__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;SEQ&quot; AS BIGINT) AS &quot;SEQ&quot;,
+    CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;,
+    CAST(&quot;V&quot; AS VARCHAR) AS &quot;V&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_unnamed_feature_2t34kj__w1 AS NOT MATERIALIZED (
+  SELECT
+    (
+      &quot;V&quot; IS NOT NULL
+    ) AS &quot;UNNAMED_FEATURE_2T34KJ&quot;,
+    &quot;SEQ&quot;,
+    &quot;TS&quot;,
+    &quot;V&quot;,
+    &quot;XORD&quot;
+  FROM step_seq__w1
+), step_grp__w1 AS (
+  SELECT
+    COUNT(*) FILTER(WHERE
+      &quot;UNNAMED_FEATURE_2T34KJ&quot;) OVER (ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC) AS &quot;GRP&quot;,
+    &quot;SEQ&quot;,
+    &quot;TS&quot;,
+    &quot;V&quot;,
+    &quot;XORD&quot;
+  FROM step_unnamed_feature_2t34kj__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;SEQ&quot; AS &quot;SEQ&quot;,
+    &quot;V&quot; AS &quot;V&quot;,
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_grp__w1
+  ORDER BY
+    &quot;TS&quot; ASC,
+    &quot;SEQ&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;ts&#x27;, &quot;TS&quot;, &#x27;seq&#x27;, &quot;SEQ&quot;, &#x27;v&#x27;, &quot;V&quot;, &#x27;grp&#x27;, &quot;GRP&quot;) ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC, &quot;XORD&quot; ASC
+    ) AS &quot;WITH_GRP&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;EVENTS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;WITH_GRP&quot;, &#x27;{}&#x27;) END AS &quot;WITH_GRP&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_SOURCE_GRP_VALS__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;ts&#x27; AS &quot;ts&quot;,
+    t.st -&gt;&gt; &#x27;seq&#x27; AS &quot;seq&quot;,
+    t.st -&gt;&gt; &#x27;v&#x27; AS &quot;v&quot;,
+    t.st -&gt;&gt; &#x27;grp&#x27; AS &quot;grp&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;
+    FROM CTE_1__w0
+  ) AS _source_keys_2
+  JOIN UNNEST(COALESCE(_source_keys_2.&quot;WITH_GRP&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), keys_source_import__w2 AS NOT MATERIALIZED (
+  SELECT
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;GRP&quot; AS &quot;GRP&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;seq&quot; AS &quot;SEQ&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;grp&quot; AS &quot;GRP&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_GRP_VALS__w0
+  ) AS t2
+), step_grp__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;GRP&quot; AS BIGINT) AS &quot;GRP&quot;,
+    CAST(&quot;SEQ&quot; AS BIGINT) AS &quot;SEQ&quot;,
+    CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;,
+    CAST(&quot;V&quot; AS VARCHAR) AS &quot;V&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w2
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    CAST(MAX(&quot;V&quot;) AS VARCHAR) AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    CAST(MIN(&quot;XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM step_grp__w2
+  GROUP BY
+    &quot;GRP&quot;
+), CTE_2__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;GRP&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w2
+), step_filled_v__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS VARCHAR) AS &quot;FILLED_V&quot;,
+    CAST(&quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;GRP&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w2
+), CTE_2_transformation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;FILLED_V&quot; AS &quot;FILLED_V&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_filled_v__w2
+), CTE_2_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;grp&#x27;, &quot;GRP&quot;, &#x27;filled_v&#x27;, &quot;FILLED_V&quot;) ORDER BY &quot;XORD_FIRST&quot; ASC
+    ) AS &quot;GRP_VALS&quot;
+  FROM CTE_2_transformation__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;WITH_GRP&quot;,
+    CASE WHEN s.&quot;WITH_GRP&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GRP_VALS&quot;, &#x27;{}&#x27;) END AS &quot;GRP_VALS&quot;
+  FROM CTE_1__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON TRUE
+), CTE_3_merge_grain__w0 AS (
+  SELECT
+    MIN(&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;,
+    MIN(&quot;GRP_VALS&quot;) AS &quot;GRP_VALS&quot;
+  FROM CTE_2__w0
+), CTE_3_unnested_0__w0 AS (
+  SELECT
+    &quot;WITH_GRP&quot;,
+    &quot;GRP_VALS&quot;,
+    t.array_0_unnested,
+    t.&quot;array_merge_ord_0&quot;
+  FROM CTE_3_merge_grain__w0
+  LEFT JOIN UNNEST(&quot;WITH_GRP&quot;) WITH ORDINALITY AS t(array_0_unnested, &quot;array_merge_ord_0&quot;)
+    ON TRUE
+), CTE_3_unnested_1__w0 AS (
+  SELECT
+    t.array_1_unnested,
+    t.&quot;array_merge_ord_1&quot;
+  FROM CTE_3_merge_grain__w0
+  LEFT JOIN UNNEST(&quot;GRP_VALS&quot;) WITH ORDINALITY AS t(array_1_unnested, &quot;array_merge_ord_1&quot;)
+    ON TRUE
+), CTE_3_reaggregated__w0 AS (
+  SELECT
+    MIN(u0.&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;,
+    MIN(u0.&quot;GRP_VALS&quot;) AS &quot;GRP_VALS&quot;,
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(
+        &#x27;ts&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)),
+        &#x27;seq&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;seq&#x27; AS BIGINT),
+        &#x27;v&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;v&#x27; AS VARCHAR),
+        &#x27;grp&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;grp&#x27; AS BIGINT),
+        &#x27;filled_v&#x27;,
+        CAST(u1.array_1_unnested -&gt;&gt; &#x27;filled_v&#x27; AS VARCHAR)
+      ) ORDER BY u0.&quot;array_merge_ord_0&quot;, u1.&quot;array_merge_ord_1&quot;
+    ) AS &quot;FILLED&quot;
+  FROM CTE_3_unnested_0__w0 AS u0
+  LEFT JOIN CTE_3_unnested_1__w0 AS u1
+    ON u0.array_0_unnested -&gt;&gt; &#x27;grp&#x27; = u1.array_1_unnested -&gt;&gt; &#x27;grp&#x27;
+), CTE_3__w0 AS (
+  SELECT
+    g.&quot;WITH_GRP&quot; AS &quot;WITH_GRP&quot;,
+    g.&quot;GRP_VALS&quot; AS &quot;GRP_VALS&quot;,
+    CASE
+      WHEN g.&quot;WITH_GRP&quot; IS NULL
+      THEN NULL
+      WHEN g.&quot;GRP_VALS&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(ARRAY_LENGTH(g.&quot;WITH_GRP&quot;, 1), 0) = 0
+      THEN &#x27;{}&#x27;
+      ELSE COALESCE(m.&quot;FILLED&quot;, &#x27;{}&#x27;)
+    END AS &quot;FILLED&quot;
+  FROM CTE_2__w0 AS g
+  LEFT JOIN CTE_3_reaggregated__w0 AS m
+    ON TRUE
+), CTE_4__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;FILLED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;ts&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)),
+          &#x27;seq&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;seq&#x27; AS BIGINT),
+          &#x27;filled_v&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;filled_v&#x27; AS VARCHAR)
+        )
+      FROM UNNEST(&quot;FILLED&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+      ORDER BY
+        CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS TIMESTAMP(3)) ASC,
+        CAST(_fm_t -&gt;&gt; &#x27;seq&#x27; AS BIGINT) ASC,
+        _fm_o)
+    END AS &quot;OUT&quot;
+  FROM CTE_3__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;OUT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;ts&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;ts&#x27;),
+          &#x27;seq&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;seq&#x27;),
+          &#x27;filled_v&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;filled_v&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;OUT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;OUT&quot;
+FROM CTE_4__w0</pre>
+<p>Trino:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(ARRAY[CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3))) IS NULL
+        OR CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      )
+      OR CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS ARRAY(VARCHAR)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(
+            CAST(ARRAY[CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3)))
+          ),
+          CARDINALITY(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS ARRAY(BIGINT))
+          ),
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS ARRAY(VARCHAR)))
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(
+                CAST(ARRAY[CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3)))
+              ),
+              CARDINALITY(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS ARRAY(BIGINT))
+              ),
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS ARRAY(VARCHAR)))
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-01 12:00:00&#x27; AS TIMESTAMP), CAST(&#x27;2024-01-02 00:00:00&#x27; AS TIMESTAMP)] AS ARRAY(TIMESTAMP(3))),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(1 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[&#x27;A&#x27;, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)] AS ARRAY(VARCHAR)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(ts TIMESTAMP(3), seq BIGINT, v VARCHAR)))
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_GRP__w0 AS (
+  SELECT
+    t.ts AS &quot;ts&quot;,
+    t.seq AS &quot;seq&quot;,
+    t.v AS &quot;v&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys_1
+  JOIN UNNEST(_source_keys_1.&quot;EVENTS&quot;) WITH ORDINALITY AS t(ts, seq, v, xord)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;TS&quot; AS &quot;TS&quot;,
+      t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+      t2.&quot;V&quot; AS &quot;V&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;ts&quot; AS &quot;TS&quot;,
+        &quot;seq&quot; AS &quot;SEQ&quot;,
+        &quot;v&quot; AS &quot;V&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_WITH_GRP__w0
+    ) AS t2
+  ), step_seq__w1 AS (
+    SELECT
+      CAST(&quot;SEQ&quot; AS BIGINT) AS &quot;SEQ&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;,
+      CAST(&quot;V&quot; AS VARCHAR) AS &quot;V&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_unnamed_feature_2t34kj__w1 AS (
+    SELECT
+      (&quot;V&quot; IS NOT NULL) AS &quot;UNNAMED_FEATURE_2T34KJ&quot;,
+      &quot;SEQ&quot;,
+      &quot;TS&quot;,
+      &quot;V&quot;,
+      &quot;XORD&quot;
+    FROM step_seq__w1
+  ), step_grp__w1 AS (
+    SELECT
+      COUNT(IF(&quot;UNNAMED_FEATURE_2T34KJ&quot;, 1, NULL)) OVER (ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC) AS &quot;GRP&quot;,
+      &quot;SEQ&quot;,
+      &quot;TS&quot;,
+      &quot;V&quot;,
+      &quot;XORD&quot;
+    FROM step_unnamed_feature_2t34kj__w1
+  )
+  SELECT
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;SEQ&quot; AS &quot;SEQ&quot;,
+    &quot;V&quot; AS &quot;V&quot;,
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_grp__w1
+  ORDER BY
+    &quot;TS&quot; ASC,
+    &quot;SEQ&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;TS&quot;, &quot;SEQ&quot;, &quot;V&quot;, &quot;GRP&quot;) AS ROW(ts TIMESTAMP(3), seq BIGINT, v VARCHAR, grp BIGINT)) ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC, &quot;XORD&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;WITH_GRP&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;EVENTS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;WITH_GRP&quot;, ARRAY[]) END AS &quot;WITH_GRP&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_SOURCE_GRP_VALS__w0 AS (
+  SELECT
+    t.ts AS &quot;ts&quot;,
+    t.seq AS &quot;seq&quot;,
+    t.v AS &quot;v&quot;,
+    t.grp AS &quot;grp&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;
+    FROM CTE_1__w0
+  ) AS _source_keys_2
+  JOIN UNNEST(_source_keys_2.&quot;WITH_GRP&quot;) WITH ORDINALITY AS t(ts, seq, v, grp, xord)
+    ON TRUE
+), CTE_2_transformation__w0 AS (
+  WITH keys_source_import__w2 AS (
+    SELECT
+      t2.&quot;TS&quot; AS &quot;TS&quot;,
+      t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+      t2.&quot;V&quot; AS &quot;V&quot;,
+      t2.&quot;GRP&quot; AS &quot;GRP&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;ts&quot; AS &quot;TS&quot;,
+        &quot;seq&quot; AS &quot;SEQ&quot;,
+        &quot;v&quot; AS &quot;V&quot;,
+        &quot;grp&quot; AS &quot;GRP&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_GRP_VALS__w0
+    ) AS t2
+  ), step_grp__w2 AS (
+    SELECT
+      CAST(&quot;GRP&quot; AS BIGINT) AS &quot;GRP&quot;,
+      CAST(&quot;SEQ&quot; AS BIGINT) AS &quot;SEQ&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;,
+      CAST(&quot;V&quot; AS VARCHAR) AS &quot;V&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w2
+  ), CTE_2_aggregation__w2 AS (
+    SELECT
+      &quot;GRP&quot; AS &quot;GRP&quot;,
+      CAST(ROW(CAST(MAX(&quot;V&quot;) AS VARCHAR), CAST(MIN(&quot;XORD&quot;) AS BIGINT)) AS ROW(feature_or_field_2r9tae42 VARCHAR, feature_or_field_tydupd1e BIGINT)) AS &quot;AGGREGATE_22J7X639&quot;
+    FROM step_grp__w2
+    GROUP BY
+      &quot;GRP&quot;
+  ), CTE_2__w2 AS (
+    SELECT
+      &quot;GRP&quot;,
+      &quot;AGGREGATE_22J7X639&quot;
+    FROM CTE_2_aggregation__w2
+  ), step_filled_v__w2 AS (
+    SELECT
+      CAST(&quot;AGGREGATE_22J7X639&quot;.&quot;feature_or_field_2r9tae42&quot; AS VARCHAR) AS &quot;FILLED_V&quot;,
+      CAST(&quot;AGGREGATE_22J7X639&quot;.&quot;feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+      &quot;GRP&quot;,
+      &quot;AGGREGATE_22J7X639&quot;
+    FROM CTE_2__w2
+  )
+  SELECT
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;FILLED_V&quot; AS &quot;FILLED_V&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_filled_v__w2
+), CTE_2_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;GRP&quot;, &quot;FILLED_V&quot;) AS ROW(grp BIGINT, filled_v VARCHAR)) ORDER BY &quot;XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;GRP_VALS&quot;
+  FROM CTE_2_transformation__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;WITH_GRP&quot;,
+    CASE WHEN s.&quot;WITH_GRP&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GRP_VALS&quot;, ARRAY[]) END AS &quot;GRP_VALS&quot;
+  FROM CTE_1__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON TRUE
+), CTE_3__w0 AS (
+  SELECT
+    &quot;WITH_GRP&quot; AS &quot;WITH_GRP&quot;,
+    &quot;GRP_VALS&quot; AS &quot;GRP_VALS&quot;,
+    ARBITRARY(&quot;_fm_m&quot;) OVER () AS &quot;FILLED&quot;
+  FROM (
+    SELECT
+      &quot;WITH_GRP&quot;,
+      &quot;GRP_VALS&quot;,
+      CASE
+        WHEN &quot;_fm_first&quot;
+        THEN CASE
+          WHEN &quot;WITH_GRP&quot; IS NULL
+          THEN NULL
+          WHEN &quot;GRP_VALS&quot; IS NULL
+          THEN NULL
+          WHEN COALESCE(CARDINALITY(&quot;WITH_GRP&quot;), 0) = 0
+          THEN ARRAY[]
+          ELSE COALESCE(
+            FLATTEN(
+              TRANSFORM(
+                &quot;WITH_GRP&quot;,
+                _fm_l -&gt; COALESCE(
+                  TRANSFORM(
+                    IF(
+                      NOT (
+                        _fm_l IS NULL
+                      ) AND NOT (
+                        _fm_l.grp IS NULL
+                      ),
+                      ELEMENT_AT(&quot;_fm_mm&quot;, _fm_l.grp)
+                    ),
+                    _fm_r -&gt; CAST(ROW(_fm_l.ts, _fm_l.seq, _fm_l.v, _fm_l.grp, _fm_r.filled_v) AS ROW(ts TIMESTAMP(3), seq BIGINT, v VARCHAR, grp BIGINT, filled_v VARCHAR))
+                  ),
+                  ARRAY[CAST(ROW(_fm_l.ts, _fm_l.seq, _fm_l.v, _fm_l.grp, NULL) AS ROW(ts TIMESTAMP(3), seq BIGINT, v VARCHAR, grp BIGINT, filled_v VARCHAR))]
+                )
+              )
+            ),
+            ARRAY[]
+          )
+        END
+      END AS _fm_m
+    FROM (
+      SELECT
+        &quot;WITH_GRP&quot;,
+        &quot;GRP_VALS&quot;,
+        ROW_NUMBER() OVER () = 1 AS _fm_first,
+        CASE
+          WHEN ROW_NUMBER() OVER () = 1
+          THEN MULTIMAP_FROM_ENTRIES(
+            TRANSFORM(
+              FILTER(&quot;GRP_VALS&quot;, _fm_r -&gt; NOT (
+                _fm_r IS NULL
+              ) AND NOT (
+                _fm_r.grp IS NULL
+              )),
+              _fm_r -&gt; ROW(_fm_r.grp, _fm_r)
+            )
+          )
+        END AS _fm_mm
+      FROM CTE_2__w0
+    ) AS _fm_keyed
+  ) AS _fm_merged
+), CTE_4__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;FILLED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        ARRAY_SORT(
+          &quot;FILLED&quot;,
+          (_fm_a, _fm_b) -&gt; CASE
+            WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) IS NULL
+            AND (CAST(_fm_b.ts AS TIMESTAMP(3)) IS NOT NULL)
+            THEN 1
+            WHEN (CAST(_fm_a.ts AS TIMESTAMP(3)) IS NOT NULL)
+            AND CAST(_fm_b.ts AS TIMESTAMP(3)) IS NULL
+            THEN -1
+            WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &lt; CAST(_fm_b.ts AS TIMESTAMP(3))
+            THEN -1
+            WHEN CAST(_fm_a.ts AS TIMESTAMP(3)) &gt; CAST(_fm_b.ts AS TIMESTAMP(3))
+            THEN 1
+            ELSE CASE
+              WHEN CAST(_fm_a.seq AS BIGINT) IS NULL AND (CAST(_fm_b.seq AS BIGINT) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.seq AS BIGINT) IS NOT NULL) AND CAST(_fm_b.seq AS BIGINT) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.seq AS BIGINT) &lt; CAST(_fm_b.seq AS BIGINT)
+              THEN -1
+              WHEN CAST(_fm_a.seq AS BIGINT) &gt; CAST(_fm_b.seq AS BIGINT)
+              THEN 1
+              ELSE 0
+            END
+          END
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.ts AS TIMESTAMP(3)),
+          CAST(_fm_t.seq AS BIGINT),
+          CAST(_fm_t.filled_v AS VARCHAR)
+        ) AS ROW(ts TIMESTAMP(3), seq BIGINT, filled_v VARCHAR))
+      )
+    END AS &quot;OUT&quot;
+  FROM CTE_3__w0 AS s
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM CTE_4__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-01-01 12:00:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-01-01 12:00:00&#x27; AS Nullable(DateTime64(6))),
+            CAST(&#x27;2024-01-02 00:00:00&#x27; AS Nullable(DateTime64(6)))
+          ] AS Array(Nullable(DateTime64(3)))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(1 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([&#x27;A&#x27;, CAST(NULL AS Nullable(String)), CAST(NULL AS Nullable(String))] AS Array(Nullable(String))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-01 12:00:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-01-01 12:00:00&#x27; AS Nullable(DateTime64(6))),
+                  CAST(&#x27;2024-01-02 00:00:00&#x27; AS Nullable(DateTime64(6)))
+                ] AS Array(Nullable(DateTime64(3))))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(1 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(
+                CAST([&#x27;A&#x27;, CAST(NULL AS Nullable(String)), CAST(NULL AS Nullable(String))] AS Array(Nullable(String)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String))))) AS Array(
+      Nullable(Tuple(ts Nullable(DateTime64(3)), seq Nullable(Int64), v Nullable(String)))
+    )) AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_GRP__w0 AS (
+  SELECT
+    st.&quot;ts&quot; AS &quot;ts&quot;,
+    st.&quot;seq&quot; AS &quot;seq&quot;,
+    st.&quot;v&quot; AS &quot;v&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_events__w0.&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys_1
+  ARRAY JOIN CASE
+    WHEN _source_keys_1.&quot;EVENTS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String))))) AS Array(
+      Nullable(Tuple(ts Nullable(DateTime64(3)), seq Nullable(Int64), v Nullable(String)))
+    ))
+    ELSE CAST(CAST(_source_keys_1.&quot;EVENTS&quot; AS Array(Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String))))) AS Array(
+      Nullable(Tuple(ts Nullable(DateTime64(3)), seq Nullable(Int64), v Nullable(String)))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys_1.&quot;EVENTS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String))))) AS Array(
+          Nullable(Tuple(ts Nullable(DateTime64(3)), seq Nullable(Int64), v Nullable(String)))
+        ))
+        ELSE CAST(CAST(_source_keys_1.&quot;EVENTS&quot; AS Array(Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String))))) AS Array(
+          Nullable(Tuple(ts Nullable(DateTime64(3)), seq Nullable(Int64), v Nullable(String)))
+        ))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;seq&quot; AS &quot;SEQ&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_WITH_GRP__w0
+  ) AS t2
+), step_seq__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;SEQ&quot; AS Nullable(Int64)) AS &quot;SEQ&quot;,
+    CAST(keys_source_import__w1.&quot;TS&quot; AS Nullable(DateTime64(3))) AS &quot;TS&quot;,
+    CAST(keys_source_import__w1.&quot;V&quot; AS Nullable(String)) AS &quot;V&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_unnamed_feature_2t34kj__w1 AS (
+  SELECT
+    CAST((&quot;V&quot; IS NOT NULL) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_2T34KJ&quot;,
+    &quot;SEQ&quot;,
+    &quot;TS&quot;,
+    &quot;V&quot;,
+    &quot;XORD&quot;
+  FROM step_seq__w1
+), step_grp__w1 AS (
+  SELECT
+    CAST(COUNT(*) FILTER(WHERE
+      &quot;UNNAMED_FEATURE_2T34KJ&quot;) OVER (ORDER BY &quot;TS&quot; ASC, &quot;SEQ&quot; ASC) AS Nullable(Int64)) AS &quot;GRP&quot;,
+    &quot;SEQ&quot;,
+    &quot;TS&quot;,
+    &quot;V&quot;,
+    &quot;XORD&quot;
+  FROM step_unnamed_feature_2t34kj__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;SEQ&quot; AS &quot;SEQ&quot;,
+    &quot;V&quot; AS &quot;V&quot;,
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_grp__w1
+  ORDER BY
+    &quot;TS&quot; ASC,
+    &quot;SEQ&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5),
+          tupleElement(_fm_p, 6),
+          tupleElement(_fm_p, 7)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;TS&quot; AS &quot;ts&quot;, &quot;SEQ&quot; AS &quot;seq&quot;, &quot;V&quot; AS &quot;v&quot;, &quot;GRP&quot; AS &quot;grp&quot;),
+            isNull(&quot;TS&quot;),
+            &quot;TS&quot;,
+            isNull(&quot;SEQ&quot;),
+            &quot;SEQ&quot;,
+            isNull(&quot;XORD&quot;),
+            &quot;XORD&quot;
+          )
+        )
+      )
+    ) AS &quot;WITH_GRP&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;WITH_GRP&quot; AS Array(
+          Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64)
+          ))
+        )),
+        CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64)
+          ))
+        ))
+      )
+    END AS &quot;WITH_GRP&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;EVENTS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;WITH_GRP&quot;)), 0) * 0
+    AND TRUE
+), CTE_SOURCE_GRP_VALS__w0 AS (
+  SELECT
+    st.&quot;ts&quot; AS &quot;ts&quot;,
+    st.&quot;seq&quot; AS &quot;seq&quot;,
+    st.&quot;v&quot; AS &quot;v&quot;,
+    st.&quot;grp&quot; AS &quot;grp&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(CTE_1__w0.&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;
+    FROM CTE_1__w0
+  ) AS _source_keys_2
+  ARRAY JOIN CASE
+    WHEN _source_keys_2.&quot;WITH_GRP&quot; IS NULL
+    THEN CAST(CAST([] AS Array(
+      Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        ts Nullable(DateTime64(3)),
+        seq Nullable(Int64),
+        v Nullable(String),
+        grp Nullable(Int64)
+      ))
+    ))
+    ELSE CAST(CAST(_source_keys_2.&quot;WITH_GRP&quot; AS Array(
+      Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        ts Nullable(DateTime64(3)),
+        seq Nullable(Int64),
+        v Nullable(String),
+        grp Nullable(Int64)
+      ))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys_2.&quot;WITH_GRP&quot; IS NULL
+        THEN CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64)
+          ))
+        ))
+        ELSE CAST(CAST(_source_keys_2.&quot;WITH_GRP&quot; AS Array(
+          Nullable(Tuple(Nullable(DateTime64(3)), Nullable(Int64), Nullable(String), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64)
+          ))
+        ))
+      END
+    ) AS ordinality
+), keys_source_import__w2 AS (
+  SELECT
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;SEQ&quot; AS &quot;SEQ&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;GRP&quot; AS &quot;GRP&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;seq&quot; AS &quot;SEQ&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;grp&quot; AS &quot;GRP&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_GRP_VALS__w0
+  ) AS t2
+), step_grp__w2 AS (
+  SELECT
+    CAST(keys_source_import__w2.&quot;GRP&quot; AS Nullable(Int64)) AS &quot;GRP&quot;,
+    CAST(keys_source_import__w2.&quot;SEQ&quot; AS Nullable(Int64)) AS &quot;SEQ&quot;,
+    CAST(keys_source_import__w2.&quot;TS&quot; AS Nullable(DateTime64(3))) AS &quot;TS&quot;,
+    CAST(keys_source_import__w2.&quot;V&quot; AS Nullable(String)) AS &quot;V&quot;,
+    CAST(keys_source_import__w2.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w2
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    CAST(MAX(toNullable(&quot;V&quot;)) AS Nullable(String)) AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM step_grp__w2
+  GROUP BY
+    &quot;GRP&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;GRP&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w2
+), step_filled_v__w2 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS Nullable(String)) AS &quot;FILLED_V&quot;,
+    CAST(&quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;GRP&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_2r9tae42&quot;,
+    &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_22J7X639__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w2
+), CTE_2_transformation__w0 AS (
+  SELECT
+    &quot;GRP&quot; AS &quot;GRP&quot;,
+    &quot;FILLED_V&quot; AS &quot;FILLED_V&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_filled_v__w2
+), CTE_2_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(
+          tuple(tuple(&quot;GRP&quot; AS &quot;grp&quot;, &quot;FILLED_V&quot; AS &quot;filled_v&quot;), isNull(&quot;XORD_FIRST&quot;), &quot;XORD_FIRST&quot;)
+        )
+      )
+    ) AS &quot;GRP_VALS&quot;
+  FROM CTE_2_transformation__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;WITH_GRP&quot;,
+    CASE
+      WHEN s.&quot;WITH_GRP&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;GRP_VALS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(grp Nullable(Int64), filled_v Nullable(String))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(grp Nullable(Int64), filled_v Nullable(String)))))
+      )
+    END AS &quot;GRP_VALS&quot;
+  FROM CTE_1__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;WITH_GRP&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;GRP_VALS&quot;)), 0) * 0
+    AND TRUE
+), CTE_3_merge_grain__w0 AS (
+  SELECT
+    any(CTE_2__w0.&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;,
+    any(CTE_2__w0.&quot;GRP_VALS&quot;) AS &quot;GRP_VALS&quot;
+  FROM CTE_2__w0
+), CTE_3_unnested_0__w0 AS (
+  SELECT
+    &quot;WITH_GRP&quot;,
+    &quot;GRP_VALS&quot;,
+    array_0_unnested,
+    &quot;array_merge_ord_0&quot;
+  FROM CTE_3_merge_grain__w0
+  LEFT ARRAY JOIN CAST(&quot;WITH_GRP&quot;, replaceRegexpOne(toTypeName(&quot;WITH_GRP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)) AS array_0_unnested,
+    arrayEnumerate(
+      CAST(&quot;WITH_GRP&quot;, replaceRegexpOne(toTypeName(&quot;WITH_GRP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+    ) AS &quot;array_merge_ord_0&quot;
+), CTE_3_unnested_1__w0 AS (
+  SELECT
+    array_1_unnested,
+    &quot;array_merge_ord_1&quot;
+  FROM CTE_3_merge_grain__w0
+  LEFT ARRAY JOIN CAST(&quot;GRP_VALS&quot;, replaceRegexpOne(toTypeName(&quot;GRP_VALS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)) AS array_1_unnested,
+    arrayEnumerate(
+      CAST(&quot;GRP_VALS&quot;, replaceRegexpOne(toTypeName(&quot;GRP_VALS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+    ) AS &quot;array_merge_ord_1&quot;
+), CTE_3_reaggregated__w0 AS (
+  SELECT
+    any(u0.&quot;WITH_GRP&quot;) AS &quot;WITH_GRP&quot;,
+    any(u0.&quot;GRP_VALS&quot;) AS &quot;GRP_VALS&quot;,
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(
+              u0.array_0_unnested.ts AS &quot;ts&quot;,
+              u0.array_0_unnested.seq AS &quot;seq&quot;,
+              u0.array_0_unnested.v AS &quot;v&quot;,
+              u0.array_0_unnested.grp AS &quot;grp&quot;,
+              u1.array_1_unnested.filled_v AS &quot;filled_v&quot;
+            ),
+            isNull(u0.&quot;array_merge_ord_0&quot;),
+            u0.&quot;array_merge_ord_0&quot;,
+            isNull(u1.&quot;array_merge_ord_1&quot;),
+            u1.&quot;array_merge_ord_1&quot;
+          )
+        )
+      )
+    ) AS &quot;FILLED&quot;
+  FROM CTE_3_unnested_0__w0 AS u0
+  LEFT JOIN CTE_3_unnested_1__w0 AS u1
+    ON u0.array_0_unnested.grp = u1.array_1_unnested.grp
+), CTE_3__w0 AS (
+  SELECT
+    g.&quot;WITH_GRP&quot; AS &quot;WITH_GRP&quot;,
+    g.&quot;GRP_VALS&quot; AS &quot;GRP_VALS&quot;,
+    CASE
+      WHEN g.&quot;WITH_GRP&quot; IS NULL
+      THEN NULL
+      WHEN g.&quot;GRP_VALS&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(
+        CASE
+          WHEN isNull(g.&quot;WITH_GRP&quot;)
+          THEN NULL
+          ELSE LENGTH(
+            CAST(
+              g.&quot;WITH_GRP&quot;,
+              replaceRegexpOne(toTypeName(g.&quot;WITH_GRP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        END,
+        0
+      ) = 0
+      THEN CAST(CAST([] AS Array(
+        Nullable(Tuple(
+          Nullable(DateTime64(3)),
+          Nullable(Int64),
+          Nullable(String),
+          Nullable(Int64),
+          Nullable(String)
+        ))
+      )) AS Array(
+        Nullable(Tuple(
+          ts Nullable(DateTime64(3)),
+          seq Nullable(Int64),
+          v Nullable(String),
+          grp Nullable(Int64),
+          filled_v Nullable(String)
+        ))
+      ))
+      ELSE COALESCE(
+        CAST(CAST(m.&quot;FILLED&quot; AS Array(
+          Nullable(Tuple(
+            Nullable(DateTime64(3)),
+            Nullable(Int64),
+            Nullable(String),
+            Nullable(Int64),
+            Nullable(String)
+          ))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64),
+            filled_v Nullable(String)
+          ))
+        )),
+        CAST(CAST([] AS Array(
+          Nullable(Tuple(
+            Nullable(DateTime64(3)),
+            Nullable(Int64),
+            Nullable(String),
+            Nullable(Int64),
+            Nullable(String)
+          ))
+        )) AS Array(
+          Nullable(Tuple(
+            ts Nullable(DateTime64(3)),
+            seq Nullable(Int64),
+            v Nullable(String),
+            grp Nullable(Int64),
+            filled_v Nullable(String)
+          ))
+        ))
+      )
+    END AS &quot;FILLED&quot;
+  FROM CTE_2__w0 AS g
+  LEFT JOIN CTE_3_reaggregated__w0 AS m
+    ON ifNull(cityHash64(toString(g.&quot;WITH_GRP&quot;)), 0) * 0 = ifNull(cityHash64(toString(m.&quot;WITH_GRP&quot;)), 0) * 0
+    AND TRUE
+), CTE_4__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;FILLED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;FILLED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.ts AS Nullable(DateTime64(3))),
+            CAST(_fm_t.seq AS Nullable(Int64)),
+            CAST(_fm_t.filled_v AS Nullable(String))
+          ) AS Nullable(Tuple(&quot;ts&quot; Nullable(DateTime64(3)), &quot;seq&quot; Nullable(Int64), &quot;filled_v&quot; Nullable(String)))),
+          arraySort(
+            (_fm_t, _fm_i) -&gt; (
+              CAST(_fm_t.ts AS Nullable(DateTime64(3))) IS NULL,
+              CAST(_fm_t.ts AS Nullable(DateTime64(3))),
+              CAST(_fm_t.seq AS Nullable(Int64)) IS NULL,
+              CAST(_fm_t.seq AS Nullable(Int64)),
+              _fm_i
+            ),
+            CAST(&quot;FILLED&quot;, replaceRegexpOne(toTypeName(&quot;FILLED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+            arrayEnumerate(
+              CAST(&quot;FILLED&quot;, replaceRegexpOne(toTypeName(&quot;FILLED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            )
+          )
+        )
+      END
+    END AS &quot;OUT&quot;
+  FROM CTE_3__w0 AS s
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM CTE_4__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_events__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(
+          cast(&#x27;2024-01-01 12:00:00&#x27; as timestamp),
+          cast(&#x27;2024-01-01 12:00:00&#x27; as timestamp),
+          cast(&#x27;2024-01-02 00:00:00&#x27; as timestamp)
+        ),
+        &#x27;ts&#x27;
+      ),
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(1 as bigint)), &#x27;seq&#x27;),
+      array_to_structs(make_array(&#x27;A&#x27;, cast(null as varchar), cast(null as varchar)), &#x27;v&#x27;)
+    ) as &quot;events&quot;
+), cte_source_with_grp__w0 as (
+  select
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;seq&#x27;] as &quot;seq&quot;,
+    &quot;st&quot;[&#x27;v&#x27;] as &quot;v&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;events&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;events&quot;) ignore nulls as &quot;events&quot;
+      from step_events__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), keys_source_import__w1 as (
+  select
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;seq&quot; as &quot;seq&quot;,
+    t2.&quot;v&quot; as &quot;v&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;ts&quot;,
+      &quot;seq&quot;,
+      &quot;v&quot;,
+      &quot;xord&quot;
+    from cte_source_with_grp__w0
+  ) as t2
+), step_seq__w1 as (
+  select
+    cast(&quot;seq&quot; as bigint) as &quot;seq&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;v&quot; as varchar) as &quot;v&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), step_unnamed_feature_2t34kj__w1 as (
+  select
+    (&quot;v&quot; is not null) as &quot;unnamed_feature_2t34kj&quot;,
+    &quot;seq&quot;,
+    &quot;ts&quot;,
+    &quot;v&quot;,
+    &quot;xord&quot;
+  from step_seq__w1
+), step_grp__w1 as (
+  select
+    cast(count(*) filter(where
+      &quot;unnamed_feature_2t34kj&quot;) over (order by &quot;ts&quot; asc, &quot;seq&quot; asc) as bigint) as &quot;grp&quot;,
+    &quot;seq&quot;,
+    &quot;ts&quot;,
+    &quot;v&quot;,
+    &quot;xord&quot;
+  from step_unnamed_feature_2t34kj__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;seq&quot; as &quot;seq&quot;,
+    &quot;v&quot; as &quot;v&quot;,
+    &quot;grp&quot; as &quot;grp&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_grp__w1
+  order by
+    &quot;ts&quot; asc,
+    &quot;seq&quot; asc
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;ts&quot;,
+              &#x27;k1_0&#x27;,
+              &quot;seq&quot;,
+              &#x27;k2_0&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;ts&#x27;, &quot;ts&quot;, &#x27;seq&#x27;, &quot;seq&quot;, &#x27;v&#x27;, &quot;v&quot;, &#x27;grp&#x27;, &quot;grp&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;with_grp&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;events&quot; is null
+      then null
+      else coalesce(
+        p.&quot;with_grp&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;ts&#x27;,
+              cast(null as timestamp(3)),
+              &#x27;seq&#x27;,
+              cast(null as bigint),
+              &#x27;v&#x27;,
+              cast(null as varchar),
+              &#x27;grp&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;with_grp&quot;
+  from step_events__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), cte_source_grp_vals__w0 as (
+  select
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;seq&#x27;] as &quot;seq&quot;,
+    &quot;st&quot;[&#x27;v&#x27;] as &quot;v&quot;,
+    &quot;st&quot;[&#x27;grp&#x27;] as &quot;grp&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;with_grp&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;with_grp&quot;) ignore nulls as &quot;with_grp&quot;
+      from cte_1__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), keys_source_import__w2 as (
+  select
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;seq&quot; as &quot;seq&quot;,
+    t2.&quot;v&quot; as &quot;v&quot;,
+    t2.&quot;grp&quot; as &quot;grp&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;ts&quot;,
+      &quot;seq&quot;,
+      &quot;v&quot;,
+      &quot;grp&quot;,
+      &quot;xord&quot;
+    from cte_source_grp_vals__w0
+  ) as t2
+), step_grp__w2 as (
+  select
+    cast(&quot;grp&quot; as bigint) as &quot;grp&quot;,
+    cast(&quot;seq&quot; as bigint) as &quot;seq&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;v&quot; as varchar) as &quot;v&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), cte_2_aggregation__w2 as (
+  select
+    &quot;grp&quot; as &quot;grp&quot;,
+    cast(max(&quot;v&quot;) as varchar) as &quot;feature_or_field_2r9tae42&quot;,
+    cast(min(&quot;xord&quot;) as bigint) as &quot;feature_or_field_tydupd1e&quot;
+  from step_grp__w2
+  group by
+    &quot;grp&quot;
+), cte_2_aggregation_pack__w2 as (
+  select
+    &quot;grp&quot;,
+    named_struct(
+      &#x27;feature_or_field_2r9tae42&#x27;,
+      &quot;feature_or_field_2r9tae42&quot;,
+      &#x27;feature_or_field_tydupd1e&#x27;,
+      &quot;feature_or_field_tydupd1e&quot;
+    ) as &quot;aggregate_22j7x639&quot;
+  from cte_2_aggregation__w2
+), cte_2__w2 as (
+  select
+    &quot;grp&quot;,
+    &quot;aggregate_22j7x639&quot;
+  from cte_2_aggregation_pack__w2
+), step_filled_v__w2 as (
+  select
+    &quot;aggregate_22j7x639&quot;[&#x27;feature_or_field_2r9tae42&#x27;] as &quot;filled_v&quot;,
+    &quot;aggregate_22j7x639&quot;[&#x27;feature_or_field_tydupd1e&#x27;] as &quot;xord_first&quot;,
+    &quot;grp&quot;,
+    &quot;aggregate_22j7x639&quot;
+  from cte_2__w2
+), cte_2_transformation__w0 as (
+  select
+    &quot;grp&quot; as &quot;grp&quot;,
+    &quot;filled_v&quot; as &quot;filled_v&quot;,
+    &quot;xord_first&quot; as &quot;xord_first&quot;
+  from step_filled_v__w2
+), cte_2_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(&#x27;k0_1&#x27;, &quot;xord_first&quot;, &#x27;v_1&#x27;, named_struct(&#x27;grp&#x27;, &quot;grp&quot;, &#x27;filled_v&#x27;, &quot;filled_v&quot;))
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;grp_vals&quot;
+  from cte_2_transformation__w0
+), cte_2__w0 as (
+  select
+    s.&quot;with_grp&quot;,
+    case
+      when s.&quot;with_grp&quot; is null
+      then null
+      else coalesce(
+        p.&quot;grp_vals&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;grp&#x27;, cast(null as bigint), &#x27;filled_v&#x27;, cast(null as varchar))),
+          1,
+          0
+        )
+      )
+    end as &quot;grp_vals&quot;
+  from cte_1__w0 as s
+  left join cte_2_packing__w0 as p
+    on true
+), cte_3_merge_grain__w0 as (
+  select
+    first_value(&quot;with_grp&quot;) ignore nulls as &quot;with_grp&quot;,
+    first_value(&quot;grp_vals&quot;) ignore nulls as &quot;grp_vals&quot;
+  from cte_2__w0
+), cte_3_unnested_0__w0 as (
+  select
+    &quot;with_grp&quot;,
+    &quot;grp_vals&quot;,
+    unnest(&quot;with_grp&quot;) as &quot;array_0_unnested&quot;,
+    unnest(generate_series(1, cast(array_length(&quot;with_grp&quot;, 1) as int))) as &quot;array_merge_ord_0&quot;
+  from cte_3_merge_grain__w0
+), cte_3_unnested_1__w0 as (
+  select
+    unnest(&quot;grp_vals&quot;) as &quot;array_1_unnested&quot;,
+    unnest(generate_series(1, cast(array_length(&quot;grp_vals&quot;, 1) as int))) as &quot;array_merge_ord_1&quot;
+  from cte_3_merge_grain__w0
+), cte_3_joined__w0 as (
+  select
+    u0.&quot;array_0_unnested&quot;.&quot;ts&quot; as &quot;ts&quot;,
+    u0.&quot;array_0_unnested&quot;.&quot;seq&quot; as &quot;seq&quot;,
+    u0.&quot;array_0_unnested&quot;.&quot;v&quot; as &quot;v&quot;,
+    u0.&quot;array_0_unnested&quot;.&quot;grp&quot; as &quot;grp&quot;,
+    u1.&quot;array_1_unnested&quot;.&quot;filled_v&quot; as &quot;filled_v&quot;,
+    u0.&quot;with_grp&quot; as &quot;with_grp&quot;,
+    u0.&quot;grp_vals&quot; as &quot;grp_vals&quot;,
+    u0.&quot;array_merge_ord_0&quot; as &quot;array_merge_ord_0&quot;,
+    u1.&quot;array_merge_ord_1&quot; as &quot;array_merge_ord_1&quot;
+  from cte_3_unnested_0__w0 as u0
+  left join cte_3_unnested_1__w0 as u1
+    on u0.&quot;array_0_unnested&quot;.&quot;grp&quot; = u1.&quot;array_1_unnested&quot;.&quot;grp&quot;
+), cte_3_reaggregated__w0 as (
+  select
+    first_value(&quot;with_grp&quot;) ignore nulls as &quot;with_grp&quot;,
+    first_value(&quot;grp_vals&quot;) ignore nulls as &quot;grp_vals&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_2&#x27;,
+            &quot;array_merge_ord_0&quot;,
+            &#x27;k1_2&#x27;,
+            &quot;array_merge_ord_1&quot;,
+            &#x27;v_2&#x27;,
+            named_struct(&#x27;ts&#x27;, &quot;ts&quot;, &#x27;seq&#x27;, &quot;seq&quot;, &#x27;v&#x27;, &quot;v&quot;, &#x27;grp&#x27;, &quot;grp&quot;, &#x27;filled_v&#x27;, &quot;filled_v&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_2&#x27;, &#x27;_&#x27;)
+    ) as &quot;filled&quot;
+  from cte_3_joined__w0
+), cte_3__w0 as (
+  select
+    g.&quot;with_grp&quot; as &quot;with_grp&quot;,
+    g.&quot;grp_vals&quot; as &quot;grp_vals&quot;,
+    case
+      when g.&quot;with_grp&quot; is null
+      then null
+      when g.&quot;grp_vals&quot; is null
+      then null
+      when coalesce(array_length(g.&quot;with_grp&quot;, 1), 0) = 0
+      then array_slice(
+        make_array(
+          named_struct(
+            &#x27;ts&#x27;,
+            cast(null as timestamp(3)),
+            &#x27;seq&#x27;,
+            cast(null as bigint),
+            &#x27;v&#x27;,
+            cast(null as varchar),
+            &#x27;grp&#x27;,
+            cast(null as bigint),
+            &#x27;filled_v&#x27;,
+            cast(null as varchar)
+          )
+        ),
+        1,
+        0
+      )
+      else coalesce(
+        m.&quot;filled&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;ts&#x27;,
+              cast(null as timestamp(3)),
+              &#x27;seq&#x27;,
+              cast(null as bigint),
+              &#x27;v&#x27;,
+              cast(null as varchar),
+              &#x27;grp&#x27;,
+              cast(null as bigint),
+              &#x27;filled_v&#x27;,
+              cast(null as varchar)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;filled&quot;
+  from cte_2__w0 as g
+  left join cte_3_reaggregated__w0 as m
+    on true
+), cte_source_out__w0 as (
+  select
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;seq&#x27;] as &quot;seq&quot;,
+    &quot;st&quot;[&#x27;v&#x27;] as &quot;v&quot;,
+    &quot;st&quot;[&#x27;grp&#x27;] as &quot;grp&quot;,
+    &quot;st&quot;[&#x27;filled_v&#x27;] as &quot;filled_v&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_3.&quot;filled&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;filled&quot;) ignore nulls as &quot;filled&quot;
+      from cte_3__w0
+    ) as _source_keys_3
+  ) as _unnested_3
+), keys_source_import__w3 as (
+  select
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;seq&quot; as &quot;seq&quot;,
+    t2.&quot;v&quot; as &quot;v&quot;,
+    t2.&quot;grp&quot; as &quot;grp&quot;,
+    t2.&quot;filled_v&quot; as &quot;filled_v&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;ts&quot;,
+      &quot;seq&quot;,
+      &quot;v&quot;,
+      &quot;grp&quot;,
+      &quot;filled_v&quot;,
+      &quot;xord&quot;
+    from cte_source_out__w0
+  ) as t2
+), step_filled_v__w3 as (
+  select
+    cast(&quot;filled_v&quot; as varchar) as &quot;filled_v&quot;,
+    cast(&quot;grp&quot; as bigint) as &quot;grp&quot;,
+    cast(&quot;seq&quot; as bigint) as &quot;seq&quot;,
+    cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;,
+    cast(&quot;v&quot; as varchar) as &quot;v&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w3
+), cte_4_transformation__w0 as (
+  select
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;seq&quot; as &quot;seq&quot;,
+    &quot;filled_v&quot; as &quot;filled_v&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_filled_v__w3
+  order by
+    &quot;ts&quot; asc,
+    &quot;seq&quot; asc
+), cte_4_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_3&#x27;,
+              &quot;ts&quot;,
+              &#x27;k1_3&#x27;,
+              &quot;seq&quot;,
+              &#x27;k2_3&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_3&#x27;,
+              named_struct(&#x27;ts&#x27;, &quot;ts&quot;, &#x27;seq&#x27;, &quot;seq&quot;, &#x27;filled_v&#x27;, &quot;filled_v&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_3&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;out&quot;
+  from cte_4_transformation__w0
+), cte_4__w0 as (
+  select
+    case
+      when s.&quot;filled&quot; is null
+      then null
+      else coalesce(
+        p.&quot;out&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;ts&#x27;,
+              cast(null as timestamp(3)),
+              &#x27;seq&#x27;,
+              cast(null as bigint),
+              &#x27;filled_v&#x27;,
+              cast(null as varchar)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;out&quot;
+  from cte_3__w0 as s
+  left join cte_4_packing__w0 as p
+    on true
+)
+select
+  &quot;out&quot; as &quot;out&quot;
+from cte_4__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

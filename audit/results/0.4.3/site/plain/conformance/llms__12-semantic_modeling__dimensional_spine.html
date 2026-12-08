@@ -1,0 +1,1764 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dimensional spine (llms/12-semantic_modeling/dimensional_spine.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Semantic modeling · <code>llms/12-semantic_modeling/dimensional_spine.slt</code></p><h1>Dimensional spine</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/dimensional_spine.md">https://docs.featuremesh.com/llms/dimensional_spine.md</a>. 2 snippets.</p><ul><li><a href="#help_dimensional_spine_two_facts">help_dimensional_spine_two_facts</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_dimensional_spine_all_rollup">help_dimensional_spine_all_rollup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_dimensional_spine_two_facts"><h2>help_dimensional_spine_two_facts</h2>
+<p class=muted>Id <code>llms/12-semantic_modeling/dimensional_spine.slt#001.help_dimensional_spine_two_facts</code>; tags: dimensional_spine, two_fact_tables, shared_grain</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    campaigns := ENTITY(),
+    months := ENTITY(),
+    spends := ENTITY(),
+    orders := ENTITY(),
+    campaign_id := INPUT(VARCHAR#campaigns),
+    spend_month := INPUT(DATE#months),
+    spend_id := INPUT(BIGINT#spends),
+    order_id := INPUT(BIGINT#orders),
+    tables.ad_spend := INLINE_COLUMNS(
+        id BIGINT#spends BIND TO spend_id,
+        campaign_id VARCHAR#campaigns,
+        spend_date DATE,
+        amount DOUBLE@CURRENCY.USD
+        FROM CSV(
+            id,campaign_id,spend_date,amount
+            1,A,2024-03-01,50
+            2,B,2024-03-01,200
+        )
+    ),
+    tables.orders := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        campaign_id VARCHAR#campaigns,
+        ordered_at TIMESTAMP,
+        line_amount DOUBLE@CURRENCY.USD
+        FROM CSV(
+            id,campaign_id,ordered_at,line_amount
+            10,A,2024-03-05 12:00:00,100
+            11,A,2024-03-20 12:00:00,200
+            12,B,2024-03-10 12:00:00,120
+        )
+    ),
+    spend_campaign := tables.ad_spend[campaign_id],
+    spend_row_month := DATE_TRUNC(tables.ad_spend[spend_date], &#x27;month&#x27;)::DATE,
+    order_campaign := tables.orders[campaign_id],
+    order_month := DATE_TRUNC(tables.orders[ordered_at], &#x27;month&#x27;)::DATE,
+    spend := SUM(tables.ad_spend[amount])
+    FILTER (WHERE spend_campaign = campaign_id AND spend_row_month = spend_month) PER spend_id
+    GROUP BY (campaign_id, spend_month),
+    revenue := SUM(tables.orders[line_amount])
+    FILTER (WHERE order_campaign = campaign_id AND order_month = spend_month) PER order_id
+    GROUP BY (campaign_id, spend_month),
+    roas := ROUND(revenue / spend, 2)
+RETURN
+    campaign_id,
+    spend_month,
+    spend,
+    revenue,
+    roas
+FOR CROSS
+    campaign_id := BIND_VALUES(ARRAY(&#x27;A&#x27;, &#x27;B&#x27;)),
+    spend_month := BIND_VALUES(ARRAY(DATE &#x27;2024-03-01&#x27;)),
+    spend_id := BIND_VALUES(ARRAY(1, 2)),
+    order_id := BIND_VALUES(ARRAY(10, 11, 12))
+WHERE spend IS NOT NULL
+ORDER BY campaign_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CAMPAIGN_ID <span class=muted>VARCHAR</span></th><th>SPEND_MONTH <span class=muted>TIMESTAMP</span></th><th>SPEND <span class=muted>DATE</span></th><th>REVENUE <span class=muted>DATE</span></th><th>ROAS <span class=muted>DATE</span></th></tr><tr><td>A</td><td>2024-03-01T00:00:00</td><td>50</td><td>300</td><td>6</td></tr><tr><td>B</td><td>2024-03-01T00:00:00</td><td>200</td><td>120</td><td>0.6</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;campaign_id&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;spend_date&quot; AS &quot;final_row__spend_date&quot;,
+    CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS TEXT) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(&quot;SPEND_DATE&quot; AS DATE) AS &quot;SPEND_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;2024-03-01&#x27;, &#x27;50&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;2024-03-01&#x27;, &#x27;200&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;SPEND_DATE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;campaign_id&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    CASE WHEN &quot;line_amount&quot; - &quot;line_amount&quot; = 0 THEN &quot;line_amount&quot; END AS &quot;final_row__line_amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS TEXT) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CASE
+        WHEN CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE) - CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE)
+      END AS &quot;LINE_AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;A&#x27;, &#x27;2024-03-05 12:00:00&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;A&#x27;, &#x27;2024-03-20 12:00:00&#x27;, &#x27;200&#x27;),
+      (&#x27;12&#x27;, &#x27;B&#x27;, &#x27;2024-03-10 12:00:00&#x27;, &#x27;120&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;ORDERED_AT&quot;, &quot;LINE_AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2gu2z7za__w2 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;
+  FROM UNNEST(CAST([&#x27;A&#x27;, &#x27;B&#x27;] AS TEXT[])) AS t(&quot;CAMPAIGN_ID&quot;)
+), keys_unnamed_34j95b2a__w3 AS (
+  SELECT
+    &quot;SPEND_MONTH&quot;
+  FROM UNNEST(CAST([CAST(&#x27;2024-03-01&#x27; AS DATE)] AS DATE[])) AS t(&quot;SPEND_MONTH&quot;)
+), keys_unnamed_2w8h38rw__w4 AS (
+  SELECT
+    &quot;SPEND_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;SPEND_ID&quot;)
+), keys_unnamed_2ap979mk__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), step_unnamed_feature_2yc8qc__w0 AS (
+  SELECT
+    (
+      &quot;TABLES_ORDERS&quot;.&quot;final_row__campaign_id&quot; = CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS TEXT)
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_ORDERS&quot;.&quot;final_row__ordered_at&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    (
+      &quot;TABLES_AD_SPEND&quot;.&quot;final_row__campaign_id&quot; = CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS TEXT)
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_AD_SPEND&quot;.&quot;final_row__spend_date&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    CASE
+      WHEN CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) = 0
+      THEN &#x27;0.0&#x27;
+      ELSE CAST(CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) AS TEXT)
+    END AS &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;,
+    CASE
+      WHEN CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) = 0
+      THEN &#x27;0.0&#x27;
+      ELSE CAST(CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS TEXT)
+    END AS &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;,
+    CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS TEXT) AS &quot;CAMPAIGN_ID&quot;,
+    &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;,
+    &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;,
+    &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;,
+    CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_28MS28&quot;,
+    CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_2TSM6G&quot;
+  FROM keys_unnamed_2gu2z7za__w2
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;SPEND_MONTH&quot; AS DATE) AS &quot;SPEND_MONTH&quot;
+    FROM keys_unnamed_34j95b2a__w3
+  ) AS &quot;source_UNNAMED_34J95B2A&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;SPEND_ID&quot; AS BIGINT) AS &quot;SPEND_ID&quot;
+    FROM keys_unnamed_2w8h38rw__w4
+  ) AS &quot;source_UNNAMED_2W8H38RW&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2ap979mk__w5
+  ) AS &quot;source_UNNAMED_2AP979MK&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS &quot;TABLES_AD_SPEND&quot;
+    ON &quot;TABLES_AD_SPEND&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS &quot;TABLES_ORDERS&quot;
+    ON &quot;TABLES_ORDERS&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;
+), step_unnamed_per_rn_j5bhmwk6__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;SPEND_ID&quot;, &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;, &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      ORDER BY &quot;SPEND_ID&quot; ASC
+    ) AS BIGINT) AS &quot;UNNAMED_PER_RN_J5BHMWK6&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;
+  FROM step_unnamed_feature_2yc8qc__w0
+), step_unnamed_per_rn_2vet9vtv__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;ORDER_ID&quot;, &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;, &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      ORDER BY &quot;ORDER_ID&quot; ASC
+    ) AS BIGINT) AS &quot;UNNAMED_PER_RN_2VET9VTV&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_RN_J5BHMWK6&quot;
+  FROM step_unnamed_per_rn_j5bhmwk6__w0
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    {&#x27;feature_or_field_2p4trmys&#x27;: CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_2YC8QC&quot;
+            AND (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+            )
+          )) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_2YC8QC&quot;
+          AND (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE)
+    END, &#x27;feature_or_field_2uzm3s58&#x27;: CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_JB3TRT&quot;
+            AND (
+              (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+            )
+          )) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SPEND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_JB3TRT&quot;
+          AND (
+            (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE)
+    END} AS &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM step_unnamed_per_rn_2vet9vtv__w0
+  WHERE
+    (
+      &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      AND (
+        (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+      )
+    )
+    OR (
+      &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      AND (
+        (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+      )
+    )
+  GROUP BY
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;
+), step_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2p4trmys&quot; AS DOUBLE) AS &quot;REVENUE&quot;,
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2uzm3s58&quot; AS DOUBLE) AS &quot;SPEND&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM CTE_5_aggregation__w0
+)
+SELECT
+  &quot;CAMPAIGN_ID&quot;,
+  &quot;SPEND_MONTH&quot;,
+  &quot;SPEND&quot;,
+  &quot;REVENUE&quot;,
+  CAST(ROUND(
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_1&quot;)
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END,
+    CAST(CAST(2 AS BIGINT) AS INT)
+  ) AS DOUBLE) AS &quot;ROAS&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;SPEND&quot; IS NULL OR &quot;REVENUE&quot; IS NULL
+      THEN CAST(NULL AS DOUBLE)
+      WHEN NOT &quot;SPEND&quot; &lt;&gt; 0 AND NOT ISNAN(&quot;SPEND&quot;)
+      THEN ERROR(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;REVENUE&quot; / &quot;SPEND&quot; AS DOUBLE)
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM step_revenue__w0
+) AS step_revenue__w0
+WHERE
+  (&quot;SPEND&quot; IS NOT NULL)
+ORDER BY
+  &quot;CAMPAIGN_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CAMPAIGN_ID&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;SPEND_DATE&quot; AS &quot;final_row__spend_date&quot;,
+    CASE
+      WHEN &quot;AMOUNT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;AMOUNT&quot;
+    END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(&quot;SPEND_DATE&quot; AS DATE) AS &quot;SPEND_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;2024-03-01&#x27;, &#x27;50&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;2024-03-01&#x27;, &#x27;200&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;SPEND_DATE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CAMPAIGN_ID&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;ORDERED_AT&quot; AS &quot;final_row__ordered_at&quot;,
+    CASE
+      WHEN &quot;LINE_AMOUNT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;LINE_AMOUNT&quot;
+    END AS &quot;final_row__line_amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CASE
+        WHEN CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;LINE_AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;A&#x27;, &#x27;2024-03-05 12:00:00&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;A&#x27;, &#x27;2024-03-20 12:00:00&#x27;, &#x27;200&#x27;),
+      (&#x27;12&#x27;, &#x27;B&#x27;, &#x27;2024-03-10 12:00:00&#x27;, &#x27;120&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;ORDERED_AT&quot;, &quot;LINE_AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2gu2z7za__w2 AS (
+  SELECT
+    CAST(t_1.&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;
+  FROM (VALUES
+    (&#x27;A&#x27;),
+    (&#x27;B&#x27;)) AS t_1(&quot;CAMPAIGN_ID&quot;)
+), keys_unnamed_34j95b2a__w3 AS (
+  SELECT
+    CAST(t_2.&quot;SPEND_MONTH&quot; AS DATE) AS &quot;SPEND_MONTH&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-03-01&#x27; AS DATE))) AS t_2(&quot;SPEND_MONTH&quot;)
+), keys_unnamed_2w8h38rw__w4 AS (
+  SELECT
+    CAST(t_3.&quot;SPEND_ID&quot; AS BIGINT) AS &quot;SPEND_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_3(&quot;SPEND_ID&quot;)
+), keys_unnamed_2ap979mk__w5 AS (
+  SELECT
+    CAST(t_4.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT))) AS t_4(&quot;ORDER_ID&quot;)
+), step_spend_month__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SPEND_MONTH&quot;
+  FROM keys_unnamed_34j95b2a__w3
+), step_spend_id__w4 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SPEND_ID&quot;
+  FROM keys_unnamed_2w8h38rw__w4
+), step_order_id__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_2ap979mk__w5
+), step_unnamed_feature_2yc8qc__w0 AS (
+  SELECT
+    (
+      &quot;TABLES_ORDERS&quot;.&quot;final_row__campaign_id&quot; = keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot;
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_ORDERS&quot;.&quot;final_row__ordered_at&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    (
+      &quot;TABLES_AD_SPEND&quot;.&quot;final_row__campaign_id&quot; = keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot;
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_AD_SPEND&quot;.&quot;final_row__spend_date&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    CAST(CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE PRECISION) AS VARCHAR) AS &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;,
+    CAST(CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION) AS VARCHAR) AS &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;,
+    keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot;,
+    &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;,
+    &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;,
+    &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;,
+    CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_28MS28&quot;,
+    CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_2TSM6G&quot;
+  FROM keys_unnamed_2gu2z7za__w2
+  CROSS JOIN (
+    SELECT
+      &quot;SPEND_MONTH&quot;
+    FROM step_spend_month__w3
+  ) AS &quot;source_UNNAMED_34J95B2A&quot;
+  CROSS JOIN (
+    SELECT
+      &quot;SPEND_ID&quot;
+    FROM step_spend_id__w4
+  ) AS &quot;source_UNNAMED_2W8H38RW&quot;
+  CROSS JOIN (
+    SELECT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id__w5
+  ) AS &quot;source_UNNAMED_2AP979MK&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS &quot;TABLES_AD_SPEND&quot;
+    ON &quot;TABLES_AD_SPEND&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS &quot;TABLES_ORDERS&quot;
+    ON &quot;TABLES_ORDERS&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;
+), step_unnamed_per_rn_j5bhmwk6__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;SPEND_ID&quot;, &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;, &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      ORDER BY &quot;SPEND_ID&quot; ASC
+    ) AS &quot;UNNAMED_PER_RN_J5BHMWK6&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;
+  FROM step_unnamed_feature_2yc8qc__w0
+), step_unnamed_per_rn_2vet9vtv__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;ORDER_ID&quot;, &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;, &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      ORDER BY &quot;ORDER_ID&quot; ASC
+    ) AS &quot;UNNAMED_PER_RN_2VET9VTV&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_RN_J5BHMWK6&quot;
+  FROM step_unnamed_per_rn_j5bhmwk6__w0
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    CASE
+      WHEN CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_2YC8QC&quot;
+          AND (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_2YC8QC&quot;
+          AND (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE PRECISION)
+    END AS &quot;AGGREGATE_TMD92ZCC__feature_or_field_2p4trmys&quot;,
+    CASE
+      WHEN CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_JB3TRT&quot;
+          AND (
+            (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SPEND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+        (
+          &quot;UNNAMED_FEATURE_JB3TRT&quot;
+          AND (
+            (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+          )
+        )) AS DOUBLE PRECISION)
+    END AS &quot;AGGREGATE_TMD92ZCC__feature_or_field_2uzm3s58&quot;
+  FROM step_unnamed_per_rn_2vet9vtv__w0
+  WHERE
+    (
+      &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      AND (
+        (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+      )
+    )
+    OR (
+      &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      AND (
+        (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+      )
+    )
+  GROUP BY
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;
+), step_revenue__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_TMD92ZCC__feature_or_field_2p4trmys&quot; AS DOUBLE PRECISION) AS &quot;REVENUE&quot;,
+    CAST(&quot;AGGREGATE_TMD92ZCC__feature_or_field_2uzm3s58&quot; AS DOUBLE PRECISION) AS &quot;SPEND&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;AGGREGATE_TMD92ZCC__feature_or_field_2p4trmys&quot; AS &quot;AGGREGATE_TMD92ZCC__feature_or_field_2p4trmys&quot;,
+    &quot;AGGREGATE_TMD92ZCC__feature_or_field_2uzm3s58&quot; AS &quot;AGGREGATE_TMD92ZCC__feature_or_field_2uzm3s58&quot;
+  FROM CTE_5_aggregation__w0
+)
+SELECT
+  &quot;CAMPAIGN_ID&quot;,
+  &quot;SPEND_MONTH&quot;,
+  &quot;SPEND&quot;,
+  &quot;REVENUE&quot;,
+  CAST(ROUND(
+    CAST(CASE
+      WHEN CASE
+        WHEN &quot;SPEND&quot; IS NULL OR &quot;REVENUE&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT &quot;SPEND&quot; &lt;&gt; 0 AND NOT &quot;SPEND&quot; = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST(CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION) / &quot;SPEND&quot; AS DOUBLE PRECISION)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;SPEND&quot; IS NULL OR &quot;REVENUE&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT &quot;SPEND&quot; &lt;&gt; 0 AND NOT &quot;SPEND&quot; = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST(CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION) / &quot;SPEND&quot; AS DOUBLE PRECISION)
+      END
+    END AS DECIMAL),
+    CAST(CAST(2 AS BIGINT) AS INT)
+  ) AS DOUBLE PRECISION) AS &quot;ROAS&quot;
+FROM step_revenue__w0
+WHERE
+  (&quot;SPEND&quot; IS NOT NULL)
+ORDER BY
+  &quot;CAMPAIGN_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;campaign_id&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;spend_date&quot; AS &quot;final_row__spend_date&quot;,
+    CASE WHEN IS_NAN(&quot;amount&quot;) OR IS_INFINITE(&quot;amount&quot;) THEN NULL ELSE &quot;amount&quot; END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SPEND_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SPEND_DATE&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;2024-03-01&#x27;, &#x27;50&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;2024-03-01&#x27;, &#x27;200&#x27;)) AS _source_1(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;SPEND_DATE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;campaign_id&quot; AS &quot;final_row__campaign_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    CASE
+      WHEN IS_NAN(&quot;line_amount&quot;) OR IS_INFINITE(&quot;line_amount&quot;)
+      THEN NULL
+      ELSE &quot;line_amount&quot;
+    END AS &quot;final_row__line_amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE))
+        OR IS_INFINITE(CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;LINE_AMOUNT&quot; AS DOUBLE)
+      END AS &quot;LINE_AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;A&#x27;, &#x27;2024-03-05 12:00:00&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;A&#x27;, &#x27;2024-03-20 12:00:00&#x27;, &#x27;200&#x27;),
+      (&#x27;12&#x27;, &#x27;B&#x27;, &#x27;2024-03-10 12:00:00&#x27;, &#x27;120&#x27;)) AS _source_2(&quot;ID&quot;, &quot;CAMPAIGN_ID&quot;, &quot;ORDERED_AT&quot;, &quot;LINE_AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2gu2z7za__w2 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;
+  FROM UNNEST(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))) AS t(&quot;CAMPAIGN_ID&quot;)
+), keys_unnamed_34j95b2a__w3 AS (
+  SELECT
+    &quot;SPEND_MONTH&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-03-01&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;SPEND_MONTH&quot;)
+), keys_unnamed_2w8h38rw__w4 AS (
+  SELECT
+    &quot;SPEND_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;SPEND_ID&quot;)
+), keys_unnamed_2ap979mk__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), step_unnamed_feature_2yc8qc__w0 AS (
+  SELECT
+    (
+      &quot;TABLES_ORDERS&quot;.&quot;final_row__campaign_id&quot; = CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS VARCHAR)
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_ORDERS&quot;.&quot;final_row__ordered_at&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    (
+      &quot;TABLES_AD_SPEND&quot;.&quot;final_row__campaign_id&quot; = CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS VARCHAR)
+      AND CAST(DATE_TRUNC(&#x27;MONTH&#x27;, &quot;TABLES_AD_SPEND&quot;.&quot;final_row__spend_date&quot;) AS DATE) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    CASE
+      WHEN CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) = 0
+      THEN &#x27;0.0&#x27;
+      ELSE CAST(CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) AS VARCHAR)
+    END AS &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;,
+    CASE
+      WHEN CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) = 0
+      THEN &#x27;0.0&#x27;
+      ELSE CAST(CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS VARCHAR)
+    END AS &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;,
+    CAST(keys_unnamed_2gu2z7za__w2.&quot;CAMPAIGN_ID&quot; AS VARCHAR) AS &quot;CAMPAIGN_ID&quot;,
+    &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;,
+    &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;,
+    &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;,
+    CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_28MS28&quot;,
+    CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_2TSM6G&quot;
+  FROM keys_unnamed_2gu2z7za__w2
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;SPEND_MONTH&quot; AS DATE) AS &quot;SPEND_MONTH&quot;
+    FROM keys_unnamed_34j95b2a__w3
+  ) AS &quot;source_UNNAMED_34J95B2A&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;SPEND_ID&quot; AS BIGINT) AS &quot;SPEND_ID&quot;
+    FROM keys_unnamed_2w8h38rw__w4
+  ) AS &quot;source_UNNAMED_2W8H38RW&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2ap979mk__w5
+  ) AS &quot;source_UNNAMED_2AP979MK&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS &quot;TABLES_AD_SPEND&quot;
+    ON &quot;TABLES_AD_SPEND&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS &quot;TABLES_ORDERS&quot;
+    ON &quot;TABLES_ORDERS&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;
+), step_unnamed_per_rn_j5bhmwk6__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;SPEND_ID&quot;, &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;, &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      ORDER BY &quot;SPEND_ID&quot; ASC
+    ) AS &quot;UNNAMED_PER_RN_J5BHMWK6&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;
+  FROM step_unnamed_feature_2yc8qc__w0
+), step_unnamed_per_rn_2vet9vtv__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;ORDER_ID&quot;, &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;, &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      ORDER BY &quot;ORDER_ID&quot; ASC
+    ) AS &quot;UNNAMED_PER_RN_2VET9VTV&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_RN_J5BHMWK6&quot;
+  FROM step_unnamed_per_rn_j5bhmwk6__w0
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT IS_FINITE(
+          CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+            (
+              &quot;UNNAMED_FEATURE_2YC8QC&quot;
+              AND (
+                (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+              )
+            )) AS DOUBLE)
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(SUM(&quot;UNNAMED_FEATURE_28MS28&quot;) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_2YC8QC&quot;
+            AND (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+            )
+          )) AS DOUBLE)
+      END,
+      CASE
+        WHEN NOT IS_FINITE(
+          CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+            (
+              &quot;UNNAMED_FEATURE_JB3TRT&quot;
+              AND (
+                (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+              )
+            )) AS DOUBLE)
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SPEND. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(SUM(&quot;UNNAMED_FEATURE_2TSM6G&quot;) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_JB3TRT&quot;
+            AND (
+              (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+            )
+          )) AS DOUBLE)
+      END
+    ) AS ROW(feature_or_field_2p4trmys DOUBLE, feature_or_field_2uzm3s58 DOUBLE)) AS &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM step_unnamed_per_rn_2vet9vtv__w0
+  WHERE
+    (
+      &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      AND (
+        (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS BIGINT)
+      )
+    )
+    OR (
+      &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      AND (
+        (&quot;SPEND_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS BIGINT)
+      )
+    )
+  GROUP BY
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;
+), step_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2p4trmys&quot; AS DOUBLE) AS &quot;REVENUE&quot;,
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2uzm3s58&quot; AS DOUBLE) AS &quot;SPEND&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM CTE_5_aggregation__w0
+)
+SELECT
+  &quot;CAMPAIGN_ID&quot;,
+  &quot;SPEND_MONTH&quot;,
+  &quot;SPEND&quot;,
+  &quot;REVENUE&quot;,
+  CAST(ROUND(
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_1&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END,
+    CAST(CAST(2 AS BIGINT) AS INTEGER)
+  ) AS DOUBLE) AS &quot;ROAS&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;SPEND&quot; IS NULL OR &quot;REVENUE&quot; IS NULL
+      THEN CAST(NULL AS DOUBLE)
+      WHEN NOT &quot;SPEND&quot; &lt;&gt; 0 AND NOT IS_NAN(&quot;SPEND&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(&quot;REVENUE&quot; AS DOUBLE) / &quot;SPEND&quot; AS DOUBLE)
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM step_revenue__w0
+) AS step_revenue__w0
+WHERE
+  (&quot;SPEND&quot; IS NOT NULL)
+ORDER BY
+  &quot;CAMPAIGN_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CAMPAIGN_ID&quot;) AS &quot;final_row__campaign_id&quot;,
+    toNullable(&quot;SPEND_DATE&quot;) AS &quot;final_row__spend_date&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_1.&quot;CAMPAIGN_ID&quot; AS Nullable(String)) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(_source_1.&quot;SPEND_DATE&quot; AS Nullable(Date32)) AS &quot;SPEND_DATE&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CAMPAIGN_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SPEND_DATE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;A&#x27;, &#x27;2024-03-01&#x27;, &#x27;50&#x27;), tuple(&#x27;2&#x27;, &#x27;B&#x27;, &#x27;2024-03-01&#x27;, &#x27;200&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CAMPAIGN_ID&quot;) AS &quot;final_row__campaign_id&quot;,
+    toNullable(&quot;ORDERED_AT&quot;) AS &quot;final_row__ordered_at&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;LINE_AMOUNT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;LINE_AMOUNT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__line_amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_2.&quot;CAMPAIGN_ID&quot; AS Nullable(String)) AS &quot;CAMPAIGN_ID&quot;,
+      CAST(_source_2.&quot;ORDERED_AT&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;ORDERED_AT&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;LINE_AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;LINE_AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;LINE_AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CAMPAIGN_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;ORDERED_AT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;LINE_AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;A&#x27;, &#x27;2024-03-05 12:00:00&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;A&#x27;, &#x27;2024-03-20 12:00:00&#x27;, &#x27;200&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;B&#x27;, &#x27;2024-03-10 12:00:00&#x27;, &#x27;120&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_34j95b2a__w3 AS (
+  SELECT
+    &quot;SPEND_MONTH&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;2024-03-01&#x27; AS Nullable(Date32))] AS Array(Nullable(Date32)))) AS &quot;SPEND_MONTH&quot;
+  ) AS t_2
+), keys_unnamed_2w8h38rw__w4 AS (
+  SELECT
+    &quot;SPEND_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;SPEND_ID&quot;
+  ) AS t_3
+), keys_unnamed_2ap979mk__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_4
+), step_unnamed_feature_2yc8qc__w0 AS (
+  SELECT
+    CAST((
+      CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__campaign_id&quot; AS Nullable(String)) = CAST(t_1.&quot;CAMPAIGN_ID&quot; AS Nullable(String))
+      AND CAST(dateTrunc(
+        &#x27;MONTH&#x27;,
+        CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__ordered_at&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+      ) AS Nullable(Date32)) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    CAST((
+      CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__campaign_id&quot; AS Nullable(String)) = CAST(t_1.&quot;CAMPAIGN_ID&quot; AS Nullable(String))
+      AND CAST(CAST(dateTrunc(&#x27;MONTH&#x27;, CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__spend_date&quot; AS Nullable(Date32))) AS Nullable(DATE)) AS Nullable(Date32)) = &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot;
+    ) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    CAST(CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS Nullable(Float64)) AS Nullable(String)) AS &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;,
+    CAST(CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)) AS Nullable(String)) AS &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;,
+    CAST(t_1.&quot;CAMPAIGN_ID&quot; AS Nullable(String)) AS &quot;CAMPAIGN_ID&quot;,
+    CAST(&quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot; AS Nullable(Int64)) AS &quot;SPEND_ID&quot;,
+    &quot;source_UNNAMED_34J95B2A&quot;.&quot;SPEND_MONTH&quot; AS &quot;SPEND_MONTH&quot;,
+    CAST(&quot;TABLES_ORDERS&quot;.&quot;final_row__line_amount&quot; AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_28MS28&quot;,
+    CAST(&quot;TABLES_AD_SPEND&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_2TSM6G&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([&#x27;A&#x27;, &#x27;B&#x27;] AS Array(Nullable(String)))) AS &quot;CAMPAIGN_ID&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      CAST(keys_unnamed_34j95b2a__w3.&quot;SPEND_MONTH&quot; AS Nullable(Date32)) AS &quot;SPEND_MONTH&quot;
+    FROM keys_unnamed_34j95b2a__w3
+  ) AS &quot;source_UNNAMED_34J95B2A&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(keys_unnamed_2w8h38rw__w4.&quot;SPEND_ID&quot; AS Nullable(Int64)) AS &quot;SPEND_ID&quot;
+    FROM keys_unnamed_2w8h38rw__w4
+  ) AS &quot;source_UNNAMED_2W8H38RW&quot;
+  CROSS JOIN (
+    SELECT
+      CAST(keys_unnamed_2ap979mk__w5.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2ap979mk__w5
+  ) AS &quot;source_UNNAMED_2AP979MK&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.AD_SPEND_QUERY__w1&quot; AS &quot;TABLES_AD_SPEND&quot;
+    ON &quot;TABLES_AD_SPEND&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2W8H38RW&quot;.&quot;SPEND_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.ORDERS_QUERY__w1&quot; AS &quot;TABLES_ORDERS&quot;
+    ON &quot;TABLES_ORDERS&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2AP979MK&quot;.&quot;ORDER_ID&quot;
+), step_unnamed_per_rn_j5bhmwk6__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;SPEND_ID&quot;, &quot;UNNAMED_PER_VTEXT_DAAU6MRY&quot;, &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      ORDER BY &quot;SPEND_ID&quot; ASC
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_J5BHMWK6&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;
+  FROM step_unnamed_feature_2yc8qc__w0
+), step_unnamed_per_rn_2vet9vtv__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;CAMPAIGN_ID&quot;, &quot;SPEND_MONTH&quot;, &quot;ORDER_ID&quot;, &quot;UNNAMED_PER_VTEXT_9T8R16BJ&quot;, &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      ORDER BY &quot;ORDER_ID&quot; ASC
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_2VET9VTV&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SPEND_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;UNNAMED_FEATURE_28MS28&quot;,
+    &quot;UNNAMED_FEATURE_2TSM6G&quot;,
+    &quot;UNNAMED_FEATURE_2YC8QC&quot;,
+    &quot;UNNAMED_FEATURE_JB3TRT&quot;,
+    &quot;UNNAMED_PER_RN_J5BHMWK6&quot;
+  FROM step_unnamed_per_rn_j5bhmwk6__w0
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    tuple(
+      CASE
+        WHEN NOT isFinite(
+          CAST(SUM(toNullable(&quot;UNNAMED_FEATURE_28MS28&quot;)) FILTER(WHERE
+            (
+              &quot;UNNAMED_FEATURE_2YC8QC&quot;
+              AND (
+                (&quot;ORDER_ID&quot; IS NOT NULL)
+                AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS Nullable(Int64))
+              )
+            )) AS Nullable(Float64))
+        )
+        THEN CASE
+          WHEN throwIf(
+            2,
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(SUM(toNullable(&quot;UNNAMED_FEATURE_28MS28&quot;)) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_2YC8QC&quot;
+            AND (
+              (&quot;ORDER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS Nullable(Int64))
+            )
+          )) AS Nullable(Float64))
+      END AS &quot;feature_or_field_2p4trmys&quot;,
+      CASE
+        WHEN NOT isFinite(
+          CAST(SUM(toNullable(&quot;UNNAMED_FEATURE_2TSM6G&quot;)) FILTER(WHERE
+            (
+              &quot;UNNAMED_FEATURE_JB3TRT&quot;
+              AND (
+                (&quot;SPEND_ID&quot; IS NOT NULL)
+                AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS Nullable(Int64))
+              )
+            )) AS Nullable(Float64))
+        )
+        THEN CASE
+          WHEN throwIf(
+            3,
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SPEND. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(SUM(toNullable(&quot;UNNAMED_FEATURE_2TSM6G&quot;)) FILTER(WHERE
+          (
+            &quot;UNNAMED_FEATURE_JB3TRT&quot;
+            AND (
+              (&quot;SPEND_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS Nullable(Int64))
+            )
+          )) AS Nullable(Float64))
+      END AS &quot;feature_or_field_2uzm3s58&quot;
+    ) AS &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM step_unnamed_per_rn_2vet9vtv__w0
+  WHERE
+    (
+      &quot;UNNAMED_FEATURE_2YC8QC&quot;
+      AND (
+        (&quot;ORDER_ID&quot; IS NOT NULL)
+        AND &quot;UNNAMED_PER_RN_2VET9VTV&quot; = CAST(1 AS Nullable(Int64))
+      )
+    )
+    OR (
+      &quot;UNNAMED_FEATURE_JB3TRT&quot;
+      AND (
+        (&quot;SPEND_ID&quot; IS NOT NULL)
+        AND &quot;UNNAMED_PER_RN_J5BHMWK6&quot; = CAST(1 AS Nullable(Int64))
+      )
+    )
+  GROUP BY
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;
+), step_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2p4trmys&quot; AS Nullable(Float64)) AS &quot;REVENUE&quot;,
+    CAST(&quot;AGGREGATE_TMD92ZCC&quot;.&quot;feature_or_field_2uzm3s58&quot; AS Nullable(Float64)) AS &quot;SPEND&quot;,
+    &quot;CAMPAIGN_ID&quot;,
+    &quot;SPEND_MONTH&quot;,
+    &quot;AGGREGATE_TMD92ZCC&quot;
+  FROM CTE_5_aggregation__w0
+)
+SELECT
+  &quot;CAMPAIGN_ID&quot;,
+  &quot;SPEND_MONTH&quot;,
+  &quot;SPEND&quot;,
+  &quot;REVENUE&quot;,
+  CAST(SIGN(&quot;_FM_SHARED_1&quot;) * FLOOR(ABS(&quot;_FM_SHARED_1&quot;) * POWER(10, CAST(2 AS Nullable(Int64))) + 0.5) / POWER(10, CAST(2 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;ROAS&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_2&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;SPEND&quot; IS NULL OR &quot;REVENUE&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT &quot;SPEND&quot; &lt;&gt; 0 AND NOT isNaN(&quot;SPEND&quot;)
+        THEN CASE
+          WHEN throwIf(
+            4,
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(&quot;REVENUE&quot; / &quot;SPEND&quot; AS Nullable(Float64))
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM step_revenue__w0
+  ) AS step_revenue__w0
+) AS step_revenue__w0
+WHERE
+  (&quot;SPEND&quot; IS NOT NULL)
+ORDER BY
+  &quot;CAMPAIGN_ID&quot; ASC
+SETTINGS enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_tables.ad_spend_query__w1&quot; as (
+  select
+    *,
+    &quot;campaign_id&quot; as &quot;final_row__campaign_id&quot;,
+    &quot;spend_date&quot; as &quot;final_row__spend_date&quot;,
+    case
+      when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+      then null
+      else cast(&quot;amount&quot; as double)
+    end as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;campaign_id&quot; as varchar) as &quot;campaign_id&quot;,
+      cast(&quot;spend_date&quot; as date) as &quot;spend_date&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;2024-03-01&#x27;, &#x27;50&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;2024-03-01&#x27;, &#x27;200&#x27;)) as _source_1(&quot;id&quot;, &quot;campaign_id&quot;, &quot;spend_date&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_tables.orders_query__w1&quot; as (
+  select
+    *,
+    &quot;campaign_id&quot; as &quot;final_row__campaign_id&quot;,
+    &quot;ordered_at&quot; as &quot;final_row__ordered_at&quot;,
+    case
+      when isnan(cast(&quot;line_amount&quot; as double)) or isinf(cast(&quot;line_amount&quot; as double))
+      then null
+      else cast(&quot;line_amount&quot; as double)
+    end as &quot;final_row__line_amount&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;campaign_id&quot; as varchar) as &quot;campaign_id&quot;,
+      cast(&quot;ordered_at&quot; as timestamp(3)) as &quot;ordered_at&quot;,
+      case
+        when isnan(cast(&quot;line_amount&quot; as double)) or isinf(cast(&quot;line_amount&quot; as double))
+        then null
+        else cast(&quot;line_amount&quot; as double)
+      end as &quot;line_amount&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;A&#x27;, &#x27;2024-03-05 12:00:00&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;A&#x27;, &#x27;2024-03-20 12:00:00&#x27;, &#x27;200&#x27;),
+      (&#x27;12&#x27;, &#x27;B&#x27;, &#x27;2024-03-10 12:00:00&#x27;, &#x27;120&#x27;)) as _source_2(&quot;id&quot;, &quot;campaign_id&quot;, &quot;ordered_at&quot;, &quot;line_amount&quot;)
+  ) as _wrapped_2
+), source_external_with_bindings_25ry6det__w0 as (
+  select
+    cast(t_1.&quot;campaign_id&quot; as varchar) as &quot;campaign_id&quot;, /*  */
+    &quot;source_unnamed_34j95b2a&quot;.&quot;spend_month&quot; as &quot;spend_month&quot;,
+    &quot;source_unnamed_2w8h38rw&quot;.&quot;spend_id&quot; as &quot;spend_id&quot;,
+    &quot;source_unnamed_2ap979mk&quot;.&quot;order_id&quot; as &quot;order_id&quot;,
+    &quot;source_tables.ad_spend_query&quot;.&quot;final_row__campaign_id&quot; as &quot;spend_campaign&quot;,
+    &quot;source_tables.ad_spend_query&quot;.&quot;final_row__spend_date&quot; as &quot;unnamed_feature_vhv2jc&quot;,
+    &quot;source_tables.ad_spend_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2tsm6g&quot;,
+    &quot;source_tables.orders_query&quot;.&quot;final_row__campaign_id&quot; as &quot;order_campaign&quot;,
+    &quot;source_tables.orders_query&quot;.&quot;final_row__ordered_at&quot; as &quot;unnamed_feature_uqupgb&quot;,
+    &quot;source_tables.orders_query&quot;.&quot;final_row__line_amount&quot; as &quot;unnamed_feature_28ms28&quot;
+  from (
+    select
+      unnest(make_array(&#x27;A&#x27;, &#x27;B&#x27;)) as &quot;campaign_id&quot;
+  ) as t_1
+  cross join (
+    select
+      cast(&quot;spend_month&quot; as date) as &quot;spend_month&quot;
+    from (
+      select
+        unnest(make_array(cast(&#x27;2024-03-01&#x27; as date))) as &quot;spend_month&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_34j95b2a&quot;
+  cross join (
+    select
+      cast(&quot;spend_id&quot; as bigint) as &quot;spend_id&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;spend_id&quot;
+    ) as t_3
+  ) as &quot;source_unnamed_2w8h38rw&quot;
+  cross join (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint))) as &quot;order_id&quot;
+    ) as t_4
+  ) as &quot;source_unnamed_2ap979mk&quot;
+  left join &quot;_fm_isolated_tables.ad_spend_query__w1&quot; as &quot;source_tables.ad_spend_query&quot;
+    on &quot;source_tables.ad_spend_query&quot;.&quot;id&quot; = &quot;source_unnamed_2w8h38rw&quot;.&quot;spend_id&quot;
+  left join &quot;_fm_isolated_tables.orders_query__w1&quot; as &quot;source_tables.orders_query&quot;
+    on &quot;source_tables.orders_query&quot;.&quot;id&quot; = &quot;source_unnamed_2ap979mk&quot;.&quot;order_id&quot;
+), step_campaign_id__w0 as (
+  select
+    &quot;campaign_id&quot;,
+    &quot;order_campaign&quot;,
+    &quot;order_id&quot;,
+    &quot;spend_campaign&quot;,
+    &quot;spend_id&quot;,
+    &quot;spend_month&quot;,
+    cast(&quot;unnamed_feature_28ms28&quot; as double) as &quot;unnamed_feature_28ms28&quot;,
+    cast(&quot;unnamed_feature_2tsm6g&quot; as double) as &quot;unnamed_feature_2tsm6g&quot;,
+    &quot;unnamed_feature_uqupgb&quot;,
+    &quot;unnamed_feature_vhv2jc&quot;
+  from source_external_with_bindings_25ry6det__w0
+), step_unnamed_feature_2yc8qc__w0 as (
+  select
+    (
+      (&quot;order_campaign&quot; = &quot;campaign_id&quot;)
+      and (cast(cast(date_trunc(&#x27;MONTH&#x27;, &quot;unnamed_feature_uqupgb&quot;) as timestamp) as date) = &quot;spend_month&quot;)
+    ) as &quot;unnamed_feature_2yc8qc&quot;,
+    (
+      (&quot;spend_campaign&quot; = &quot;campaign_id&quot;)
+      and (cast(date_trunc(&#x27;MONTH&#x27;, &quot;unnamed_feature_vhv2jc&quot;) as date) = &quot;spend_month&quot;)
+    ) as &quot;unnamed_feature_jb3trt&quot;,
+    cast(&quot;unnamed_feature_28ms28&quot; as varchar) as &quot;unnamed_per_vtext_9t8r16bj&quot;,
+    cast(&quot;unnamed_feature_2tsm6g&quot; as varchar) as &quot;unnamed_per_vtext_daau6mry&quot;,
+    &quot;campaign_id&quot;,
+    &quot;order_id&quot;,
+    &quot;spend_id&quot;,
+    &quot;spend_month&quot;,
+    &quot;unnamed_feature_28ms28&quot;,
+    &quot;unnamed_feature_2tsm6g&quot;
+  from step_campaign_id__w0
+), step_unnamed_per_rn_j5bhmwk6__w0 as (
+  select
+    cast(row_number() over (
+      partition by &quot;campaign_id&quot;, &quot;spend_month&quot;, &quot;spend_id&quot;, &quot;unnamed_per_vtext_daau6mry&quot;, &quot;unnamed_feature_jb3trt&quot;
+      order by &quot;spend_id&quot; asc
+    ) as bigint) as &quot;unnamed_per_rn_j5bhmwk6&quot;,
+    &quot;campaign_id&quot;,
+    &quot;order_id&quot;,
+    &quot;spend_id&quot;,
+    &quot;spend_month&quot;,
+    &quot;unnamed_feature_28ms28&quot;,
+    &quot;unnamed_feature_2tsm6g&quot;,
+    &quot;unnamed_feature_2yc8qc&quot;,
+    &quot;unnamed_feature_jb3trt&quot;,
+    &quot;unnamed_per_vtext_9t8r16bj&quot;
+  from step_unnamed_feature_2yc8qc__w0
+), step_unnamed_per_rn_2vet9vtv__w0 as (
+  select
+    cast(row_number() over (
+      partition by &quot;campaign_id&quot;, &quot;spend_month&quot;, &quot;order_id&quot;, &quot;unnamed_per_vtext_9t8r16bj&quot;, &quot;unnamed_feature_2yc8qc&quot;
+      order by &quot;order_id&quot; asc
+    ) as bigint) as &quot;unnamed_per_rn_2vet9vtv&quot;,
+    &quot;campaign_id&quot;,
+    &quot;order_id&quot;,
+    &quot;spend_id&quot;,
+    &quot;spend_month&quot;,
+    &quot;unnamed_feature_28ms28&quot;,
+    &quot;unnamed_feature_2tsm6g&quot;,
+    &quot;unnamed_feature_2yc8qc&quot;,
+    &quot;unnamed_feature_jb3trt&quot;,
+    &quot;unnamed_per_rn_j5bhmwk6&quot;
+  from step_unnamed_per_rn_j5bhmwk6__w0
+), cte_5_aggregation__w0 as (
+  select
+    &quot;campaign_id&quot;,
+    &quot;spend_month&quot;,
+    case
+      when isnan(
+        cast(sum(case when &quot;_fm_shared_2&quot; then &quot;unnamed_feature_28ms28&quot; else null end) as double)
+      )
+      or isinf(
+        cast(sum(case when &quot;_fm_shared_2&quot; then &quot;unnamed_feature_28ms28&quot; else null end) as double)
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(case when &quot;_fm_shared_2&quot; then &quot;unnamed_feature_28ms28&quot; else null end) as double)
+    end as &quot;feature_or_field_2p4trmys&quot;,
+    case
+      when isnan(
+        cast(sum(case when &quot;_fm_shared_3&quot; then &quot;unnamed_feature_2tsm6g&quot; else null end) as double)
+      )
+      or isinf(
+        cast(sum(case when &quot;_fm_shared_3&quot; then &quot;unnamed_feature_2tsm6g&quot; else null end) as double)
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SPEND. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(case when &quot;_fm_shared_3&quot; then &quot;unnamed_feature_2tsm6g&quot; else null end) as double)
+    end as &quot;feature_or_field_2uzm3s58&quot;
+  from (
+    select
+      *,
+      &quot;unnamed_feature_jb3trt&quot;
+      and (
+        (&quot;spend_id&quot; is not null) and (&quot;unnamed_per_rn_j5bhmwk6&quot; = cast(1 as bigint))
+      ) as &quot;_fm_shared_3&quot;
+    from (
+      select
+        *,
+        &quot;unnamed_feature_2yc8qc&quot;
+        and (
+          (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_2vet9vtv&quot; = cast(1 as bigint))
+        ) as &quot;_fm_shared_2&quot;
+      from step_unnamed_per_rn_2vet9vtv__w0
+    ) as step_unnamed_per_rn_2vet9vtv__w0
+  ) as step_unnamed_per_rn_2vet9vtv__w0
+  where
+    (
+      &quot;unnamed_feature_2yc8qc&quot;
+      and (
+        (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_2vet9vtv&quot; = cast(1 as bigint))
+      )
+    )
+    or (
+      &quot;unnamed_feature_jb3trt&quot;
+      and (
+        (&quot;spend_id&quot; is not null) and (&quot;unnamed_per_rn_j5bhmwk6&quot; = cast(1 as bigint))
+      )
+    )
+  group by
+    &quot;campaign_id&quot;,
+    &quot;spend_month&quot;
+), cte_5_aggregation_pack__w0 as (
+  select
+    &quot;campaign_id&quot;,
+    &quot;spend_month&quot;,
+    named_struct(
+      &#x27;feature_or_field_2p4trmys&#x27;,
+      &quot;feature_or_field_2p4trmys&quot;,
+      &#x27;feature_or_field_2uzm3s58&#x27;,
+      &quot;feature_or_field_2uzm3s58&quot;
+    ) as &quot;aggregate_tmd92zcc&quot;
+  from cte_5_aggregation__w0
+), step_revenue__w0 as (
+  select
+    &quot;aggregate_tmd92zcc&quot;[&#x27;feature_or_field_2p4trmys&#x27;] as &quot;revenue&quot;,
+    &quot;aggregate_tmd92zcc&quot;[&#x27;feature_or_field_2uzm3s58&#x27;] as &quot;spend&quot;,
+    &quot;campaign_id&quot;,
+    &quot;spend_month&quot;,
+    &quot;aggregate_tmd92zcc&quot;
+  from cte_5_aggregation_pack__w0
+)
+select
+  &quot;campaign_id&quot;,
+  &quot;spend_month&quot;,
+  &quot;spend&quot;,
+  &quot;revenue&quot;,
+  cast(round(
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end,
+    cast(2 as bigint)
+  ) as double) as &quot;roas&quot;
+from (
+  select
+    *,
+    case
+      when &quot;spend&quot; is null or &quot;revenue&quot; is null
+      then cast(null as double)
+      when not &quot;spend&quot; &lt;&gt; 0 and not isnan(&quot;spend&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with REVENUE / SPEND. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(cast(&quot;revenue&quot; as double) / cast(&quot;spend&quot; as double) as double)
+    end as &quot;_fm_shared_1&quot;
+  from step_revenue__w0
+) as step_revenue__w0
+where
+  (&quot;spend&quot; is not null)
+order by
+  &quot;campaign_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_dimensional_spine_all_rollup"><h2>help_dimensional_spine_all_rollup</h2>
+<p class=muted>Id <code>llms/12-semantic_modeling/dimensional_spine.slt#002.help_dimensional_spine_all_rollup</code>; tags: dimensional_spine, all_rollup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    categories := ENTITY(),
+    customers := ENTITY(),
+    lines := ENTITY(),
+    category := INPUT(VARCHAR#categories),
+    line_id := INPUT(BIGINT#lines),
+    tables.lines := INLINE_COLUMNS(
+        id BIGINT#lines BIND TO line_id,
+        category VARCHAR,
+        customer_id BIGINT#customers
+        FROM CSV(
+            id,category,customer_id
+            1,books,1
+            2,books,2
+            3,electronics,2
+        )
+    ),
+    line_category := tables.lines[category],
+    buyer := tables.lines[customer_id],
+    distinct_customers := COUNT(DISTINCT buyer)
+    FILTER (WHERE category = &#x27;ALL&#x27; OR line_category = category)
+    GROUP BY (category)
+RETURN
+    category,
+    distinct_customers
+FOR CROSS
+    category := BIND_VALUES(ARRAY(&#x27;ALL&#x27;, &#x27;books&#x27;, &#x27;electronics&#x27;)),
+    line_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY category
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>DISTINCT_CUSTOMERS <span class=muted>BIGINT</span></th></tr><tr><td>ALL</td><td>2</td></tr><tr><td>books</td><td>2</td></tr><tr><td>electronics</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;books&#x27;, &#x27;1&#x27;),
+      (&#x27;2&#x27;, &#x27;books&#x27;, &#x27;2&#x27;),
+      (&#x27;3&#x27;, &#x27;electronics&#x27;, &#x27;2&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped
+), keys_unnamed_xpdnk4pj__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot;
+  FROM UNNEST(CAST([&#x27;ALL&#x27;, &#x27;books&#x27;, &#x27;electronics&#x27;] AS TEXT[])) AS t(&quot;CATEGORY&quot;)
+), keys_unnamed_gq5w3473__w3 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;LINE_ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+    CAST(COUNT(DISTINCT &quot;TABLES_LINES&quot;.&quot;final_row__customer_id&quot;) FILTER(WHERE
+      (
+        CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS TEXT) = &#x27;ALL&#x27;
+        OR &quot;TABLES_LINES&quot;.&quot;final_row__category&quot; = CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS TEXT)
+      )) AS BIGINT) AS &quot;DISTINCT_CUSTOMERS&quot;
+  FROM keys_unnamed_xpdnk4pj__w2
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_gq5w3473__w3
+  ) AS &quot;source_UNNAMED_GQ5W3473&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS &quot;TABLES_LINES&quot;
+    ON &quot;TABLES_LINES&quot;.&quot;ID&quot; = &quot;source_UNNAMED_GQ5W3473&quot;.&quot;LINE_ID&quot;
+  GROUP BY
+    CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS TEXT)
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;DISTINCT_CUSTOMERS&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CATEGORY&quot; AS &quot;final_row__category&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;books&#x27;, &#x27;1&#x27;),
+      (&#x27;2&#x27;, &#x27;books&#x27;, &#x27;2&#x27;),
+      (&#x27;3&#x27;, &#x27;electronics&#x27;, &#x27;2&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped
+), keys_unnamed_xpdnk4pj__w2 AS (
+  SELECT
+    CAST(t_1.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;
+  FROM (VALUES
+    (&#x27;ALL&#x27;),
+    (&#x27;books&#x27;),
+    (&#x27;electronics&#x27;)) AS t_1(&quot;CATEGORY&quot;)
+), keys_unnamed_gq5w3473__w3 AS (
+  SELECT
+    CAST(t_2.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_2(&quot;LINE_ID&quot;)
+), step_line_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM keys_unnamed_gq5w3473__w3
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot;,
+    CAST(COUNT(DISTINCT &quot;TABLES_LINES&quot;.&quot;final_row__customer_id&quot;) FILTER(WHERE
+      (
+        keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; = &#x27;ALL&#x27;
+        OR &quot;TABLES_LINES&quot;.&quot;final_row__category&quot; = keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot;
+      )) AS BIGINT) AS &quot;DISTINCT_CUSTOMERS&quot;
+  FROM keys_unnamed_xpdnk4pj__w2
+  CROSS JOIN (
+    SELECT
+      &quot;LINE_ID&quot;
+    FROM step_line_id__w3
+  ) AS &quot;source_UNNAMED_GQ5W3473&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS &quot;TABLES_LINES&quot;
+    ON &quot;TABLES_LINES&quot;.&quot;ID&quot; = &quot;source_UNNAMED_GQ5W3473&quot;.&quot;LINE_ID&quot;
+  GROUP BY
+    keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;DISTINCT_CUSTOMERS&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;books&#x27;, &#x27;1&#x27;),
+      (&#x27;2&#x27;, &#x27;books&#x27;, &#x27;2&#x27;),
+      (&#x27;3&#x27;, &#x27;electronics&#x27;, &#x27;2&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped
+), keys_unnamed_xpdnk4pj__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot;
+  FROM UNNEST(CAST(ARRAY[&#x27;ALL&#x27;, &#x27;books&#x27;, &#x27;electronics&#x27;] AS ARRAY(VARCHAR))) AS t(&quot;CATEGORY&quot;)
+), keys_unnamed_gq5w3473__w3 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;LINE_ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(COUNT(DISTINCT &quot;TABLES_LINES&quot;.&quot;final_row__customer_id&quot;) FILTER(WHERE
+      (
+        CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS VARCHAR) = &#x27;ALL&#x27;
+        OR &quot;TABLES_LINES&quot;.&quot;final_row__category&quot; = CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS VARCHAR)
+      )) AS BIGINT) AS &quot;DISTINCT_CUSTOMERS&quot;
+  FROM keys_unnamed_xpdnk4pj__w2
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_gq5w3473__w3
+  ) AS &quot;source_UNNAMED_GQ5W3473&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS &quot;TABLES_LINES&quot;
+    ON &quot;TABLES_LINES&quot;.&quot;ID&quot; = &quot;source_UNNAMED_GQ5W3473&quot;.&quot;LINE_ID&quot;
+  GROUP BY
+    CAST(keys_unnamed_xpdnk4pj__w2.&quot;CATEGORY&quot; AS VARCHAR)
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;DISTINCT_CUSTOMERS&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CATEGORY&quot;) AS &quot;final_row__category&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CATEGORY&quot;,
+        tupleElement(_fm_t, 3) AS &quot;CUSTOMER_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;books&#x27;, &#x27;1&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;books&#x27;, &#x27;2&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;electronics&#x27;, &#x27;2&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_gq5w3473__w3 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;LINE_ID&quot;
+  ) AS t_2
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(COUNT(DISTINCT CAST(&quot;TABLES_LINES&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))) FILTER(WHERE
+      (
+        CAST(t_1.&quot;CATEGORY&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+        OR CAST(&quot;TABLES_LINES&quot;.&quot;final_row__category&quot; AS Nullable(String)) = CAST(t_1.&quot;CATEGORY&quot; AS Nullable(String))
+      )) AS Nullable(Int64)) AS &quot;DISTINCT_CUSTOMERS&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([&#x27;ALL&#x27;, &#x27;books&#x27;, &#x27;electronics&#x27;] AS Array(Nullable(String)))) AS &quot;CATEGORY&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      CAST(keys_unnamed_gq5w3473__w3.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_gq5w3473__w3
+  ) AS &quot;source_UNNAMED_GQ5W3473&quot;
+  LEFT JOIN &quot;_fm_isolated_TABLES.LINES_QUERY__w1&quot; AS &quot;TABLES_LINES&quot;
+    ON &quot;TABLES_LINES&quot;.&quot;ID&quot; = &quot;source_UNNAMED_GQ5W3473&quot;.&quot;LINE_ID&quot;
+  GROUP BY
+    CAST(t_1.&quot;CATEGORY&quot; AS Nullable(String))
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;DISTINCT_CUSTOMERS&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_tables.lines_query__w1&quot; as (
+  select
+    *,
+    &quot;category&quot; as &quot;final_row__category&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;books&#x27;, &#x27;1&#x27;),
+      (&#x27;2&#x27;, &#x27;books&#x27;, &#x27;2&#x27;),
+      (&#x27;3&#x27;, &#x27;electronics&#x27;, &#x27;2&#x27;)) as _source(&quot;id&quot;, &quot;category&quot;, &quot;customer_id&quot;)
+  ) as _wrapped
+), source_external_with_bindings_2pbmdqpx__w0 as (
+  select
+    cast(t_1.&quot;category&quot; as varchar) as &quot;category&quot;, /*  */
+    &quot;source_tables.lines_query&quot;.&quot;final_row__category&quot; as &quot;line_category&quot;,
+    &quot;source_tables.lines_query&quot;.&quot;final_row__customer_id&quot; as &quot;buyer&quot;
+  from (
+    select
+      unnest(make_array(&#x27;ALL&#x27;, &#x27;books&#x27;, &#x27;electronics&#x27;)) as &quot;category&quot;
+  ) as t_1
+  cross join (
+    select
+      cast(&quot;line_id&quot; as bigint) as &quot;line_id&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;line_id&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_gq5w3473&quot;
+  left join &quot;_fm_isolated_tables.lines_query__w1&quot; as &quot;source_tables.lines_query&quot;
+    on &quot;source_tables.lines_query&quot;.&quot;id&quot; = &quot;source_unnamed_gq5w3473&quot;.&quot;line_id&quot;
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    cast(count(
+      distinct case
+        when (
+          (&quot;category&quot; = &#x27;ALL&#x27;) or (&quot;line_category&quot; = &quot;category&quot;)
+        )
+        then &quot;buyer&quot;
+        else null
+      end
+    ) as bigint) as &quot;distinct_customers&quot;
+  from source_external_with_bindings_2pbmdqpx__w0
+  group by
+    &quot;category&quot;
+)
+select
+  &quot;category&quot;,
+  &quot;distinct_customers&quot;
+from cte_3_aggregation__w0
+order by
+  &quot;category&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

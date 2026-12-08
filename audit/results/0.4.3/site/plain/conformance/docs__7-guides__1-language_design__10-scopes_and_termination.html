@@ -1,0 +1,2111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scopes and termination (docs/7-guides/1-language_design/10-scopes_and_termination.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt</code></p><h1>Scopes and termination</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/language_design/scopes_and_termination">https://docs.featuremesh.com/docs/guides/language_design/scopes_and_termination</a>. 8 snippets.</p><ul><li><a href="#nested_transform_refused">nested_transform_refused</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#carry_then_drop">carry_then_drop</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#capture_is_structurally_impossible">capture_is_structurally_impossible</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#depth_three_stays_flat">depth_three_stays_flat</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#cycle_rejected">cycle_rejected</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#recurse_requires_a_static_bound">recurse_requires_a_static_bound</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#recurse_bound_cannot_depend_on_data">recurse_bound_cannot_depend_on_data</a>: DuckDB expected error, PostgreSQL expected error, Trino refused as expected, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#recurse_while_stops_early">recurse_while_stops_early</a>: DuckDB pass, PostgreSQL pass, Trino refused as expected, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="nested_transform_refused"><h2>nested_transform_refused</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#001.nested_transform_refused</code></p>
+<h3>Statement</h3><pre>DEFINE
+    ORDERS := ARRAY[
+        ROW(101 AS order_id, ARRAY[ROW(&#x27;A&#x27; AS sku, 2 AS qty, 10.00 AS price)] AS lines)
+    ],
+    REV := ORDERS.TRANSFORM(RETURN order_id, lines.TRANSFORM(RETURN SUM(qty * price)) AS rev),
+RETURN REV;</pre>
+<h3>Expected error</h3><pre>ERROR UE/TRANSFORM-FORBIDDEN-TRANSFORM TRANSFORM() inner queries cannot include TRANSFORM(); use successive TRANSFORM() calls on the array instead (for example arr.TRANSFORM(RETURN field AS x).TRANSFORM(RETURN ...)), or flatten nested arrays with ARRAY_MERGE and FLATTEN().</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/TRANSFORM-FORBIDDEN-TRANSFORM</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/TRANSFORM-FORBIDDEN-TRANSFORM</p>
+</section>
+<section class=snippet id="carry_then_drop"><h2>carry_then_drop</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#002.carry_then_drop</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    threshold := 100.00,
+    arr := ARRAY(ROW(1, 50.00), ROW(2, 150.00), ROW(3, 250.00))::ARRAY&lt;
+        ROW&lt;id BIGINT, amount DECIMAL(10,2)&gt;
+    &gt;,
+    filtered := arr.CARRY(threshold AS th).TRANSFORM(
+        RETURN *
+        WHERE amount &gt; th
+    ),
+    cleaned := filtered.TRANSFORM(
+        RETURN
+            id,
+            amount
+    )
+RETURN
+    with_carry := filtered,
+    dropped := cleaned
+;</pre>
+<h3>Expected result</h3><table><tr><th>WITH_CARRY <span class=muted>Q</span></th><th>DROPPED <span class=muted>Q</span></th></tr><tr><td>[{id: 2, amount: 150.00, th: 100.00}, {id: 3, amount: 250.00, th: 100.00}]</td><td>[{id: 2, amount: 150.00}, {id: 3, amount: 250.00}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td>Passed when run again on its own (one worker). The full run failed: [OE/QUERY-CONCURRENCY-LIMIT] You already have 3 queries running. Wait for one to finish.</td></tr></table>
+<h3>Serving (featuremeshd): pass</h3><pre>[OE/QUERY-CONCURRENCY-LIMIT] You already have 3 queries running. Wait for one to finish.</pre>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_2svnhs__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      CAST(LIST_ZIP(
+        [
+          item[&#x27;field_1&#x27;] FOR item IN LIST_VALUE(
+            {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))},
+            {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))},
+            {&#x27;field_1&#x27;: CAST(3 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2))}
+          )
+        ],
+        [
+          item[&#x27;field_2&#x27;] FOR item IN LIST_VALUE(
+            {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))},
+            {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))},
+            {&#x27;field_1&#x27;: CAST(3 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2))}
+          )
+        ]
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;amount&quot; DECIMAL(10, 2))[]),
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;th&quot; := CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2)))
+    ) AS STRUCT(&quot;id&quot; BIGINT, &quot;amount&quot; DECIMAL(10, 2), &quot;th&quot; DECIMAL(5, 2))[]) AS &quot;UNNAMED_FEATURE_2SVNHS&quot;
+), CTE_2__w0 AS (
+  SELECT
+    LIST_FILTER(
+      &quot;UNNAMED_FEATURE_2SVNHS&quot;,
+      LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS DECIMAL(10, 2)) &gt; CAST(_fm_t.&quot;th&quot; AS DECIMAL(5, 2))
+    ) AS &quot;FILTERED&quot;,
+    CASE
+      WHEN s.&quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_FILTER(
+          s.&quot;UNNAMED_FEATURE_2SVNHS&quot;,
+          LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS DECIMAL(10, 2)) &gt; CAST(_fm_t.&quot;th&quot; AS DECIMAL(5, 2))
+        ),
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;amount&#x27;: CAST(_fm_t.&quot;amount&quot; AS DECIMAL(10, 2))}
+      )
+    END AS &quot;CLEANED&quot;
+  FROM step_unnamed_feature_2svnhs__w0 AS s
+)
+SELECT
+  &quot;FILTERED&quot; AS &quot;WITH_CARRY&quot;,
+  &quot;CLEANED&quot; AS &quot;DROPPED&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_2svnhs__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(ARRAY[
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(3 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2)))
+        ] AS JSONB[]) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;id&#x27;,
+            CAST(_fm_x -&gt;&gt; &#x27;field_1&#x27; AS BIGINT),
+            &#x27;amount&#x27;,
+            CAST(_fm_x -&gt;&gt; &#x27;field_2&#x27; AS DECIMAL(10, 2))
+          )
+        FROM UNNEST(CAST(ARRAY[
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(3 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2)))
+        ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;id&#x27;, _fm_x -&gt; &#x27;id&#x27;, &#x27;amount&#x27;, _fm_x -&gt; &#x27;amount&#x27;, &#x27;th&#x27;, CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2)))
+      FROM UNNEST(CASE
+        WHEN CAST(ARRAY[
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(3 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2)))
+        ] AS JSONB[]) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;id&#x27;,
+            CAST(_fm_x -&gt;&gt; &#x27;field_1&#x27; AS BIGINT),
+            &#x27;amount&#x27;,
+            CAST(_fm_x -&gt;&gt; &#x27;field_2&#x27; AS DECIMAL(10, 2))
+          )
+        FROM UNNEST(CAST(ARRAY[
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))),
+          JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(3 AS BIGINT), &#x27;field_2&#x27;, CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2)))
+        ] AS JSONB[])) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END) WITH ORDINALITY AS _t2(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_2SVNHS&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;UNNAMED_FEATURE_2SVNHS&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        CAST(_fm_t AS JSONB)
+      FROM UNNEST(&quot;UNNAMED_FEATURE_2SVNHS&quot;) WITH ORDINALITY AS _t3(_fm_t, _fm_o)
+      WHERE
+        CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS DECIMAL(10, 2)) &gt; CAST(_fm_t -&gt;&gt; &#x27;th&#x27; AS DECIMAL(5, 2))
+      ORDER BY
+        _fm_o)
+    END AS &quot;FILTERED&quot;
+  FROM step_unnamed_feature_2svnhs__w0 AS s
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;FILTERED&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT),
+          &#x27;amount&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS DECIMAL(10, 2))
+        )
+      FROM UNNEST(&quot;UNNAMED_FEATURE_2SVNHS&quot;) WITH ORDINALITY AS _t4(_fm_t, _fm_o)
+      WHERE
+        CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS DECIMAL(10, 2)) &gt; CAST(_fm_t -&gt;&gt; &#x27;th&#x27; AS DECIMAL(5, 2))
+      ORDER BY
+        _fm_o)
+    END AS &quot;CLEANED&quot;
+  FROM CTE_1__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;FILTERED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;),
+          &#x27;amount&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;),
+          &#x27;th&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;th&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;FILTERED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;WITH_CARRY&quot;,
+  CASE
+    WHEN &quot;CLEANED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;id&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;), &#x27;amount&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;))
+      END
+    FROM UNNEST(&quot;CLEANED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;DROPPED&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_2svnhs__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      TRANSFORM(
+        CAST(ARRAY[CAST(ROW(CAST(1 AS BIGINT), CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 BIGINT, field_2 DECIMAL(4, 2))), CAST(ROW(CAST(2 AS BIGINT), CAST(&#x27;150.00&#x27; AS DECIMAL(5, 2))) AS ROW(field_1 BIGINT, field_2 DECIMAL(5, 2))), CAST(ROW(CAST(3 AS BIGINT), CAST(&#x27;250.00&#x27; AS DECIMAL(5, 2))) AS ROW(field_1 BIGINT, field_2 DECIMAL(5, 2)))] AS ARRAY(ROW(id BIGINT, amount DECIMAL(10, 2)))),
+        _fm_x -&gt; IF(
+          _fm_x IS NULL,
+          CAST(ROW(CAST(NULL AS BIGINT), CAST(NULL AS DECIMAL(10, 2))) AS ROW(id BIGINT, amount DECIMAL(10, 2))),
+          _fm_x
+        )
+      ),
+      _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2)))
+    ) AS ARRAY(ROW(id BIGINT, amount DECIMAL(10, 2), th DECIMAL(5, 2)))) AS &quot;UNNAMED_FEATURE_2SVNHS&quot;
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE FILTER(
+        &quot;UNNAMED_FEATURE_2SVNHS&quot;,
+        _fm_t -&gt; CAST(_fm_t.amount AS DECIMAL(10, 2)) &gt; CAST(_fm_t.th AS DECIMAL(5, 2))
+      )
+    END AS &quot;FILTERED&quot;,
+    CASE
+      WHEN s.&quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          s.&quot;UNNAMED_FEATURE_2SVNHS&quot;,
+          _fm_t -&gt; CAST(_fm_t.amount AS DECIMAL(10, 2)) &gt; CAST(_fm_t.th AS DECIMAL(5, 2))
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.id AS BIGINT), CAST(_fm_t.amount AS DECIMAL(10, 2))) AS ROW(id BIGINT, amount DECIMAL(10, 2)))
+      )
+    END AS &quot;CLEANED&quot;
+  FROM step_unnamed_feature_2svnhs__w0 AS s
+)
+SELECT
+  &quot;FILTERED&quot; AS &quot;WITH_CARRY&quot;,
+  &quot;CLEANED&quot; AS &quot;DROPPED&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_2svnhs__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_x -&gt; tuple(
+        tupleElement(_fm_x, 1),
+        tupleElement(_fm_x, 2),
+        CAST(&#x27;100.00&#x27; AS Nullable(Decimal(5, 2)))
+      ),
+      arrayMap(
+        _fm_x -&gt; CASE
+          WHEN _fm_x IS NULL
+          THEN CAST(CAST(tuple(CAST(NULL AS Nullable(Int64)), CAST(NULL AS Nullable(Decimal(10, 2)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2))))) AS Nullable(Tuple(id Nullable(Int64), amount Nullable(Decimal(10, 2)))))
+          ELSE _fm_x
+        END,
+        CAST(CAST([
+          arrayElement(
+            arrayMap(
+              (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+              [CAST(1 AS Nullable(Int64))],
+              [CAST(&#x27;50.00&#x27; AS Nullable(Decimal(4, 2)))]
+            ),
+            1
+          ),
+          arrayElement(
+            arrayMap(
+              (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+              [CAST(2 AS Nullable(Int64))],
+              [CAST(&#x27;150.00&#x27; AS Nullable(Decimal(5, 2)))]
+            ),
+            1
+          ),
+          arrayElement(
+            arrayMap(
+              (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+              [CAST(3 AS Nullable(Int64))],
+              [CAST(&#x27;250.00&#x27; AS Nullable(Decimal(5, 2)))]
+            ),
+            1
+          )
+        ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Decimal(10, 2))))))
+      )
+    ) AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)), Nullable(Decimal(5, 2))))
+    )) AS Array(
+      Nullable(Tuple(id Nullable(Int64), amount Nullable(Decimal(10, 2)), th Nullable(Decimal(5, 2))))
+    )) AS &quot;UNNAMED_FEATURE_2SVNHS&quot;
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_2SVNHS&quot;)
+        THEN NULL
+        ELSE arrayFilter(
+          _fm_t -&gt; CAST(_fm_t.amount AS Nullable(Decimal(10, 2))) &gt; CAST(_fm_t.th AS Nullable(Decimal(5, 2))),
+          CAST(
+            &quot;UNNAMED_FEATURE_2SVNHS&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2SVNHS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          )
+        )
+      END
+    END AS &quot;FILTERED&quot;,
+    CASE
+      WHEN s.&quot;UNNAMED_FEATURE_2SVNHS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(s.&quot;UNNAMED_FEATURE_2SVNHS&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.id AS Nullable(Int64)), CAST(_fm_t.amount AS Nullable(Decimal(10, 2)))) AS Nullable(Tuple(&quot;id&quot; Nullable(Int64), &quot;amount&quot; Nullable(Decimal(10, 2))))),
+          arrayFilter(
+            _fm_t -&gt; CAST(_fm_t.amount AS Nullable(Decimal(10, 2))) &gt; CAST(_fm_t.th AS Nullable(Decimal(5, 2))),
+            CAST(
+              s.&quot;UNNAMED_FEATURE_2SVNHS&quot;,
+              replaceRegexpOne(toTypeName(s.&quot;UNNAMED_FEATURE_2SVNHS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;CLEANED&quot;
+  FROM step_unnamed_feature_2svnhs__w0 AS s
+)
+SELECT
+  &quot;FILTERED&quot; AS &quot;WITH_CARRY&quot;,
+  &quot;CLEANED&quot; AS &quot;DROPPED&quot;
+FROM CTE_2__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_2svnhs__w0 as (
+  select
+    zip_merge(
+      extract_field(
+        make_array(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;50.00&#x27; as decimal(4, 2))),
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(&#x27;150.00&#x27; as decimal(5, 2))),
+          named_struct(&#x27;field_1&#x27;, cast(3 as bigint), &#x27;field_2&#x27;, cast(&#x27;250.00&#x27; as decimal(5, 2)))
+        ),
+        named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;, &#x27;field_2&#x27;, &#x27;_&#x27;),
+        named_struct(&#x27;id&#x27;, &#x27;_&#x27;, &#x27;amount&#x27;, &#x27;_&#x27;)
+      ),
+      array_repeat(
+        named_struct(&#x27;th&#x27;, cast(&#x27;100.00&#x27; as decimal(5, 2))),
+        array_length(
+          extract_field(
+            make_array(
+              named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;50.00&#x27; as decimal(4, 2))),
+              named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(&#x27;150.00&#x27; as decimal(5, 2))),
+              named_struct(&#x27;field_1&#x27;, cast(3 as bigint), &#x27;field_2&#x27;, cast(&#x27;250.00&#x27; as decimal(5, 2)))
+            ),
+            named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;, &#x27;field_2&#x27;, &#x27;_&#x27;),
+            named_struct(&#x27;id&#x27;, &#x27;_&#x27;, &#x27;amount&#x27;, &#x27;_&#x27;)
+          ),
+          1
+        )
+      )
+    ) as &quot;unnamed_feature_2svnhs&quot;
+), cte_2__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_2svnhs&quot; is null
+      then null
+      else array_filter(
+        &quot;unnamed_feature_2svnhs&quot;,
+        (_fm_t) -&gt; cast(_fm_t[&#x27;amount&#x27;] as decimal(10, 2)) &gt; cast(_fm_t[&#x27;th&#x27;] as decimal(5, 2))
+      )
+    end as &quot;filtered&quot;,
+    case
+      when s.&quot;unnamed_feature_2svnhs&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          s.&quot;unnamed_feature_2svnhs&quot;,
+          (_fm_t) -&gt; cast(_fm_t[&#x27;amount&#x27;] as decimal(10, 2)) &gt; cast(_fm_t[&#x27;th&#x27;] as decimal(5, 2))
+        ),
+        (_fm_t) -&gt; named_struct(&#x27;id&#x27;, cast(_fm_t[&#x27;id&#x27;] as bigint), &#x27;amount&#x27;, cast(_fm_t[&#x27;amount&#x27;] as decimal(10, 2)))
+      )
+    end as &quot;cleaned&quot;
+  from step_unnamed_feature_2svnhs__w0 as s
+)
+select
+  &quot;filtered&quot; as &quot;with_carry&quot;,
+  &quot;cleaned&quot; as &quot;dropped&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="capture_is_structurally_impossible"><h2>capture_is_structurally_impossible</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#003.capture_is_structurally_impossible</code></p>
+<h3>Statement</h3><pre>DEFINE
+    arr := ARRAY(ROW(1e0 AS amount), ROW(2e0 AS amount)),
+    thresh := 99e0,
+    shadowed := arr.CARRY(thresh AS amount)
+RETURN
+    original := arr,
+    after_carry := shadowed
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/CARRY-DUPLICATE-FIELD CARRY() cannot add field &#x27;amount&#x27; because that name already exists on the base row when defining feature SHADOWED.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/CARRY-DUPLICATE-FIELD</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/CARRY-DUPLICATE-FIELD</p>
+</section>
+<section class=snippet id="depth_three_stays_flat"><h2>depth_three_stays_flat</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#004.depth_three_stays_flat</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    lines := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    line_id := INPUT(BIGINT#lines),
+    ord := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers
+        FROM JSON([
+            {&quot;order_id&quot;: 101, &quot;customer_id&quot;: 1},
+            {&quot;order_id&quot;: 102, &quot;customer_id&quot;: 1},
+            {&quot;order_id&quot;: 103, &quot;customer_id&quot;: 2}
+        ])
+    ),
+    ln := INLINE_COLUMNS(
+        line_id BIGINT#lines BIND TO line_id,
+        order_id BIGINT#orders,
+        qty BIGINT,
+        price DECIMAL(10,2)
+        FROM JSON([
+            {&quot;line_id&quot;: 1, &quot;order_id&quot;: 101, &quot;qty&quot;: 2, &quot;price&quot;: 10.00},
+            {&quot;line_id&quot;: 2, &quot;order_id&quot;: 101, &quot;qty&quot;: 1, &quot;price&quot;: 5.00},
+            {&quot;line_id&quot;: 3, &quot;order_id&quot;: 102, &quot;qty&quot;: 3, &quot;price&quot;: 20.00},
+            {&quot;line_id&quot;: 4, &quot;order_id&quot;: 103, &quot;qty&quot;: 1, &quot;price&quot;: 4.00},
+            {&quot;line_id&quot;: 5, &quot;order_id&quot;: 103, &quot;qty&quot;: 2, &quot;price&quot;: 30.00}
+        ])
+    ),
+    order_revenue := order_id.RELATED(
+        SUM(ln[qty] * ln[price]) GROUP BY (ln[order_id])
+    ),
+    max_order := customer_id.RELATED(
+        MAX(order_revenue) GROUP BY (ord[customer_id])
+    ),
+    big_orders := customer_id.RELATED(
+        COUNT_IF(order_revenue &gt; 30.00) GROUP BY (ord[customer_id])
+    )
+RETURN
+    customer_id,
+    max_order,
+    big_orders
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED order_id := BIND_VALUES(ARRAY(101, 102, 103)),
+    NESTED line_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>MAX_ORDER <span class=muted>DATE</span></th><th>BIG_ORDERS <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>60.00</td><td>1</td></tr><tr><td>2</td><td>64.00</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  UNNAMED_FEATURE_2533YA := LN[order_id]
+  UNNAMED_FEATURE_26AHMF := ORD[customer_id]
+  UNNAMED_FEATURE_2TJUHP := MAX(ORDER_REVENUE) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_2XD8KS := COUNT_IF(ORDER_REVENUE &gt; 30.00) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_SP5CZW := SUM(LN[qty] * LN[price]) GROUP BY (LN[order_id])
+*/
+
+WITH &quot;_fm_isolated_LN_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;,
+    &quot;price&quot; AS &quot;final_row__price&quot;,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;101&#x27;, &#x27;2&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;101&#x27;, &#x27;1&#x27;, &#x27;5.0&#x27;),
+      (&#x27;3&#x27;, &#x27;102&#x27;, &#x27;3&#x27;, &#x27;20.0&#x27;),
+      (&#x27;4&#x27;, &#x27;103&#x27;, &#x27;1&#x27;, &#x27;4.0&#x27;),
+      (&#x27;5&#x27;, &#x27;103&#x27;, &#x27;2&#x27;, &#x27;30.0&#x27;)) AS _source_3(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;PRICE&quot;)
+  ) AS _wrapped_3
+), keys_unnamed_bsfm14nb__w11 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;LINE_ID&quot;)
+), &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2avntnam__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_gz54rbaq__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation_2__w4 AS (
+  SELECT
+    &quot;LN&quot;.&quot;final_row__order_id&quot; AS &quot;UNNAMED_FEATURE_2533YA&quot;,
+    CAST(SUM(
+      CAST(CAST(&quot;LN&quot;.&quot;final_row__qty&quot; AS DECIMAL(20, 0)) * &quot;LN&quot;.&quot;final_row__price&quot; AS DECIMAL(30, 2))
+    ) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_bsfm14nb__w11
+  ) AS source_UNNAMED_BSFM14NB_1
+  LEFT JOIN &quot;_fm_isolated_LN_QUERY__w7&quot; AS &quot;LN&quot;
+    ON &quot;LN&quot;.&quot;LINE_ID&quot; = source_UNNAMED_BSFM14NB_1.&quot;LINE_ID&quot;
+  GROUP BY
+    &quot;LN&quot;.&quot;final_row__order_id&quot;
+), CTE_2_base_aggregation_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2533YA&quot;,
+    &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM CTE_3_aggregation_2__w4 AS CTE_3_aggregation
+), CTE_2_2__w1 AS (
+  SELECT
+    &quot;ORD&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_SP5CZW&quot; AS &quot;ORDER_REVENUE&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2avntnam__w9
+  ) AS source_UNNAMED_2AVNTNAM_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;ORD&quot;
+    ON &quot;ORD&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation_2__w1 AS base_agg
+    ON source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2533YA&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MAX(&quot;ORDER_REVENUE&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_4_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COUNT(*) AS &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  WHERE
+    &quot;ORDER_REVENUE&quot; &gt; CAST(&#x27;30.00&#x27; AS DECIMAL(4, 2))
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TJUHP&quot; AS &quot;MAX_ORDER&quot;
+  FROM keys_unnamed_gz54rbaq__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_4_aggregation__w2
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;MAX_ORDER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2XD8KS&quot;, 0)
+    END AS &quot;BIG_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;MAX_ORDER&quot;,
+  &quot;BIG_ORDERS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  UNNAMED_FEATURE_2533YA := LN[order_id]
+  UNNAMED_FEATURE_26AHMF := ORD[customer_id]
+  UNNAMED_FEATURE_2TJUHP := MAX(ORDER_REVENUE) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_2XD8KS := COUNT_IF(ORDER_REVENUE &gt; 30.00) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_SP5CZW := SUM(LN[qty] * LN[price]) GROUP BY (LN[order_id])
+*/
+
+WITH &quot;_fm_isolated_LN_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;QTY&quot; AS &quot;final_row__qty&quot;,
+    &quot;PRICE&quot; AS &quot;final_row__price&quot;,
+    &quot;ORDER_ID&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;101&#x27;, &#x27;2&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;101&#x27;, &#x27;1&#x27;, &#x27;5.0&#x27;),
+      (&#x27;3&#x27;, &#x27;102&#x27;, &#x27;3&#x27;, &#x27;20.0&#x27;),
+      (&#x27;4&#x27;, &#x27;103&#x27;, &#x27;1&#x27;, &#x27;4.0&#x27;),
+      (&#x27;5&#x27;, &#x27;103&#x27;, &#x27;2&#x27;, &#x27;30.0&#x27;)) AS _source_3(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;PRICE&quot;)
+  ) AS _wrapped_3
+), keys_unnamed_bsfm14nb__w11 AS (
+  SELECT
+    CAST(t_4.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_4(&quot;LINE_ID&quot;)
+), &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2avntnam__w9 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_gz54rbaq__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_line_id_2__w11 AS NOT MATERIALIZED (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM keys_unnamed_bsfm14nb__w11
+), step_order_id_2__w9 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_2avntnam__w9
+), CTE_3_aggregation_2__w4 AS (
+  SELECT
+    &quot;LN&quot;.&quot;final_row__order_id&quot; AS &quot;UNNAMED_FEATURE_2533YA&quot;,
+    CAST(SUM(CAST(&quot;LN&quot;.&quot;final_row__qty&quot; * &quot;LN&quot;.&quot;final_row__price&quot; AS DECIMAL(30, 2))) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;LINE_ID&quot;
+    FROM step_line_id_2__w11 AS step_line_id
+  ) AS source_UNNAMED_BSFM14NB_1
+  LEFT JOIN &quot;_fm_isolated_LN_QUERY__w7&quot; AS &quot;LN&quot;
+    ON &quot;LN&quot;.&quot;LINE_ID&quot; = source_UNNAMED_BSFM14NB_1.&quot;LINE_ID&quot;
+  GROUP BY
+    &quot;LN&quot;.&quot;final_row__order_id&quot;
+), CTE_2_base_aggregation_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2533YA&quot;,
+    &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM CTE_3_aggregation_2__w4 AS CTE_3_aggregation
+), CTE_2_2__w1 AS (
+  SELECT
+    &quot;ORD&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_SP5CZW&quot; AS &quot;ORDER_REVENUE&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w9 AS step_order_id
+  ) AS source_UNNAMED_2AVNTNAM_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;ORD&quot;
+    ON &quot;ORD&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation_2__w1 AS base_agg
+    ON source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2533YA&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MAX(&quot;ORDER_REVENUE&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_4_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COUNT(*) AS &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  WHERE
+    &quot;ORDER_REVENUE&quot; &gt; CAST(&#x27;30.00&#x27; AS DECIMAL(4, 2))
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TJUHP&quot; AS &quot;MAX_ORDER&quot;
+  FROM keys_unnamed_gz54rbaq__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_4_aggregation__w2
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;MAX_ORDER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2XD8KS&quot;, 0)
+    END AS &quot;BIG_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;MAX_ORDER&quot;,
+  &quot;BIG_ORDERS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  UNNAMED_FEATURE_2533YA := LN[order_id]
+  UNNAMED_FEATURE_26AHMF := ORD[customer_id]
+  UNNAMED_FEATURE_2TJUHP := MAX(ORDER_REVENUE) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_2XD8KS := COUNT_IF(ORDER_REVENUE &gt; 30.00) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_SP5CZW := SUM(LN[qty] * LN[price]) GROUP BY (LN[order_id])
+*/
+
+WITH &quot;_fm_isolated_LN_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;,
+    &quot;price&quot; AS &quot;final_row__price&quot;,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;101&#x27;, &#x27;2&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;101&#x27;, &#x27;1&#x27;, &#x27;5.0&#x27;),
+      (&#x27;3&#x27;, &#x27;102&#x27;, &#x27;3&#x27;, &#x27;20.0&#x27;),
+      (&#x27;4&#x27;, &#x27;103&#x27;, &#x27;1&#x27;, &#x27;4.0&#x27;),
+      (&#x27;5&#x27;, &#x27;103&#x27;, &#x27;2&#x27;, &#x27;30.0&#x27;)) AS _source_3(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;PRICE&quot;)
+  ) AS _wrapped_3
+), keys_unnamed_bsfm14nb__w11 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;LINE_ID&quot;)
+), &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2avntnam__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_gz54rbaq__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation_2__w4 AS (
+  SELECT
+    &quot;LN&quot;.&quot;final_row__order_id&quot; AS &quot;UNNAMED_FEATURE_2533YA&quot;,
+    CAST(SUM(CAST(&quot;LN&quot;.&quot;final_row__qty&quot; * &quot;LN&quot;.&quot;final_row__price&quot; AS DECIMAL(30, 2))) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_bsfm14nb__w11
+  ) AS source_UNNAMED_BSFM14NB_1
+  LEFT JOIN &quot;_fm_isolated_LN_QUERY__w7&quot; AS &quot;LN&quot;
+    ON &quot;LN&quot;.&quot;LINE_ID&quot; = source_UNNAMED_BSFM14NB_1.&quot;LINE_ID&quot;
+  GROUP BY
+    &quot;LN&quot;.&quot;final_row__order_id&quot;
+), CTE_2_base_aggregation_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2533YA&quot;,
+    &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM CTE_3_aggregation_2__w4 AS CTE_3_aggregation
+), CTE_2_2__w1 AS (
+  SELECT
+    &quot;ORD&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_SP5CZW&quot; AS &quot;ORDER_REVENUE&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2avntnam__w9
+  ) AS source_UNNAMED_2AVNTNAM_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;ORD&quot;
+    ON &quot;ORD&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation_2__w1 AS base_agg
+    ON source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2533YA&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MAX(&quot;ORDER_REVENUE&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_4_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COUNT(*) AS &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  WHERE
+    &quot;ORDER_REVENUE&quot; &gt; CAST(&#x27;30.00&#x27; AS DECIMAL(4, 2))
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TJUHP&quot; AS &quot;MAX_ORDER&quot;
+  FROM keys_unnamed_gz54rbaq__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_4_aggregation__w2
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;MAX_ORDER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2XD8KS&quot;, 0)
+    END AS &quot;BIG_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;MAX_ORDER&quot;,
+  &quot;BIG_ORDERS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  UNNAMED_FEATURE_2533YA := LN[order_id]
+  UNNAMED_FEATURE_26AHMF := ORD[customer_id]
+  UNNAMED_FEATURE_2TJUHP := MAX(ORDER_REVENUE) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_2XD8KS := COUNT_IF(ORDER_REVENUE &gt; 30.00) GROUP BY (ORD[customer_id])
+  UNNAMED_FEATURE_SP5CZW := SUM(LN[qty] * LN[price]) GROUP BY (LN[order_id])
+*/
+
+WITH &quot;_fm_isolated_LN_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;QTY&quot;) AS &quot;final_row__qty&quot;,
+    toNullable(&quot;PRICE&quot;) AS &quot;final_row__price&quot;,
+    toNullable(&quot;ORDER_ID&quot;) AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;,
+      CAST(_source_3.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_3.&quot;QTY&quot; AS Nullable(Int64)) AS &quot;QTY&quot;,
+      CAST(_source_3.&quot;PRICE&quot; AS Nullable(Decimal(10, 2))) AS &quot;PRICE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;LINE_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;QTY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;PRICE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;101&#x27;, &#x27;2&#x27;, &#x27;10.0&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;101&#x27;, &#x27;1&#x27;, &#x27;5.0&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;102&#x27;, &#x27;3&#x27;, &#x27;20.0&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;103&#x27;, &#x27;1&#x27;, &#x27;4.0&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;103&#x27;, &#x27;2&#x27;, &#x27;30.0&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), keys_unnamed_bsfm14nb__w11 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;LINE_ID&quot;
+  ) AS t_3
+), &quot;_fm_isolated_ORD_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;101&#x27;, &#x27;1&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;), tuple(&#x27;103&#x27;, &#x27;2&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_2avntnam__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_1
+), keys_unnamed_gz54rbaq__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_3_aggregation_2__w4 AS (
+  SELECT
+    CAST(&quot;LN&quot;.&quot;final_row__order_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2533YA&quot;,
+    CAST(SUM(
+      toNullable(
+        CAST(CAST(CAST(&quot;LN&quot;.&quot;final_row__qty&quot; AS Nullable(Int64)) AS Nullable(Decimal(20, 0))) * CAST(&quot;LN&quot;.&quot;final_row__price&quot; AS Nullable(Decimal(10, 2))) AS Nullable(Decimal(30, 2)))
+      )
+    ) AS Nullable(Decimal(38, 2))) AS &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_bsfm14nb__w11.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;
+    FROM keys_unnamed_bsfm14nb__w11
+  ) AS source_UNNAMED_BSFM14NB_1
+  LEFT JOIN &quot;_fm_isolated_LN_QUERY__w7&quot; AS &quot;LN&quot;
+    ON &quot;LN&quot;.&quot;LINE_ID&quot; = source_UNNAMED_BSFM14NB_1.&quot;LINE_ID&quot;
+  GROUP BY
+    CAST(&quot;LN&quot;.&quot;final_row__order_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2533YA&quot;,
+    &quot;UNNAMED_FEATURE_SP5CZW&quot;
+  FROM CTE_3_aggregation_2__w4 AS CTE_3_aggregation
+), CTE_2_2__w1 AS (
+  SELECT
+    CAST(&quot;ORD&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_SP5CZW&quot; AS &quot;ORDER_REVENUE&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2avntnam__w9.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2avntnam__w9
+  ) AS source_UNNAMED_2AVNTNAM_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w3&quot; AS &quot;ORD&quot;
+    ON &quot;ORD&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation_2__w1 AS base_agg
+    ON CAST(source_UNNAMED_2AVNTNAM_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_2533YA&quot;
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(MAX(toNullable(&quot;ORDER_REVENUE&quot;)) AS Nullable(Decimal(38, 2))) AS &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_4_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COUNT(*) AS &quot;UNNAMED_FEATURE_2XD8KS&quot;
+  FROM CTE_2_2__w1 AS CTE_2
+  WHERE
+    &quot;ORDER_REVENUE&quot; &gt; CAST(&#x27;30.00&#x27; AS Nullable(Decimal(4, 2)))
+  GROUP BY
+    &quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2TJUHP&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TJUHP&quot; AS &quot;MAX_ORDER&quot;
+  FROM keys_unnamed_gz54rbaq__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_gz54rbaq__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_2XD8KS&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_4_aggregation__w2
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;MAX_ORDER&quot; AS &quot;MAX_ORDER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2XD8KS&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;BIG_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;MAX_ORDER&quot;,
+  &quot;BIG_ORDERS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ln_query__w7&quot; as (
+  select
+    *,
+    &quot;qty&quot; as &quot;final_row__qty&quot;,
+    &quot;price&quot; as &quot;final_row__price&quot;,
+    &quot;order_id&quot; as &quot;final_row__order_id&quot;
+  from (
+    select
+      cast(&quot;line_id&quot; as bigint) as &quot;line_id&quot;,
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;qty&quot; as bigint) as &quot;qty&quot;,
+      cast(&quot;price&quot; as decimal(10, 2)) as &quot;price&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;101&#x27;, &#x27;2&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;101&#x27;, &#x27;1&#x27;, &#x27;5.0&#x27;),
+      (&#x27;3&#x27;, &#x27;102&#x27;, &#x27;3&#x27;, &#x27;20.0&#x27;),
+      (&#x27;4&#x27;, &#x27;103&#x27;, &#x27;1&#x27;, &#x27;4.0&#x27;),
+      (&#x27;5&#x27;, &#x27;103&#x27;, &#x27;2&#x27;, &#x27;30.0&#x27;)) as _source_1(&quot;line_id&quot;, &quot;order_id&quot;, &quot;qty&quot;, &quot;price&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_ord_query__w3&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+    from (values
+      (&#x27;101&#x27;, &#x27;1&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;)) as _source_3(&quot;order_id&quot;, &quot;customer_id&quot;)
+  ) as _wrapped_3
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t_5
+), source_external_with_bindings_2yvn82n7__w4 as (
+  select
+    &quot;source_ln_query&quot;.&quot;final_row__qty&quot; as &quot;unnamed_feature_2tfsx1&quot;,
+    &quot;source_ln_query&quot;.&quot;final_row__price&quot; as &quot;unnamed_feature_egqvfg&quot;,
+    &quot;source_ln_query&quot;.&quot;final_row__order_id&quot; as &quot;unnamed_feature_2533ya&quot;
+  from (
+    select distinct
+      cast(&quot;line_id&quot; as bigint) as &quot;line_id&quot;
+    from (
+      select
+        unnest(
+          make_array(
+            cast(1 as bigint),
+            cast(2 as bigint),
+            cast(3 as bigint),
+            cast(4 as bigint),
+            cast(5 as bigint)
+          )
+        ) as &quot;line_id&quot;
+    ) as t_1
+  ) as source_unnamed_bsfm14nb_1
+  left join &quot;_fm_isolated_ln_query__w7&quot; as &quot;source_ln_query&quot;
+    on &quot;source_ln_query&quot;.&quot;line_id&quot; = source_unnamed_bsfm14nb_1.&quot;line_id&quot;
+), source_external_with_bindings_gbh7pxb6__w1 as (
+  select
+    source_unnamed_2avntnam_1.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_ord_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_26ahmf&quot;
+  from (
+    select distinct
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))) as &quot;order_id&quot;
+    ) as t_3
+  ) as source_unnamed_2avntnam_1
+  left join &quot;_fm_isolated_ord_query__w3&quot; as &quot;source_ord_query&quot;
+    on &quot;source_ord_query&quot;.&quot;order_id&quot; = source_unnamed_2avntnam_1.&quot;order_id&quot;
+), cte_3_aggregation_2__w4 as (
+  select
+    &quot;unnamed_feature_2533ya&quot;,
+    cast(sum(cast(&quot;unnamed_feature_2tfsx1&quot; * &quot;unnamed_feature_egqvfg&quot; as decimal(30, 2))) as decimal(38, 2)) as &quot;unnamed_feature_sp5czw&quot;
+  from source_external_with_bindings_2yvn82n7__w4
+  group by
+    &quot;unnamed_feature_2533ya&quot;
+), cte_2_base_aggregation_2__w1 as (
+  select
+    &quot;unnamed_feature_2533ya&quot;,
+    &quot;unnamed_feature_sp5czw&quot;
+  from cte_3_aggregation_2__w4 as cte_3_aggregation
+), cte_2_2__w1 as (
+  select
+    prev.&quot;unnamed_feature_26ahmf&quot; as &quot;unnamed_feature_26ahmf&quot;,
+    base_agg.&quot;unnamed_feature_sp5czw&quot; as &quot;order_revenue&quot;
+  from source_external_with_bindings_gbh7pxb6__w1 as prev
+  left join cte_2_base_aggregation_2__w1 as base_agg
+    on prev.&quot;order_id&quot; = base_agg.&quot;unnamed_feature_2533ya&quot;
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot;,
+    cast(max(&quot;order_revenue&quot;) as decimal(38, 2)) as &quot;unnamed_feature_2tjuhp&quot;
+  from cte_2_2__w1 as cte_2
+  group by
+    &quot;unnamed_feature_26ahmf&quot;
+), cte_4_aggregation__w2 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot;,
+    count(*) as &quot;unnamed_feature_2xd8ks&quot;
+  from cte_2_2__w1 as cte_2
+  where
+    &quot;order_revenue&quot; &gt; cast(&#x27;30.00&#x27; as decimal(4, 2))
+  group by
+    &quot;unnamed_feature_26ahmf&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot;,
+    &quot;unnamed_feature_2tjuhp&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_2tjuhp&quot; as &quot;max_order&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_26ahmf&quot;
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot;,
+    &quot;unnamed_feature_2xd8ks&quot;
+  from cte_4_aggregation__w2
+), cte_3__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;max_order&quot; as &quot;max_order&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2xd8ks&quot;, 0)
+    end as &quot;big_orders&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_26ahmf&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;max_order&quot;,
+  &quot;big_orders&quot;
+from cte_3__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="cycle_rejected"><h2>cycle_rejected</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#005.cycle_rejected</code>; tags: pip_tier2</p>
+<h3>Statement</h3><pre>DEFINE
+    a := b + 1,
+    b := a + 1
+RETURN
+    a
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/CYCLE-DETECTED A dependency cycle is not allowed; this cycle was detected: A, B. Change a definition so it does not refer back to itself.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/CYCLE-DETECTED</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/CYCLE-DETECTED</p>
+</section>
+<section class=snippet id="recurse_requires_a_static_bound"><h2>recurse_requires_a_static_bound</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#006.recurse_requires_a_static_bound</code></p>
+<h3>Statement</h3><pre>DEFINE
+    SEED := 0,
+    COUNTER := ROW(SEED AS n).RECURSE(
+        RETURN prev[n] + 1 AS n
+        WHILE n &lt; 5
+    ),
+RETURN COUNTER;</pre>
+<h3>Expected error</h3><pre>ERROR UE/SYNTAX-ERROR Syntax error at line 6:4 - mismatched input &#x27;)&#x27; (offending symbol: &#x27;)&#x27;)</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/SYNTAX-ERROR</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/SYNTAX-ERROR</p>
+</section>
+<section class=snippet id="recurse_bound_cannot_depend_on_data"><h2>recurse_bound_cannot_depend_on_data</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#007.recurse_bound_cannot_depend_on_data</code></p>
+<h3>Statement</h3><pre>DEFINE
+    depth := INPUT(BIGINT),
+    counter := ROW(0 AS n).RECURSE(
+        RETURN n := prev[n] + 1
+        WHILE n &lt; 1000
+        MAX_LEVEL depth
+    )
+RETURN
+    counter
+FOR
+    depth := BIND_VALUE(4)
+;</pre>
+<h3>Expected error (default block)</h3><pre>ERROR UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE MAX_LEVEL must be a compile-time integer constant when defining feature COUNTER.</pre><h4>Alternative 1: on Trino, MySQL <code class=muted>==== trino OR mysql</code> <span class=muted>(here: Trino)</span></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</td><td>default</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</td><td>default</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td><td>alternative 1</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</td><td>default</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/RECURSE-MAX-LEVEL-NOT-FOLDABLE</p>
+</section>
+<section class=snippet id="recurse_while_stops_early"><h2>recurse_while_stops_early</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/10-scopes_and_termination.slt#008.recurse_while_stops_early</code></p>
+<h3>FeatureQL</h3><pre>CONST CAP := 10
+DEFINE
+    counter := ROW(0 AS n).RECURSE(
+        RETURN n := prev[n] + 1
+        WHILE n &lt; 5
+        MAX_LEVEL @eval_as_literal(cap)
+    )
+RETURN
+    n_steps := ARRAY_COUNT(counter),
+    last_n := counter.TRANSFORM(RETURN MAX(n)).UNWRAP_ONE(),
+    max_lvl := counter.TRANSFORM(RETURN MAX(level)).UNWRAP_ONE()
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>N_STEPS <span class=muted>BIGINT</span></th><th>LAST_N <span class=muted>BIGINT</span></th><th>MAX_LVL <span class=muted>BIGINT</span></th></tr><tr><td>5</td><td>4</td><td>4</td></tr></table><h4>Alternative 1: on Trino, MySQL <code class=muted>==== trino OR mysql</code> <span class=muted>(here: Trino)</span></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td><td>alternative 1</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_2ct7qz__w0 AS (
+  SELECT
+    CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_2CT7QZ__n&quot;
+), CTE_1__w0 AS (
+  SELECT
+    (
+      WITH RECURSIVE __recurse_cte__w1 AS (
+        SELECT
+          0 AS level,
+          FALSE AS is_cycle,
+          FALSE AS is_max_level,
+          &quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS &quot;N&quot;
+        UNION ALL
+        SELECT
+          R.level + 1 AS level,
+          FALSE AS is_cycle,
+          CASE
+            WHEN (
+              R.level + 1 &gt;= 10
+            ) AND __inner.&quot;RECURSE_WHILE&quot;
+            THEN CAST(ERROR(
+              &#x27;RUNTIME/RECURSE-MAX-LEVEL-REACHED: The walk reached MAX_LEVEL at runtime when computing the feature COUNTER. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+            ) AS BOOLEAN)
+            ELSE FALSE
+          END AS is_max_level,
+          __inner.&quot;N&quot; AS &quot;N&quot;
+        FROM __recurse_cte__w1 AS R, LATERAL (
+          WITH keys_unnamed_2xek6bpe__w2 AS (
+            SELECT
+              _source.&quot;prev&quot; AS &quot;PREV&quot;
+            FROM (
+              SELECT
+                {&#x27;n&#x27;: r.&quot;N&quot;} AS prev
+              FROM __recurse_cte__w1 AS r
+            ) AS _source
+          ), step_prev__w2 AS (
+            SELECT
+              CAST(&quot;PREV&quot; AS STRUCT(&quot;n&quot; BIGINT)) AS &quot;PREV&quot;
+            FROM keys_unnamed_2xek6bpe__w2
+          ), step_n__w2 AS (
+            SELECT
+              (
+                CAST(&quot;PREV&quot;.&quot;n&quot; AS BIGINT) + CAST(1 AS BIGINT)
+              ) AS &quot;N&quot;
+            FROM step_prev__w2
+          ), step_recurse_while__w2 AS (
+            SELECT
+              (
+                &quot;N&quot; &lt; CAST(5 AS BIGINT)
+              ) AS &quot;RECURSE_WHILE&quot;,
+              &quot;N&quot;
+            FROM step_n__w2
+          )
+          SELECT
+            &quot;N&quot; AS &quot;N&quot;,
+            &quot;RECURSE_WHILE&quot; AS &quot;RECURSE_WHILE&quot;
+          FROM step_recurse_while__w2
+        ) AS __inner
+        WHERE
+          __inner.&quot;RECURSE_WHILE&quot; AND R.level &lt; 10
+      )
+      SELECT
+        ARRAY_AGG({&#x27;level&#x27;: level, &#x27;is_cycle&#x27;: is_cycle, &#x27;is_max_level&#x27;: is_max_level, &#x27;n&#x27;: &quot;N&quot;})
+      FROM __recurse_cte__w1
+    ) AS &quot;COUNTER&quot;
+  FROM step_unnamed_feature_2ct7qz__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    CASE
+      WHEN &quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE [
+        {&#x27;field_1&#x27;: CAST(CAST(LIST_MAX(LIST_TRANSFORM(&quot;COUNTER&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;n&quot; AS BIGINT))) AS BIGINT) AS BIGINT)}
+      ]
+    END AS &quot;UNNAMED_FEATURE_WZRP7X&quot;
+  FROM CTE_1__w0 AS s
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    s.&quot;UNNAMED_FEATURE_WZRP7X&quot;,
+    CASE
+      WHEN &quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE [
+        {&#x27;field_1&#x27;: CAST(CAST(LIST_MAX(LIST_TRANSFORM(&quot;COUNTER&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;level&quot; AS BIGINT))) AS BIGINT) AS BIGINT)}
+      ]
+    END AS &quot;UNNAMED_FEATURE_6533KE&quot;
+  FROM CTE_2__w0 AS s
+), step_last_n__w0 AS (
+  SELECT
+    LIST_ELEMENT(&quot;UNNAMED_FEATURE_WZRP7X&quot;, 1).&quot;field_1&quot; AS &quot;LAST_N&quot;,
+    LIST_ELEMENT(&quot;UNNAMED_FEATURE_6533KE&quot;, 1).&quot;field_1&quot; AS &quot;MAX_LVL&quot;,
+    LENGTH(&quot;COUNTER&quot;) AS &quot;N_STEPS&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;N_STEPS&quot; AS &quot;N_STEPS&quot;,
+  &quot;LAST_N&quot; AS &quot;LAST_N&quot;,
+  &quot;MAX_LVL&quot; AS &quot;MAX_LVL&quot;
+FROM step_last_n__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_2ct7qz__w0 AS (
+  SELECT
+    CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_2CT7QZ__n&quot;
+), CTE_1__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS BIGINT) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_2ct7qz__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS BIGINT)
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS BIGINT) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS BIGINT) AS &quot;__FM_W_N&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_fe676a62_0.&quot;__FM_S0&quot;,
+      __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (
+          (__fm_member_fe676a62_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS BIGINT))
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/RECURSE-MAX-LEVEL-REACHED: The walk reached MAX_LEVEL at runtime when computing the feature COUNTER. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BOOLEAN)
+        ELSE FALSE
+      END AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_fe676a62_0.&quot;__FM_V_N&quot;
+      ) AS BIGINT) AS &quot;__FM_W_N&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_N&quot; + CAST(1 AS BIGINT) AS BIGINT)
+        ) AS &quot;__FM_V_N&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_fe676a62_0
+    WHERE
+      (
+        (__fm_member_fe676a62_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS BIGINT))
+      )
+      AND __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; &lt; 10
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      ARRAY_AGG(
+        JSONB_BUILD_OBJECT(&#x27;level&#x27;, &quot;LEVEL&quot;, &#x27;is_cycle&#x27;, &quot;IS_CYCLE&quot;, &#x27;is_max_level&#x27;, &quot;IS_MAX_LEVEL&quot;, &#x27;n&#x27;, &quot;N&quot;) ORDER BY &quot;LEVEL&quot; ASC
+      ) AS &quot;COUNTER&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_N&quot; AS &quot;N&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    a.&quot;COUNTER&quot;
+  FROM step_unnamed_feature_2ct7qz__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    CASE
+      WHEN &quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY[
+        JSONB_BUILD_OBJECT(
+          &#x27;field_1&#x27;,
+          (
+            SELECT
+              CAST(CAST(MAX(CAST(CAST(_fm_t -&gt;&gt; &#x27;n&#x27; AS BIGINT) AS BIGINT)) AS BIGINT) AS BIGINT)
+            FROM UNNEST(&quot;COUNTER&quot;) AS _t0(_fm_t)
+          )
+        )
+      ]
+    END AS &quot;UNNAMED_FEATURE_WZRP7X&quot;
+  FROM CTE_1__w0 AS s
+), CTE_3__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    s.&quot;UNNAMED_FEATURE_WZRP7X&quot;,
+    CASE
+      WHEN &quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY[
+        JSONB_BUILD_OBJECT(
+          &#x27;field_1&#x27;,
+          (
+            SELECT
+              CAST(CAST(MAX(CAST(CAST(_fm_t -&gt;&gt; &#x27;level&#x27; AS BIGINT) AS BIGINT)) AS BIGINT) AS BIGINT)
+            FROM UNNEST(&quot;COUNTER&quot;) AS _t1(_fm_t)
+          )
+        )
+      ]
+    END AS &quot;UNNAMED_FEATURE_6533KE&quot;
+  FROM CTE_2__w0 AS s
+), step_last_n__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_WZRP7X&quot;
+    )[CASE
+      WHEN (
+        1
+      ) &lt; 0
+      THEN (
+        CARDINALITY(&quot;UNNAMED_FEATURE_WZRP7X&quot;)
+      ) + (
+        1
+      ) + 1
+      ELSE 1
+    END] -&gt;&gt; &#x27;field_1&#x27; AS BIGINT) AS &quot;LAST_N&quot;,
+    CAST((
+      &quot;UNNAMED_FEATURE_6533KE&quot;
+    )[CASE
+      WHEN (
+        1
+      ) &lt; 0
+      THEN (
+        CARDINALITY(&quot;UNNAMED_FEATURE_6533KE&quot;)
+      ) + (
+        1
+      ) + 1
+      ELSE 1
+    END] -&gt;&gt; &#x27;field_1&#x27; AS BIGINT) AS &quot;MAX_LVL&quot;,
+    CAST(CARDINALITY(&quot;COUNTER&quot;) AS BIGINT) AS &quot;N_STEPS&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;N_STEPS&quot; AS &quot;N_STEPS&quot;,
+  &quot;LAST_N&quot; AS &quot;LAST_N&quot;,
+  &quot;MAX_LVL&quot; AS &quot;MAX_LVL&quot;
+FROM step_last_n__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_2ct7qz__w0 AS (
+  SELECT
+    CAST(0 AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2CT7QZ__n&quot;
+), CTE_1__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS Nullable(Int64)) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_2ct7qz__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS Nullable(Int64))
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS Nullable(Int64)) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS Nullable(Int64)) AS &quot;__FM_W_N&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_fe676a62_0.&quot;__FM_S0&quot;,
+      __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (
+          CAST((__fm_member_fe676a62_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS Nullable(Int64))) AS Nullable(Bool))
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RUNTIME/RECURSE-MAX-LEVEL-REACHED: The walk reached MAX_LEVEL at runtime when computing the feature COUNTER. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;))
+        END
+        ELSE FALSE
+      END AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_fe676a62_0.&quot;__FM_V_N&quot;
+      ) AS Nullable(Int64)) AS &quot;__FM_W_N&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_N&quot; + CAST(1 AS Nullable(Int64)) AS Nullable(Int64))
+        ) AS &quot;__FM_V_N&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_fe676a62_0
+    WHERE
+      (
+        CAST((__fm_member_fe676a62_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS Nullable(Int64))) AS Nullable(Bool))
+      )
+      AND __fm_member_fe676a62_0.&quot;__FM_LEVEL&quot; &lt; 10
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+          groupArray(
+            tuple(
+              tuple(
+                &quot;LEVEL&quot; AS &quot;level&quot;,
+                &quot;IS_CYCLE&quot; AS &quot;is_cycle&quot;,
+                &quot;IS_MAX_LEVEL&quot; AS &quot;is_max_level&quot;,
+                &quot;N&quot; AS &quot;n&quot;
+              ),
+              isNull(&quot;LEVEL&quot;),
+              &quot;LEVEL&quot;
+            )
+          )
+        )
+      ) AS &quot;COUNTER&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_N&quot; AS &quot;N&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    a.&quot;COUNTER&quot;
+  FROM step_unnamed_feature_2ct7qz__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot;)), 0) * 0 = ifNull(cityHash64(toString(a.&quot;__FM_S0&quot;)), 0) * 0
+    AND CAST(p.&quot;UNNAMED_FEATURE_2CT7QZ__n&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_WZRP7X__w0 AS (
+  SELECT
+    st.&quot;level&quot; AS &quot;level&quot;,
+    st.&quot;is_cycle&quot; AS &quot;is_cycle&quot;,
+    st.&quot;is_max_level&quot; AS &quot;is_max_level&quot;,
+    st.&quot;n&quot; AS &quot;n&quot;,
+    ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      any(CTE_1__w0.&quot;COUNTER&quot;) AS &quot;COUNTER&quot;
+    FROM CTE_1__w0
+  ) AS _source_keys_1
+  ARRAY JOIN CASE
+    WHEN _source_keys_1.&quot;COUNTER&quot; IS NULL
+    THEN CAST(CAST([] AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        level Nullable(Int64),
+        is_cycle Nullable(Bool),
+        is_max_level Nullable(Bool),
+        n Nullable(Int64)
+      ))
+    ))
+    ELSE CAST(CAST(_source_keys_1.&quot;COUNTER&quot; AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        level Nullable(Int64),
+        is_cycle Nullable(Bool),
+        is_max_level Nullable(Bool),
+        n Nullable(Int64)
+      ))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys_1.&quot;COUNTER&quot; IS NULL
+        THEN CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            level Nullable(Int64),
+            is_cycle Nullable(Bool),
+            is_max_level Nullable(Bool),
+            n Nullable(Int64)
+          ))
+        ))
+        ELSE CAST(CAST(_source_keys_1.&quot;COUNTER&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            level Nullable(Int64),
+            is_cycle Nullable(Bool),
+            is_max_level Nullable(Bool),
+            n Nullable(Int64)
+          ))
+        ))
+      END
+    ) AS ordinality
+), CTE_2_transformation__w0 AS (
+  WITH keys_source_import__w2 AS (
+    SELECT
+      t2.&quot;LEVEL&quot; AS &quot;LEVEL&quot;,
+      t2.&quot;IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+      t2.&quot;IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+      t2.&quot;N&quot; AS &quot;N&quot;,
+      t2.&quot;_XORD&quot; AS &quot;_XORD&quot;
+    FROM (
+      SELECT
+        &quot;level&quot; AS &quot;LEVEL&quot;,
+        &quot;is_cycle&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;is_max_level&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;n&quot; AS &quot;N&quot;,
+        &quot;_xord&quot; AS &quot;_XORD&quot;
+      FROM CTE_SOURCE_UNNAMED_FEATURE_WZRP7X__w0
+    ) AS t2
+  ), step_is_cycle__w2 AS (
+    SELECT
+      CAST(keys_source_import__w2.&quot;IS_CYCLE&quot; AS Nullable(Bool)) AS &quot;IS_CYCLE&quot;,
+      CAST(keys_source_import__w2.&quot;IS_MAX_LEVEL&quot; AS Nullable(Bool)) AS &quot;IS_MAX_LEVEL&quot;,
+      CAST(keys_source_import__w2.&quot;LEVEL&quot; AS Nullable(Int64)) AS &quot;LEVEL&quot;,
+      CAST(keys_source_import__w2.&quot;N&quot; AS Nullable(Int64)) AS &quot;N&quot;,
+      CAST(keys_source_import__w2.&quot;_XORD&quot; AS Nullable(Int64)) AS &quot;_XORD&quot;
+    FROM keys_source_import__w2
+  ), CTE_2_aggregation__w2 AS (
+    SELECT
+      tuple(
+        CAST(MAX(toNullable(&quot;N&quot;)) AS Nullable(Int64)) AS &quot;feature_or_field_2m65wcgc&quot;,
+        CAST(MIN(toNullable(&quot;_XORD&quot;)) AS Nullable(Int64)) AS &quot;feature_or_field_u23w7dgc&quot;
+      ) AS &quot;AGGREGATE_THA2H1DY&quot;
+    FROM step_is_cycle__w2
+  ), CTE_2_2__w2 AS (
+    SELECT
+      &quot;AGGREGATE_THA2H1DY&quot;
+    FROM CTE_2_aggregation__w2
+  ), step_unnamed_feature_3fjvt6__w2 AS (
+    SELECT
+      CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2m65wcgc&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_3FJVT6&quot;,
+      CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_u23w7dgc&quot; AS Nullable(Int64)) AS &quot;_XORD_FIRST&quot;,
+      &quot;AGGREGATE_THA2H1DY&quot;
+    FROM CTE_2_2__w2 AS CTE_2
+  )
+  SELECT
+    &quot;UNNAMED_FEATURE_3FJVT6&quot; AS &quot;field_1&quot;,
+    &quot;_XORD_FIRST&quot; AS &quot;_XORD_FIRST&quot;
+  FROM step_unnamed_feature_3fjvt6__w2
+), CTE_2_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(tuple(tuple(&quot;field_1&quot; AS &quot;field_1&quot;), isNull(&quot;_XORD_FIRST&quot;), &quot;_XORD_FIRST&quot;))
+      )
+    ) AS &quot;UNNAMED_FEATURE_WZRP7X&quot;
+  FROM CTE_2_transformation__w0
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    CASE
+      WHEN s.&quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;UNNAMED_FEATURE_WZRP7X&quot; AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(field_1 Nullable(Int64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(field_1 Nullable(Int64)))))
+      )
+    END AS &quot;UNNAMED_FEATURE_WZRP7X&quot;
+  FROM CTE_1__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;COUNTER&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_WZRP7X&quot;)), 0) * 0
+    AND TRUE
+), CTE_SOURCE_UNNAMED_FEATURE_6533KE__w0 AS (
+  SELECT
+    st.&quot;level&quot; AS &quot;level&quot;,
+    st.&quot;is_cycle&quot; AS &quot;is_cycle&quot;,
+    st.&quot;is_max_level&quot; AS &quot;is_max_level&quot;,
+    st.&quot;n&quot; AS &quot;n&quot;,
+    ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      any(CTE_2__w0.&quot;COUNTER&quot;) AS &quot;COUNTER&quot;
+    FROM CTE_2__w0
+  ) AS _source_keys_2
+  ARRAY JOIN CASE
+    WHEN _source_keys_2.&quot;COUNTER&quot; IS NULL
+    THEN CAST(CAST([] AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        level Nullable(Int64),
+        is_cycle Nullable(Bool),
+        is_max_level Nullable(Bool),
+        n Nullable(Int64)
+      ))
+    ))
+    ELSE CAST(CAST(_source_keys_2.&quot;COUNTER&quot; AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        level Nullable(Int64),
+        is_cycle Nullable(Bool),
+        is_max_level Nullable(Bool),
+        n Nullable(Int64)
+      ))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys_2.&quot;COUNTER&quot; IS NULL
+        THEN CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            level Nullable(Int64),
+            is_cycle Nullable(Bool),
+            is_max_level Nullable(Bool),
+            n Nullable(Int64)
+          ))
+        ))
+        ELSE CAST(CAST(_source_keys_2.&quot;COUNTER&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Bool), Nullable(Bool), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            level Nullable(Int64),
+            is_cycle Nullable(Bool),
+            is_max_level Nullable(Bool),
+            n Nullable(Int64)
+          ))
+        ))
+      END
+    ) AS ordinality
+), CTE_3_transformation__w0 AS (
+  WITH keys_source_import_2__w3 AS (
+    SELECT
+      t2.&quot;LEVEL&quot; AS &quot;LEVEL&quot;,
+      t2.&quot;IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+      t2.&quot;IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+      t2.&quot;N&quot; AS &quot;N&quot;,
+      t2.&quot;_XORD&quot; AS &quot;_XORD&quot;
+    FROM (
+      SELECT
+        &quot;level&quot; AS &quot;LEVEL&quot;,
+        &quot;is_cycle&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;is_max_level&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;n&quot; AS &quot;N&quot;,
+        &quot;_xord&quot; AS &quot;_XORD&quot;
+      FROM CTE_SOURCE_UNNAMED_FEATURE_6533KE__w0
+    ) AS t2
+  ), step_is_cycle_2__w3 AS (
+    SELECT
+      CAST(keys_source_import.&quot;IS_CYCLE&quot; AS Nullable(Bool)) AS &quot;IS_CYCLE&quot;,
+      CAST(keys_source_import.&quot;IS_MAX_LEVEL&quot; AS Nullable(Bool)) AS &quot;IS_MAX_LEVEL&quot;,
+      CAST(keys_source_import.&quot;LEVEL&quot; AS Nullable(Int64)) AS &quot;LEVEL&quot;,
+      CAST(keys_source_import.&quot;N&quot; AS Nullable(Int64)) AS &quot;N&quot;,
+      CAST(keys_source_import.&quot;_XORD&quot; AS Nullable(Int64)) AS &quot;_XORD&quot;
+    FROM keys_source_import_2__w3 AS keys_source_import
+  ), CTE_2_aggregation_2__w3 AS (
+    SELECT
+      tuple(
+        CAST(MAX(toNullable(&quot;LEVEL&quot;)) AS Nullable(Int64)) AS &quot;feature_or_field_2y3tyr2s&quot;,
+        CAST(MIN(toNullable(&quot;_XORD&quot;)) AS Nullable(Int64)) AS &quot;feature_or_field_u23w7dgc&quot;
+      ) AS &quot;AGGREGATE_THA2H1DY&quot;
+    FROM step_is_cycle_2__w3 AS step_is_cycle
+  ), CTE_2_3__w3 AS (
+    SELECT
+      &quot;AGGREGATE_THA2H1DY&quot;
+    FROM CTE_2_aggregation_2__w3 AS CTE_2_aggregation
+  ), step_unnamed_feature_xgyzyg__w3 AS (
+    SELECT
+      CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2y3tyr2s&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_XGYZYG&quot;,
+      CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_u23w7dgc&quot; AS Nullable(Int64)) AS &quot;_XORD_FIRST&quot;,
+      &quot;AGGREGATE_THA2H1DY&quot;
+    FROM CTE_2_3__w3 AS CTE_2
+  )
+  SELECT
+    &quot;UNNAMED_FEATURE_XGYZYG&quot; AS &quot;field_1&quot;,
+    &quot;_XORD_FIRST&quot; AS &quot;_XORD_FIRST&quot;
+  FROM step_unnamed_feature_xgyzyg__w3
+), CTE_3_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(tuple(tuple(&quot;field_1&quot; AS &quot;field_1&quot;), isNull(&quot;_XORD_FIRST&quot;), &quot;_XORD_FIRST&quot;))
+      )
+    ) AS &quot;UNNAMED_FEATURE_6533KE&quot;
+  FROM CTE_3_transformation__w0
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;COUNTER&quot;,
+    s.&quot;UNNAMED_FEATURE_WZRP7X&quot;,
+    CASE
+      WHEN s.&quot;COUNTER&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;UNNAMED_FEATURE_6533KE&quot; AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(field_1 Nullable(Int64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(field_1 Nullable(Int64)))))
+      )
+    END AS &quot;UNNAMED_FEATURE_6533KE&quot;
+  FROM CTE_2__w0 AS s
+  LEFT JOIN CTE_3_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;COUNTER&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_6533KE&quot;)), 0) * 0
+    AND TRUE
+), step_last_n__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_WZRP7X&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;UNNAMED_FEATURE_WZRP7X&quot;,
+          replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_WZRP7X&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        1
+      )
+    END.field_1 AS &quot;LAST_N&quot;,
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_6533KE&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;UNNAMED_FEATURE_6533KE&quot;,
+          replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_6533KE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        1
+      )
+    END.field_1 AS &quot;MAX_LVL&quot;,
+    CAST(CASE
+      WHEN isNull(&quot;COUNTER&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        CAST(&quot;COUNTER&quot;, replaceRegexpOne(toTypeName(&quot;COUNTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+      )
+    END AS Nullable(Int64)) AS &quot;N_STEPS&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;N_STEPS&quot; AS &quot;N_STEPS&quot;,
+  &quot;LAST_N&quot; AS &quot;LAST_N&quot;,
+  &quot;MAX_LVL&quot; AS &quot;MAX_LVL&quot;
+FROM step_last_n__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with recursive step_unnamed_feature_2ct7qz__w0 as (
+  select
+    named_struct(&#x27;n&#x27;, cast(0 as bigint)) as &quot;unnamed_feature_2ct7qz&quot;
+), __fm_recurse_seeds__w1 as (
+  select
+    cast(extract_field(p.&quot;unnamed_feature_2ct7qz&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s0&quot;
+  from step_unnamed_feature_2ct7qz__w0 as p
+  group by
+    cast(extract_field(p.&quot;unnamed_feature_2ct7qz&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint)
+), __fm_recurse_walk__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    cast(0 as bigint) as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(false as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(&quot;__fm_s0&quot; as bigint) as &quot;__fm_w_n&quot;
+  from __fm_recurse_seeds__w1
+  union all
+  select
+    __fm_member_fe676a62_0.&quot;__fm_s0&quot;,
+    __fm_member_fe676a62_0.&quot;__fm_level&quot; + 1 as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(cast(case
+      when __fm_member_fe676a62_0.&quot;__fm_level&quot; + 1 &gt;= 10
+      and (
+        (__fm_member_fe676a62_0.&quot;__fm_v_n&quot; &lt; cast(5 as bigint))
+      )
+      then cast(cast(featuremesh_raise(
+        &#x27;RUNTIME/RECURSE-MAX-LEVEL-REACHED: The walk reached MAX_LEVEL at runtime when computing the feature COUNTER. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+      ) as boolean) as tinyint)
+      else cast(false as tinyint)
+    end as boolean) as boolean) as &quot;__fm_is_max_level&quot;,
+    cast((
+      __fm_member_fe676a62_0.&quot;__fm_v_n&quot;
+    ) as bigint) as &quot;__fm_w_n&quot;
+  from (
+    select
+      r.*,
+      (
+        cast(r.&quot;__fm_w_n&quot; + cast(1 as bigint) as bigint)
+      ) as &quot;__fm_v_n&quot;
+    from __fm_recurse_walk__w1 as r
+  ) as __fm_member_fe676a62_0
+  where
+    (
+      (__fm_member_fe676a62_0.&quot;__fm_v_n&quot; &lt; cast(5 as bigint))
+    )
+    and __fm_member_fe676a62_0.&quot;__fm_level&quot; &lt; 10
+), __fm_recurse_arrays__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;level&quot;,
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;level&#x27;, &quot;level&quot;, &#x27;is_cycle&#x27;, &quot;is_cycle&quot;, &#x27;is_max_level&#x27;, &quot;is_max_level&quot;, &#x27;n&#x27;, &quot;n&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;counter&quot;
+  from (
+    select
+      &quot;__fm_s0&quot;,
+      &quot;__fm_level&quot; as &quot;level&quot;,
+      &quot;__fm_is_cycle&quot; as &quot;is_cycle&quot;,
+      &quot;__fm_is_max_level&quot; as &quot;is_max_level&quot;,
+      &quot;__fm_w_n&quot; as &quot;n&quot;
+    from __fm_recurse_walk__w1
+  ) as __fm_rows
+  group by
+    &quot;__fm_s0&quot;
+), cte_1__w0 as (
+  select
+    a.&quot;counter&quot;
+  from step_unnamed_feature_2ct7qz__w0 as p
+  left join __fm_recurse_arrays__w1 as a
+    on (cast(extract_field(p.&quot;unnamed_feature_2ct7qz&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s0&quot;)
+), cte_2__w0 as (
+  select
+    s_1.&quot;counter&quot;,
+    case
+      when &quot;counter&quot; is null
+      then null
+      else make_array(
+        named_struct(
+          &#x27;field_1&#x27;,
+          named_struct(
+            &#x27;feature_or_field_2m65wcgc&#x27;,
+            cast(&quot;_fm_r0&quot; as bigint),
+            &#x27;feature_or_field_u23w7dgc&#x27;,
+            cast(null as bigint)
+          )[&#x27;feature_or_field_2m65wcgc&#x27;]
+        )
+      )
+    end as &quot;unnamed_feature_wzrp7x&quot;
+  from (
+    select
+      *,
+      array_max(array_transform(&quot;counter&quot;, (_fm_t) -&gt; cast(_fm_t[&#x27;n&#x27;] as bigint))) as &quot;_fm_r0&quot;
+    from cte_1__w0
+  ) as s_1
+), cte_3__w0 as (
+  select
+    s_2.&quot;counter&quot;,
+    s_2.&quot;unnamed_feature_wzrp7x&quot;,
+    case
+      when &quot;counter&quot; is null
+      then null
+      else make_array(
+        named_struct(
+          &#x27;field_1&#x27;,
+          named_struct(
+            &#x27;feature_or_field_2y3tyr2s&#x27;,
+            cast(&quot;_fm_r1&quot; as bigint),
+            &#x27;feature_or_field_u23w7dgc&#x27;,
+            cast(null as bigint)
+          )[&#x27;feature_or_field_2y3tyr2s&#x27;]
+        )
+      )
+    end as &quot;unnamed_feature_6533ke&quot;
+  from (
+    select
+      *,
+      array_max(array_transform(&quot;counter&quot;, (_fm_t) -&gt; cast(_fm_t[&#x27;level&#x27;] as bigint))) as &quot;_fm_r1&quot;
+    from cte_2__w0
+  ) as s_2
+), step_last_n__w0 as (
+  select
+    array_element(&quot;unnamed_feature_wzrp7x&quot;, cast(1 as int))[&#x27;field_1&#x27;] as &quot;last_n&quot;,
+    array_element(&quot;unnamed_feature_6533ke&quot;, cast(1 as int))[&#x27;field_1&#x27;] as &quot;max_lvl&quot;,
+    array_length(&quot;counter&quot;, 1) as &quot;n_steps&quot;
+  from cte_3__w0
+)
+select
+  &quot;n_steps&quot; as &quot;n_steps&quot;,
+  &quot;last_n&quot; as &quot;last_n&quot;,
+  &quot;max_lvl&quot; as &quot;max_lvl&quot;
+from step_last_n__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

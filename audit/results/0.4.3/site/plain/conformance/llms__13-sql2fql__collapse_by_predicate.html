@@ -1,0 +1,1740 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collapse by predicate (llms/13-sql2fql/collapse_by_predicate.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql2fql · <code>llms/13-sql2fql/collapse_by_predicate.slt</code></p><h1>Collapse by predicate</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/collapse_by_predicate.md">https://docs.featuremesh.com/llms/collapse_by_predicate.md</a>. 1 snippets.</p><ul><li><a href="#sql2fql_card_collapse_by_predicate">sql2fql_card_collapse_by_predicate</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="sql2fql_card_collapse_by_predicate"><h2>sql2fql_card_collapse_by_predicate</h2>
+<p class=muted>Id <code>llms/13-sql2fql/collapse_by_predicate.slt#001.sql2fql_card_collapse_by_predicate</code>; tags: sql2fql_collapse_by_predicate, sql2fql_card, related_on_shape</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    promos := ENTITY(),
+    promo_id := INPUT(BIGINT#promos),
+    c := INLINE_COLUMNS(
+        id BIGINT#customers BIND TO customer_id,
+        region VARCHAR,
+        signup DATE
+        FROM CSV(
+            id,region,signup
+            1,EU,2024-01-10
+            2,US,2024-02-01
+            3,EU,2024-03-01
+        )
+    ),
+    o := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount BIGINT,
+        ordered_at DATE
+        FROM CSV(
+            id,customer_id,amount,ordered_at
+            10,1,100,2024-01-15
+            11,1,50,2024-02-20
+            12,2,20,2024-01-05
+        )
+    ),
+    p := INLINE_COLUMNS(
+        id BIGINT#promos BIND TO promo_id,
+        region VARCHAR,
+        starts DATE,
+        ends DATE,
+        pct BIGINT
+        FROM CSV(
+            id,region,starts,ends,pct
+            1,EU,2024-01-01,2024-01-31,10
+            2,US,2024-02-01,2024-02-28,5
+            3,EU,2024-01-10,2024-01-20,3
+        )
+    ),
+    n_other := RELATED(
+        COUNT() ON o[customer_id] &lt;&gt; customer_id AND o[ordered_at] &gt; c[signup]
+        AND o[amount] &gt; 40
+    ),
+    not_exists := COALESCE(n_other, 0) = 0,
+    in_hot := COALESCE(
+        RELATED(COUNT() ON p[region] = c[region] AND p[pct] &gt; 4),
+        0
+    )
+    &gt; 0,
+    n_all_promos := RELATED(
+        COUNT() ON promo_id IS NOT NULL AND customer_id IS NOT NULL
+    ),
+    best_pct := RELATED(
+        MAX(p[pct]) ON p[region] = c[region]
+        AND c[signup] BETWEEN p[starts] AND p[ends]
+    )
+RETURN
+    customer_id,
+    n_other,
+    not_exists,
+    in_hot,
+    n_all_promos,
+    best_pct
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED order_id := BIND_VALUES(ARRAY(10, 11, 12)),
+    NESTED promo_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>N_OTHER <span class=muted>BIGINT</span></th><th>NOT_EXISTS <span class=muted>BOOLEAN</span></th><th>IN_HOT <span class=muted>BOOLEAN</span></th><th>N_ALL_PROMOS <span class=muted>BIGINT</span></th><th>BEST_PCT <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>0</td><td>TRUE</td><td>TRUE</td><td>3</td><td>10</td></tr><tr><td>2</td><td>1</td><td>FALSE</td><td>TRUE</td><td>3</td><td>5</td></tr><tr><td>3</td><td>0</td><td>TRUE</td><td>TRUE</td><td>3</td><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_C_QUERY_2__w6&quot; AS (
+  SELECT
+    *,
+    &quot;signup&quot; AS &quot;final_row__signup&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_O_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_C_QUERY_3__w7&quot; AS (
+  SELECT
+    *,
+    &quot;signup&quot; AS &quot;final_row__signup&quot;,
+    &quot;region&quot; AS &quot;final_row__region&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_4(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_4
+), &quot;_fm_isolated_P_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;pct&quot; AS &quot;final_row__pct&quot;,
+    &quot;starts&quot; AS &quot;final_row__starts&quot;,
+    &quot;ends&quot; AS &quot;final_row__ends&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;STARTS&quot; AS DATE) AS &quot;STARTS&quot;,
+      CAST(&quot;ENDS&quot; AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_5(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_5
+), keys_unnamed_2b38y4jj_2__w8 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2739xu2w__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_ef56y575__w11 AS (
+  SELECT
+    &quot;PROMO_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;PROMO_ID&quot;)
+), &quot;_fm_isolated_P_QUERY_2__w15&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;pct&quot; AS &quot;final_row__pct&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;STARTS&quot; AS DATE) AS &quot;STARTS&quot;,
+      CAST(&quot;ENDS&quot; AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_7(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_6
+), &quot;_fm_isolated_C_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    {&#x27;signup&#x27;: &quot;signup&quot;, &#x27;region&#x27;: &quot;region&quot;} AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_1
+), step_customer_id_2__w8 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2b38y4jj_2__w8 AS keys_unnamed_2b38y4jj
+), step_promo_id__w11 AS (
+  SELECT
+    CAST(&quot;PROMO_ID&quot; AS BIGINT) AS &quot;PROMO_ID&quot;
+  FROM keys_unnamed_ef56y575__w11
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2739xu2w__w9
+  ) AS &quot;source_UNNAMED_2739XU2W&quot;
+  JOIN &quot;_fm_isolated_C_QUERY_2__w6&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_O_QUERY__w6&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2739XU2W&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      (
+        &quot;O&quot;.&quot;final_row__customer_id&quot; &lt;&gt; source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+        AND &quot;O&quot;.&quot;final_row__ordered_at&quot; &gt; &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot;
+      )
+      AND &quot;O&quot;.&quot;final_row__amount&quot; &gt; CAST(40 AS BIGINT)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_2__w3 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_3
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11
+  ) AS source_UNNAMED_EF56Y575_1
+  WHERE
+    (
+      (source_UNNAMED_EF56Y575_1.&quot;PROMO_ID&quot; IS NOT NULL)
+      AND (source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; IS NOT NULL)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_3__w4 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;,
+    CAST(MAX(&quot;P&quot;.&quot;final_row__pct&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_4
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+  ) AS source_UNNAMED_EF56Y575_2
+  JOIN &quot;_fm_isolated_C_QUERY_3__w7&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_P_QUERY__w7&quot; AS &quot;P&quot;
+    ON &quot;P&quot;.&quot;ID&quot; = source_UNNAMED_EF56Y575_2.&quot;PROMO_ID&quot;
+  WHERE
+    (
+      &quot;P&quot;.&quot;final_row__region&quot; = &quot;source_C_QUERY&quot;.&quot;final_row__region&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &gt;= &quot;P&quot;.&quot;final_row__starts&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &lt;= &quot;P&quot;.&quot;final_row__ends&quot;
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM CTE_3_aggregation_2__w3 AS CTE_3_aggregation
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM CTE_3_aggregation_3__w4 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(&quot;source_C_QUERY&quot;.&quot;final_row&quot; AS STRUCT(&quot;signup&quot; DATE, &quot;region&quot; TEXT)) AS &quot;C&quot;,
+    step_customer_id.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN step_customer_id.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_29ZP73&quot;, 0)
+    END AS &quot;N_OTHER&quot;
+  FROM step_customer_id_2__w8 AS step_customer_id
+  LEFT JOIN &quot;_fm_isolated_C_QUERY__w1&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = step_customer_id.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_customer_id.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;C&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_OTHER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_9EVWBX&quot;, 0)
+    END AS &quot;N_ALL_PROMOS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), step_not_exists__w0 AS (
+  SELECT
+    COALESCE(prev.&quot;N_OTHER&quot;, CAST(0 AS BIGINT)) = CAST(0 AS BIGINT) AS &quot;NOT_EXISTS&quot;,
+    CAST(prev.&quot;C&quot;.&quot;region&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TMUVZ&quot; AS &quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_6_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_243BY2&quot;
+  FROM (
+    SELECT
+      &quot;P&quot;.&quot;final_row__region&quot; AS _fm_fa_p0,
+      CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_243BY2&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+    JOIN &quot;_fm_isolated_P_QUERY_2__w15&quot; AS &quot;P&quot;
+      ON &quot;P&quot;.&quot;ID&quot; = step_promo_id.&quot;PROMO_ID&quot;
+    INNER JOIN (
+      SELECT DISTINCT
+        CAST(prev.&quot;C&quot;.&quot;region&quot; AS TEXT) AS _fm_fa_p0
+      FROM CTE_3__w0 AS prev
+    ) AS _fm_fa_k
+      ON &quot;P&quot;.&quot;final_row__region&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      (
+        &quot;P&quot;.&quot;final_row__pct&quot; &gt; CAST(4 AS BIGINT)
+      )
+    GROUP BY
+      &quot;P&quot;.&quot;final_row__region&quot;
+  ) AS _fm_fa_g
+), step_in_hot__w0 AS (
+  SELECT
+    COALESCE(
+      CASE
+        WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_243BY2&quot;, 0)
+      END,
+      CAST(0 AS BIGINT)
+    ) &gt; CAST(0 AS BIGINT) AS &quot;IN_HOT&quot;,
+    prev.&quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;NOT_EXISTS&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM step_not_exists__w0 AS prev
+  LEFT JOIN CTE_6_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_2G5PH2&quot; = base_agg.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;N_OTHER&quot;,
+  &quot;NOT_EXISTS&quot;,
+  &quot;IN_HOT&quot;,
+  &quot;N_ALL_PROMOS&quot;,
+  &quot;BEST_PCT&quot;
+FROM step_in_hot__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_C_QUERY_2__w6&quot; AS (
+  SELECT
+    *,
+    &quot;SIGNUP&quot; AS &quot;final_row__signup&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_O_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ORDERED_AT&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_C_QUERY_3__w7&quot; AS (
+  SELECT
+    *,
+    &quot;SIGNUP&quot; AS &quot;final_row__signup&quot;,
+    &quot;REGION&quot; AS &quot;final_row__region&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_4(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_4
+), &quot;_fm_isolated_P_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;REGION&quot; AS &quot;final_row__region&quot;,
+    &quot;PCT&quot; AS &quot;final_row__pct&quot;,
+    &quot;STARTS&quot; AS &quot;final_row__starts&quot;,
+    &quot;ENDS&quot; AS &quot;final_row__ends&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STARTS&quot; AS DATE) AS &quot;STARTS&quot;,
+      CAST(&quot;ENDS&quot; AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_5(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_5
+), keys_unnamed_2b38y4jj_2__w8 AS (
+  SELECT
+    CAST(t_2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_2(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2739xu2w__w9 AS (
+  SELECT
+    CAST(t_3.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT))) AS t_3(&quot;ORDER_ID&quot;)
+), keys_unnamed_ef56y575__w11 AS (
+  SELECT
+    CAST(t_5.&quot;PROMO_ID&quot; AS BIGINT) AS &quot;PROMO_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_5(&quot;PROMO_ID&quot;)
+), &quot;_fm_isolated_P_QUERY_2__w15&quot; AS (
+  SELECT
+    *,
+    &quot;REGION&quot; AS &quot;final_row__region&quot;,
+    &quot;PCT&quot; AS &quot;final_row__pct&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STARTS&quot; AS DATE) AS &quot;STARTS&quot;,
+      CAST(&quot;ENDS&quot; AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_7(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_6
+), &quot;_fm_isolated_C_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    JSONB_BUILD_OBJECT(&#x27;signup&#x27;, &quot;SIGNUP&quot;, &#x27;region&#x27;, &quot;REGION&quot;) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;SIGNUP&quot; AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_1
+), step_customer_id_2__w8 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2b38y4jj_2__w8 AS keys_unnamed_2b38y4jj
+), step_order_id__w9 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_2739xu2w__w9
+), step_promo_id__w11 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PROMO_ID&quot;
+  FROM keys_unnamed_ef56y575__w11
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id__w9
+  ) AS &quot;source_UNNAMED_2739XU2W&quot;
+  JOIN &quot;_fm_isolated_C_QUERY_2__w6&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_O_QUERY__w6&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2739XU2W&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      (
+        &quot;O&quot;.&quot;final_row__customer_id&quot; &lt;&gt; source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+        AND &quot;O&quot;.&quot;final_row__ordered_at&quot; &gt; &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot;
+      )
+      AND &quot;O&quot;.&quot;final_row__amount&quot; &gt; CAST(40 AS BIGINT)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_2__w3 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_3
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11
+  ) AS source_UNNAMED_EF56Y575_1
+  WHERE
+    (
+      (source_UNNAMED_EF56Y575_1.&quot;PROMO_ID&quot; IS NOT NULL)
+      AND (source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; IS NOT NULL)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_3__w4 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;,
+    CAST(MAX(&quot;P&quot;.&quot;final_row__pct&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_4
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+  ) AS source_UNNAMED_EF56Y575_2
+  JOIN &quot;_fm_isolated_C_QUERY_3__w7&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_P_QUERY__w7&quot; AS &quot;P&quot;
+    ON &quot;P&quot;.&quot;ID&quot; = source_UNNAMED_EF56Y575_2.&quot;PROMO_ID&quot;
+  WHERE
+    (
+      &quot;P&quot;.&quot;final_row__region&quot; = &quot;source_C_QUERY&quot;.&quot;final_row__region&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &gt;= &quot;P&quot;.&quot;final_row__starts&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &lt;= &quot;P&quot;.&quot;final_row__ends&quot;
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_3_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM CTE_3_aggregation_2__w3 AS CTE_3_aggregation
+), CTE_4_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM CTE_3_aggregation_3__w4 AS CTE_3_aggregation
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;source_C_QUERY&quot;.&quot;final_row&quot; AS JSONB) AS &quot;C&quot;,
+    step_customer_id.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN step_customer_id.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_29ZP73&quot;, 0)
+    END AS &quot;N_OTHER&quot;
+  FROM step_customer_id_2__w8 AS step_customer_id
+  LEFT JOIN &quot;_fm_isolated_C_QUERY__w1&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = step_customer_id.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_customer_id.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;C&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_OTHER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_9EVWBX&quot;, 0)
+    END AS &quot;N_ALL_PROMOS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), step_not_exists__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(prev.&quot;N_OTHER&quot;, CAST(0 AS BIGINT)) = CAST(0 AS BIGINT) AS &quot;NOT_EXISTS&quot;,
+    CAST(prev.&quot;C&quot; -&gt;&gt; &#x27;region&#x27; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TMUVZ&quot; AS &quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_6_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_243BY2&quot;
+  FROM (
+    SELECT
+      &quot;P&quot;.&quot;final_row__region&quot; AS _fm_fa_p0,
+      CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_243BY2&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+    JOIN &quot;_fm_isolated_P_QUERY_2__w15&quot; AS &quot;P&quot;
+      ON &quot;P&quot;.&quot;ID&quot; = step_promo_id.&quot;PROMO_ID&quot;
+    INNER JOIN (
+      SELECT DISTINCT
+        _source_6.&quot;unnamed_feature_2g5ph2&quot; AS _fm_fa_p0
+      FROM (
+        SELECT
+          CAST(prev.&quot;C&quot; -&gt;&gt; &#x27;region&#x27; AS VARCHAR) AS &quot;unnamed_feature_2g5ph2&quot;
+        FROM CTE_3__w0 AS prev
+      ) AS _source_6
+    ) AS _fm_fa_k
+      ON &quot;P&quot;.&quot;final_row__region&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      (
+        &quot;P&quot;.&quot;final_row__pct&quot; &gt; CAST(4 AS BIGINT)
+      )
+    GROUP BY
+      &quot;P&quot;.&quot;final_row__region&quot;
+  ) AS _fm_fa_g
+), step_in_hot__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(
+      CASE
+        WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_243BY2&quot;, 0)
+      END,
+      CAST(0 AS BIGINT)
+    ) &gt; CAST(0 AS BIGINT) AS &quot;IN_HOT&quot;,
+    prev.&quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;NOT_EXISTS&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM step_not_exists__w0 AS prev
+  LEFT JOIN CTE_6_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_2G5PH2&quot; = base_agg.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;N_OTHER&quot;,
+  &quot;NOT_EXISTS&quot;,
+  &quot;IN_HOT&quot;,
+  &quot;N_ALL_PROMOS&quot;,
+  &quot;BEST_PCT&quot;
+FROM step_in_hot__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_C_QUERY_2__w6&quot; AS (
+  SELECT
+    *,
+    &quot;signup&quot; AS &quot;final_row__signup&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SIGNUP&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_2(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_O_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ORDERED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;)) AS _source_3(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;ORDERED_AT&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_C_QUERY_3__w7&quot; AS (
+  SELECT
+    *,
+    &quot;signup&quot; AS &quot;final_row__signup&quot;,
+    &quot;region&quot; AS &quot;final_row__region&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SIGNUP&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_4(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_4
+), &quot;_fm_isolated_P_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;pct&quot; AS &quot;final_row__pct&quot;,
+    &quot;starts&quot; AS &quot;final_row__starts&quot;,
+    &quot;ends&quot; AS &quot;final_row__ends&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;STARTS&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;STARTS&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ENDS&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_5(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_5
+), keys_unnamed_2b38y4jj_2__w8 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2739xu2w__w9 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_ef56y575__w11 AS (
+  SELECT
+    &quot;PROMO_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PROMO_ID&quot;)
+), &quot;_fm_isolated_P_QUERY_2__w15&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;pct&quot; AS &quot;final_row__pct&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;STARTS&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;STARTS&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ENDS&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ENDS&quot;,
+      CAST(&quot;PCT&quot; AS BIGINT) AS &quot;PCT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) AS _source_7(&quot;ID&quot;, &quot;REGION&quot;, &quot;STARTS&quot;, &quot;ENDS&quot;, &quot;PCT&quot;)
+  ) AS _wrapped_6
+), &quot;_fm_isolated_C_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    ROW(&quot;signup&quot;, &quot;region&quot;) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SIGNUP&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SIGNUP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) AS _source_1(&quot;ID&quot;, &quot;REGION&quot;, &quot;SIGNUP&quot;)
+  ) AS _wrapped_1
+), step_customer_id_2__w8 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2b38y4jj_2__w8 AS keys_unnamed_2b38y4jj
+), step_promo_id__w11 AS (
+  SELECT
+    CAST(&quot;PROMO_ID&quot; AS BIGINT) AS &quot;PROMO_ID&quot;
+  FROM keys_unnamed_ef56y575__w11
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2739xu2w__w9
+  ) AS &quot;source_UNNAMED_2739XU2W&quot;
+  JOIN &quot;_fm_isolated_C_QUERY_2__w6&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_O_QUERY__w6&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2739XU2W&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      (
+        &quot;O&quot;.&quot;final_row__customer_id&quot; &lt;&gt; source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+        AND &quot;O&quot;.&quot;final_row__ordered_at&quot; &gt; &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot;
+      )
+      AND &quot;O&quot;.&quot;final_row__amount&quot; &gt; CAST(40 AS BIGINT)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_2__w3 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_3
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11
+  ) AS source_UNNAMED_EF56Y575_1
+  WHERE
+    (
+      (source_UNNAMED_EF56Y575_1.&quot;PROMO_ID&quot; IS NOT NULL)
+      AND (source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; IS NOT NULL)
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot;
+), CTE_3_aggregation_3__w4 AS (
+  SELECT
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;,
+    CAST(MAX(&quot;P&quot;.&quot;final_row__pct&quot;) AS BIGINT) AS &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w8 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_4
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+  ) AS source_UNNAMED_EF56Y575_2
+  JOIN &quot;_fm_isolated_C_QUERY_3__w7&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_P_QUERY__w7&quot; AS &quot;P&quot;
+    ON &quot;P&quot;.&quot;ID&quot; = source_UNNAMED_EF56Y575_2.&quot;PROMO_ID&quot;
+  WHERE
+    (
+      &quot;P&quot;.&quot;final_row__region&quot; = &quot;source_C_QUERY&quot;.&quot;final_row__region&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &gt;= &quot;P&quot;.&quot;final_row__starts&quot;
+      AND &quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; &lt;= &quot;P&quot;.&quot;final_row__ends&quot;
+    )
+  GROUP BY
+    source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM CTE_3_aggregation_2__w3 AS CTE_3_aggregation
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM CTE_3_aggregation_3__w4 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(&quot;source_C_QUERY&quot;.&quot;final_row&quot; AS ROW(signup DATE, region VARCHAR)) AS &quot;C&quot;,
+    step_customer_id.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN step_customer_id.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_29ZP73&quot;, 0)
+    END AS &quot;N_OTHER&quot;
+  FROM step_customer_id_2__w8 AS step_customer_id
+  LEFT JOIN &quot;_fm_isolated_C_QUERY__w1&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = step_customer_id.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_customer_id.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;C&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_OTHER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_9EVWBX&quot;, 0)
+    END AS &quot;N_ALL_PROMOS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), step_not_exists__w0 AS (
+  SELECT
+    COALESCE(prev.&quot;N_OTHER&quot;, CAST(0 AS BIGINT)) = CAST(0 AS BIGINT) AS &quot;NOT_EXISTS&quot;,
+    CAST(prev.&quot;C&quot;.&quot;region&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TMUVZ&quot; AS &quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_6_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_g._fm_fa_p0 AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    _fm_fa_g.&quot;UNNAMED_FEATURE_243BY2&quot;
+  FROM (
+    SELECT
+      &quot;P&quot;.&quot;final_row__region&quot; AS _fm_fa_p0,
+      CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_243BY2&quot;
+    FROM step_promo_id__w11 AS step_promo_id
+    JOIN &quot;_fm_isolated_P_QUERY_2__w15&quot; AS &quot;P&quot;
+      ON &quot;P&quot;.&quot;ID&quot; = step_promo_id.&quot;PROMO_ID&quot;
+    INNER JOIN (
+      SELECT DISTINCT
+        CAST(prev.&quot;C&quot;.&quot;region&quot; AS VARCHAR) AS _fm_fa_p0
+      FROM CTE_3__w0 AS prev
+    ) AS _fm_fa_k
+      ON &quot;P&quot;.&quot;final_row__region&quot; = _fm_fa_k._fm_fa_p0
+    WHERE
+      (
+        &quot;P&quot;.&quot;final_row__pct&quot; &gt; CAST(4 AS BIGINT)
+      )
+    GROUP BY
+      &quot;P&quot;.&quot;final_row__region&quot;
+  ) AS _fm_fa_g
+), step_in_hot__w0 AS (
+  SELECT
+    COALESCE(
+      CASE
+        WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_243BY2&quot;, 0)
+      END,
+      CAST(0 AS BIGINT)
+    ) &gt; CAST(0 AS BIGINT) AS &quot;IN_HOT&quot;,
+    prev.&quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot;,
+    prev.&quot;NOT_EXISTS&quot;,
+    prev.&quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot;
+  FROM step_not_exists__w0 AS prev
+  LEFT JOIN CTE_6_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_2G5PH2&quot; = base_agg.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;N_OTHER&quot;,
+  &quot;NOT_EXISTS&quot;,
+  &quot;IN_HOT&quot;,
+  &quot;N_ALL_PROMOS&quot;,
+  &quot;BEST_PCT&quot;
+FROM step_in_hot__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_C_QUERY_2__w6&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SIGNUP&quot;) AS &quot;final_row__signup&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_2.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source_2.&quot;SIGNUP&quot; AS Nullable(Date32)) AS &quot;SIGNUP&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SIGNUP&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_O_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;ORDERED_AT&quot;) AS &quot;final_row__ordered_at&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_3.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source_3.&quot;ORDERED_AT&quot; AS Nullable(Date32)) AS &quot;ORDERED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDERED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), &quot;_fm_isolated_C_QUERY_3__w7&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SIGNUP&quot;) AS &quot;final_row__signup&quot;,
+    toNullable(&quot;REGION&quot;) AS &quot;final_row__region&quot;
+  FROM (
+    SELECT
+      CAST(_source_4.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_4.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source_4.&quot;SIGNUP&quot; AS Nullable(Date32)) AS &quot;SIGNUP&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SIGNUP&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_4
+  ) AS _wrapped_4
+), &quot;_fm_isolated_P_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;REGION&quot;) AS &quot;final_row__region&quot;,
+    toNullable(&quot;PCT&quot;) AS &quot;final_row__pct&quot;,
+    toNullable(&quot;STARTS&quot;) AS &quot;final_row__starts&quot;,
+    toNullable(&quot;ENDS&quot;) AS &quot;final_row__ends&quot;
+  FROM (
+    SELECT
+      CAST(_source_5.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_5.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source_5.&quot;STARTS&quot; AS Nullable(Date32)) AS &quot;STARTS&quot;,
+      CAST(_source_5.&quot;ENDS&quot; AS Nullable(Date32)) AS &quot;ENDS&quot;,
+      CAST(_source_5.&quot;PCT&quot; AS Nullable(Int64)) AS &quot;PCT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;STARTS&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ENDS&quot;,
+        tupleElement(_fm_t, 5) AS &quot;PCT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_5
+  ) AS _wrapped_5
+), keys_unnamed_2b38y4jj_2__w9 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t_2
+), keys_unnamed_2739xu2w__w10 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_3
+), keys_unnamed_ef56y575__w12 AS (
+  SELECT
+    &quot;PROMO_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;PROMO_ID&quot;
+  ) AS t_5
+), &quot;_fm_isolated_P_QUERY_2__w15&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;REGION&quot;) AS &quot;final_row__region&quot;,
+    toNullable(&quot;PCT&quot;) AS &quot;final_row__pct&quot;
+  FROM (
+    SELECT
+      CAST(_source_7.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_7.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source_7.&quot;STARTS&quot; AS Nullable(Date32)) AS &quot;STARTS&quot;,
+      CAST(_source_7.&quot;ENDS&quot; AS Nullable(Date32)) AS &quot;ENDS&quot;,
+      CAST(_source_7.&quot;PCT&quot; AS Nullable(Int64)) AS &quot;PCT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;STARTS&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ENDS&quot;,
+        tupleElement(_fm_t, 5) AS &quot;PCT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_7
+  ) AS _wrapped_6
+), &quot;_fm_isolated_C_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(CAST(tuple(&quot;SIGNUP&quot;, &quot;REGION&quot;) AS Nullable(Tuple(Nullable(Date32), Nullable(String)))) AS Nullable(Tuple(&quot;signup&quot; Nullable(Date32), &quot;region&quot; Nullable(String)))) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source_1.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source_1.&quot;SIGNUP&quot; AS Nullable(Date32)) AS &quot;SIGNUP&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SIGNUP&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_customer_id_2__w9 AS (
+  SELECT
+    CAST(keys_unnamed_2b38y4jj.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2b38y4jj_2__w9 AS keys_unnamed_2b38y4jj
+), step_promo_id_3__w12 AS (
+  SELECT
+    CAST(keys_unnamed_ef56y575__w12.&quot;PROMO_ID&quot; AS Nullable(Int64)) AS &quot;PROMO_ID&quot;
+  FROM keys_unnamed_ef56y575__w12
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_29ZP73&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w9 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2739xu2w__w10.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_2739xu2w__w10
+  ) AS &quot;source_UNNAMED_2739XU2W&quot;
+  JOIN &quot;_fm_isolated_C_QUERY_2__w6&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_O_QUERY__w6&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = &quot;source_UNNAMED_2739XU2W&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      (
+        CAST(&quot;O&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) &lt;&gt; CAST(source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+        AND CAST(&quot;O&quot;.&quot;final_row__ordered_at&quot; AS Nullable(Date32)) &gt; CAST(&quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; AS Nullable(Date32))
+      )
+      AND CAST(&quot;O&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(40 AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2B38Y4JJ_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_3_aggregation_2__w3 AS (
+  SELECT
+    CAST(source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_9EVWBX&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w9 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_3
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id_3__w12 AS step_promo_id
+  ) AS source_UNNAMED_EF56Y575_1
+  WHERE
+    (
+      (CAST(source_UNNAMED_EF56Y575_1.&quot;PROMO_ID&quot; AS Nullable(Int64)) IS NOT NULL)
+      AND (CAST(source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NOT NULL)
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2B38Y4JJ_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_3_aggregation_3__w4 AS (
+  SELECT
+    CAST(source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(MAX(toNullable(CAST(&quot;P&quot;.&quot;final_row__pct&quot; AS Nullable(Int64)))) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;CUSTOMER_ID&quot;
+    FROM step_customer_id_2__w9 AS step_customer_id
+  ) AS source_UNNAMED_2B38Y4JJ_4
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;PROMO_ID&quot;
+    FROM step_promo_id_3__w12 AS step_promo_id
+  ) AS source_UNNAMED_EF56Y575_2
+  JOIN &quot;_fm_isolated_C_QUERY_3__w7&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot;
+  JOIN &quot;_fm_isolated_P_QUERY__w7&quot; AS &quot;P&quot;
+    ON &quot;P&quot;.&quot;ID&quot; = source_UNNAMED_EF56Y575_2.&quot;PROMO_ID&quot;
+  WHERE
+    (
+      CAST(&quot;P&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_C_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String))
+      AND CAST(&quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; AS Nullable(Date32)) &gt;= CAST(&quot;P&quot;.&quot;final_row__starts&quot; AS Nullable(Date32))
+      AND CAST(&quot;source_C_QUERY&quot;.&quot;final_row__signup&quot; AS Nullable(Date32)) &lt;= CAST(&quot;P&quot;.&quot;final_row__ends&quot; AS Nullable(Date32))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2B38Y4JJ_4.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_29ZP73&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_9EVWBX&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3_aggregation_2__w3 AS CTE_3_aggregation
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2TMUVZ&quot;
+  FROM CTE_3_aggregation_3__w4 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(CAST(&quot;source_C_QUERY&quot;.&quot;final_row&quot; AS Nullable(Tuple(Nullable(Date32), Nullable(String)))) AS Nullable(Tuple(signup Nullable(Date32), region Nullable(String)))) AS &quot;C&quot;,
+    CAST(step_customer_id.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(step_customer_id.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_29ZP73&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;N_OTHER&quot;
+  FROM step_customer_id_2__w9 AS step_customer_id
+  LEFT JOIN &quot;_fm_isolated_C_QUERY__w1&quot; AS &quot;source_C_QUERY&quot;
+    ON &quot;source_C_QUERY&quot;.&quot;ID&quot; = step_customer_id.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_customer_id.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;C&quot; AS &quot;C&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_OTHER&quot; AS &quot;N_OTHER&quot;,
+    CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_9EVWBX&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;N_ALL_PROMOS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), step_not_exists__w0 AS (
+  SELECT
+    CAST(COALESCE(prev.&quot;N_OTHER&quot;, CAST(0 AS Nullable(Int64))) = CAST(0 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;NOT_EXISTS&quot;,
+    CAST(prev.&quot;C&quot;.&quot;region&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TMUVZ&quot; AS &quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;N_ALL_PROMOS&quot; AS &quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot; AS &quot;N_OTHER&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), CTE_6_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;UNNAMED_FEATURE_2G5PH2&quot; AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+    &quot;UNNAMED_FEATURE_243BY2&quot;
+  FROM (
+    SELECT
+      _fm_fa_q.&quot;UNNAMED_FEATURE_2G5PH2&quot; AS &quot;UNNAMED_FEATURE_2G5PH2&quot;,
+      CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_243BY2&quot;
+    FROM step_promo_id_3__w12 AS step_promo_id
+    JOIN &quot;_fm_isolated_P_QUERY_2__w15&quot; AS &quot;P&quot;
+      ON &quot;P&quot;.&quot;ID&quot; = step_promo_id.&quot;PROMO_ID&quot;
+    INNER JOIN (
+      SELECT DISTINCT
+        CAST(prev.&quot;C&quot;.&quot;region&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2G5PH2&quot;
+      FROM CTE_3__w0 AS prev
+    ) AS _fm_fa_q
+      ON CAST(&quot;P&quot;.&quot;final_row__region&quot; AS Nullable(String)) = _fm_fa_q.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+    WHERE
+      (
+        CAST(&quot;P&quot;.&quot;final_row__region&quot; AS Nullable(String)) = _fm_fa_q.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+        AND (
+          CAST(&quot;P&quot;.&quot;final_row__pct&quot; AS Nullable(Int64)) &gt; CAST(4 AS Nullable(Int64))
+        )
+      )
+    GROUP BY
+      _fm_fa_q.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+  ) AS _fm_fa_v
+), step_in_hot__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN CAST(0 AS Nullable(Int64))
+      ELSE COALESCE(COALESCE(base_agg.&quot;UNNAMED_FEATURE_243BY2&quot;, 0), CAST(0 AS Nullable(Int64)))
+    END &gt; CAST(0 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;IN_HOT&quot;,
+    prev.&quot;BEST_PCT&quot; AS &quot;BEST_PCT&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;NOT_EXISTS&quot; AS &quot;NOT_EXISTS&quot;,
+    prev.&quot;N_ALL_PROMOS&quot; AS &quot;N_ALL_PROMOS&quot;,
+    prev.&quot;N_OTHER&quot; AS &quot;N_OTHER&quot;
+  FROM step_not_exists__w0 AS prev
+  LEFT JOIN CTE_6_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_2G5PH2&quot; = base_agg.&quot;UNNAMED_FEATURE_2G5PH2&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;N_OTHER&quot;,
+  &quot;NOT_EXISTS&quot;,
+  &quot;IN_HOT&quot;,
+  &quot;N_ALL_PROMOS&quot;,
+  &quot;BEST_PCT&quot;
+FROM step_in_hot__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_c_query__w5&quot; as (
+  select
+    *,
+    &quot;signup&quot; as &quot;final_row__signup&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;signup&quot; as date) as &quot;signup&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) as _source_1(&quot;id&quot;, &quot;region&quot;, &quot;signup&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_o_query__w5&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;ordered_at&quot; as &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;ordered_at&quot; as date) as &quot;ordered_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;2024-01-15&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;2024-02-20&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2024-01-05&#x27;)) as _source_2(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;ordered_at&quot;)
+  ) as _wrapped_2
+), &quot;_fm_isolated_c_query_2__w6&quot; as (
+  select
+    *,
+    &quot;region&quot; as &quot;final_row__region&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;signup&quot; as date) as &quot;signup&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) as _source_3(&quot;id&quot;, &quot;region&quot;, &quot;signup&quot;)
+  ) as _wrapped_3
+), &quot;_fm_isolated_p_query__w6&quot; as (
+  select
+    *,
+    &quot;region&quot; as &quot;final_row__region&quot;,
+    &quot;pct&quot; as &quot;final_row__pct&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;starts&quot; as date) as &quot;starts&quot;,
+      cast(&quot;ends&quot; as date) as &quot;ends&quot;,
+      cast(&quot;pct&quot; as bigint) as &quot;pct&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) as _source_4(&quot;id&quot;, &quot;region&quot;, &quot;starts&quot;, &quot;ends&quot;, &quot;pct&quot;)
+  ) as _wrapped_4
+), &quot;_fm_isolated_c_query_3__w7&quot; as (
+  select
+    *,
+    &quot;signup&quot; as &quot;final_row__signup&quot;,
+    &quot;region&quot; as &quot;final_row__region&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;signup&quot; as date) as &quot;signup&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-03-01&#x27;)) as _source_5(&quot;id&quot;, &quot;region&quot;, &quot;signup&quot;)
+  ) as _wrapped_5
+), &quot;_fm_isolated_p_query_2__w7&quot; as (
+  select
+    *,
+    &quot;region&quot; as &quot;final_row__region&quot;,
+    &quot;pct&quot; as &quot;final_row__pct&quot;,
+    &quot;starts&quot; as &quot;final_row__starts&quot;,
+    &quot;ends&quot; as &quot;final_row__ends&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;starts&quot; as date) as &quot;starts&quot;,
+      cast(&quot;ends&quot; as date) as &quot;ends&quot;,
+      cast(&quot;pct&quot; as bigint) as &quot;pct&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;EU&#x27;, &#x27;2024-01-01&#x27;, &#x27;2024-01-31&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;, &#x27;2024-02-01&#x27;, &#x27;2024-02-28&#x27;, &#x27;5&#x27;),
+      (&#x27;3&#x27;, &#x27;EU&#x27;, &#x27;2024-01-10&#x27;, &#x27;2024-01-20&#x27;, &#x27;3&#x27;)) as _source_6(&quot;id&quot;, &quot;region&quot;, &quot;starts&quot;, &quot;ends&quot;, &quot;pct&quot;)
+  ) as _wrapped_6
+), step_customer_id_2__w8 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;customer_id&quot;
+  ) as t_1
+), step_promo_id__w11 as (
+  select
+    cast(&quot;promo_id&quot; as bigint) as &quot;promo_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;promo_id&quot;
+  ) as t_4
+), source_external_with_bindings_m7qhehc6__w1 as (
+  select
+    source_unnamed_2b38y4jj_1.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_c_query&quot;.&quot;final_row__signup&quot; as &quot;unnamed_feature_92zy2p&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_x9e5dg&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__ordered_at&quot; as &quot;unnamed_feature_2b1nsg&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2zspbr&quot;
+  from (
+    select distinct
+      &quot;customer_id&quot;
+    from step_customer_id_2__w8 as step_customer_id
+  ) as source_unnamed_2b38y4jj_1
+  cross join (
+    select distinct
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint))) as &quot;order_id&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_2739xu2w&quot;
+  left join &quot;_fm_isolated_c_query__w5&quot; as &quot;source_c_query&quot;
+    on &quot;source_c_query&quot;.&quot;id&quot; = source_unnamed_2b38y4jj_1.&quot;customer_id&quot;
+  left join &quot;_fm_isolated_o_query__w5&quot; as &quot;source_o_query&quot;
+    on &quot;source_o_query&quot;.&quot;id&quot; = &quot;source_unnamed_2739xu2w&quot;.&quot;order_id&quot;
+), source_external_with_bindings_2y2xtmhj__w2 as (
+  select
+    source_unnamed_2b38y4jj_2.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_c_query&quot;.&quot;final_row__region&quot; as &quot;unnamed_feature_2g5ph2&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__region&quot; as &quot;unnamed_feature_38p9z3&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__pct&quot; as &quot;unnamed_feature_kq17h8&quot;
+  from (
+    select distinct
+      &quot;customer_id&quot;
+    from step_customer_id_2__w8 as step_customer_id
+  ) as source_unnamed_2b38y4jj_2
+  cross join (
+    select distinct
+      &quot;promo_id&quot;
+    from step_promo_id__w11
+  ) as source_unnamed_ef56y575_1
+  left join &quot;_fm_isolated_c_query_2__w6&quot; as &quot;source_c_query&quot;
+    on &quot;source_c_query&quot;.&quot;id&quot; = source_unnamed_2b38y4jj_2.&quot;customer_id&quot;
+  left join &quot;_fm_isolated_p_query__w6&quot; as &quot;source_p_query&quot;
+    on &quot;source_p_query&quot;.&quot;id&quot; = source_unnamed_ef56y575_1.&quot;promo_id&quot;
+), source_external_with_bindings_uarjm4cx__w3 as (
+  select
+    source_unnamed_2b38y4jj_3.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    source_unnamed_ef56y575_2.&quot;promo_id&quot; as &quot;promo_id&quot;
+  from (
+    select distinct
+      &quot;customer_id&quot;
+    from step_customer_id_2__w8 as step_customer_id
+  ) as source_unnamed_2b38y4jj_3
+  cross join (
+    select distinct
+      &quot;promo_id&quot;
+    from step_promo_id__w11 as step_promo_id
+  ) as source_unnamed_ef56y575_2
+), source_external_with_bindings_2ejaehw3__w4 as (
+  select
+    source_unnamed_2b38y4jj_4.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_c_query&quot;.&quot;final_row__signup&quot; as &quot;unnamed_feature_92zy2p&quot;,
+    &quot;source_c_query&quot;.&quot;final_row__region&quot; as &quot;unnamed_feature_2g5ph2&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__region&quot; as &quot;unnamed_feature_38p9z3&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__pct&quot; as &quot;unnamed_feature_kq17h8&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__starts&quot; as &quot;unnamed_feature_22p6va&quot;,
+    &quot;source_p_query&quot;.&quot;final_row__ends&quot; as &quot;unnamed_feature_27chy3&quot;
+  from (
+    select distinct
+      &quot;customer_id&quot;
+    from step_customer_id_2__w8 as step_customer_id
+  ) as source_unnamed_2b38y4jj_4
+  cross join (
+    select distinct
+      &quot;promo_id&quot;
+    from step_promo_id__w11 as step_promo_id
+  ) as source_unnamed_ef56y575_3
+  left join &quot;_fm_isolated_c_query_3__w7&quot; as &quot;source_c_query&quot;
+    on &quot;source_c_query&quot;.&quot;id&quot; = source_unnamed_2b38y4jj_4.&quot;customer_id&quot;
+  left join &quot;_fm_isolated_p_query_2__w7&quot; as &quot;source_p_query&quot;
+    on &quot;source_p_query&quot;.&quot;id&quot; = source_unnamed_ef56y575_3.&quot;promo_id&quot;
+), cte_3_aggregation__w1 as (
+  select
+    &quot;customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_29zp73&quot;
+  from source_external_with_bindings_m7qhehc6__w1
+  where
+    (
+      (
+        &quot;unnamed_feature_x9e5dg&quot; &lt;&gt; &quot;customer_id&quot;
+        and &quot;unnamed_feature_2b1nsg&quot; &gt; &quot;unnamed_feature_92zy2p&quot;
+      )
+      and &quot;unnamed_feature_2zspbr&quot; &gt; cast(40 as bigint)
+    )
+  group by
+    &quot;customer_id&quot;
+), cte_3_aggregation_2__w2 as (
+  select
+    &quot;customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_243by2&quot;
+  from source_external_with_bindings_2y2xtmhj__w2
+  where
+    (
+      (&quot;unnamed_feature_38p9z3&quot; = &quot;unnamed_feature_2g5ph2&quot;)
+      and &quot;unnamed_feature_kq17h8&quot; &gt; cast(4 as bigint)
+    )
+  group by
+    &quot;customer_id&quot;
+), cte_3_aggregation_3__w3 as (
+  select
+    &quot;customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_9evwbx&quot;
+  from source_external_with_bindings_uarjm4cx__w3
+  where
+    (
+      (&quot;promo_id&quot; is not null) and (&quot;customer_id&quot; is not null)
+    )
+  group by
+    &quot;customer_id&quot;
+), cte_3_aggregation_4__w4 as (
+  select
+    &quot;customer_id&quot;,
+    cast(max(&quot;unnamed_feature_kq17h8&quot;) as bigint) as &quot;unnamed_feature_2tmuvz&quot;
+  from source_external_with_bindings_2ejaehw3__w4
+  where
+    (
+      (&quot;unnamed_feature_38p9z3&quot; = &quot;unnamed_feature_2g5ph2&quot;)
+      and &quot;unnamed_feature_92zy2p&quot; &gt;= &quot;unnamed_feature_22p6va&quot;
+      and &quot;unnamed_feature_92zy2p&quot; &lt;= &quot;unnamed_feature_27chy3&quot;
+    )
+  group by
+    &quot;customer_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_29zp73&quot;
+  from cte_3_aggregation__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_243by2&quot;
+  from cte_3_aggregation_2__w2 as cte_3_aggregation
+), cte_4_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_9evwbx&quot;
+  from cte_3_aggregation_3__w3 as cte_3_aggregation
+), cte_5_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_2tmuvz&quot;
+  from cte_3_aggregation_4__w4 as cte_3_aggregation
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_29zp73&quot;, 0)
+    end as &quot;n_other&quot;
+  from step_customer_id_2__w8 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;n_other&quot; as &quot;n_other&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_243by2&quot;, 0)
+    end as &quot;unnamed_feature_xqu29d&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+), cte_4__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;n_other&quot; as &quot;n_other&quot;,
+    prev.&quot;unnamed_feature_xqu29d&quot; as &quot;unnamed_feature_xqu29d&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_9evwbx&quot;, 0)
+    end as &quot;n_all_promos&quot;
+  from cte_3__w0 as prev
+  left join cte_4_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+), cte_5__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;n_all_promos&quot; as &quot;n_all_promos&quot;,
+    prev.&quot;n_other&quot; as &quot;n_other&quot;,
+    prev.&quot;unnamed_feature_xqu29d&quot; as &quot;unnamed_feature_xqu29d&quot;,
+    base_agg.&quot;unnamed_feature_2tmuvz&quot; as &quot;best_pct&quot;
+  from cte_4__w0 as prev
+  left join cte_5_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;n_other&quot;,
+  coalesce(&quot;n_other&quot;, cast(0 as bigint)) = cast(0 as bigint) as &quot;not_exists&quot;,
+  coalesce(&quot;unnamed_feature_xqu29d&quot;, cast(0 as bigint)) &gt; cast(0 as bigint) as &quot;in_hot&quot;,
+  &quot;n_all_promos&quot;,
+  &quot;best_pct&quot;
+from cte_5__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

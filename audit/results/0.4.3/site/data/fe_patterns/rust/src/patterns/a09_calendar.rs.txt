@@ -1,0 +1,21 @@
+use crate::prelude::*;
+
+pub(crate) async fn a09_calendar(r: &Reads) -> Value {
+    let user = r.user().await;
+    let local_ts = user
+        .as_ref()
+        .and_then(|u| u.utc_offset_minutes)
+        .map(|m| r.ts() + Duration::minutes(m));
+    let country = user.as_ref().and_then(|u| u.country.clone());
+    // BOOL_OR over no rows is FALSE in FeatureQL; a NULL country or day matches no row
+    let holiday: Option<bool> = match (local_ts, &country) {
+        (Some(local), Some(country)) => {
+            let day: NaiveDate = local.date();
+            r.pg.one("holiday", &[country, &day])
+                .await
+                .and_then(|row| row.get(0))
+        }
+        _ => Some(false),
+    };
+    json!({ "local_hour": local_ts.map(|t| t.hour()), "is_holiday": holiday })
+}

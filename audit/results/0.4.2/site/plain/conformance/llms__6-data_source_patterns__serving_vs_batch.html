@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serving vs batch (llms/6-data_source_patterns/serving_vs_batch.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Data source patterns · <code>llms/6-data_source_patterns/serving_vs_batch.slt</code></p><h1>Serving vs batch</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/serving_vs_batch.md">https://docs.featuremesh.com/llms/serving_vs_batch.md</a>. 2 snippets.</p><ul><li><a href="#help_serving_known_keys">help_serving_known_keys</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_batch_population_scan">help_batch_population_scan</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_serving_known_keys"><h2>help_serving_known_keys</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/serving_vs_batch.slt#001.help_serving_known_keys</code>; tags: feature_engineering, serving</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    orders := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        amount DOUBLE
+        FROM CSV(
+            customer_id,amount
+            42,100
+            43,50
+            44,200
+        )
+    ),
+    order_rows := customer_id.RELATED(
+        ARRAY_AGG(ROW(orders[amount] AS amount)) GROUP BY (orders[customer_id])
+    ),
+    total_spend := order_rows.TRANSFORM(RETURN SUM(amount)).UNWRAP_ONE()
+RETURN
+    customer_id,
+    total_spend
+FOR
+    customer_id := BIND_VALUES(ARRAY(42, 43, 44))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>TOTAL_SPEND <span class=muted>DATE</span></th></tr><tr><td>42</td><td>100.0</td></tr><tr><td>43</td><td>50.0</td></tr><tr><td>44</td><td>200.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;42&#x27;, &#x27;100&#x27;),
+      (&#x27;43&#x27;, &#x27;50&#x27;),
+      (&#x27;44&#x27;, &#x27;200&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_wbsjg889__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(42 AS BIGINT), CAST(43 AS BIGINT), CAST(44 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w3 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_wbsjg889__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+      FROM step_customer_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_WBSJG889&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;CUSTOMER_ID&quot; = &quot;source_UNNAMED_WBSJG889&quot;.&quot;CUSTOMER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM step_customer_id__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;AMOUNT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;AMOUNT&quot;
+    END AS &quot;final_row__amount&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;42&#x27;, &#x27;100&#x27;),
+      (&#x27;43&#x27;, &#x27;50&#x27;),
+      (&#x27;44&#x27;, &#x27;200&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_wbsjg889__w3 AS (
+  SELECT
+    CAST(t_2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(42 AS BIGINT)),
+    (CAST(43 AS BIGINT)),
+    (CAST(44 AS BIGINT))) AS t_2(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_wbsjg889__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+      FROM step_customer_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_WBSJG889&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;CUSTOMER_ID&quot; = &quot;source_UNNAMED_WBSJG889&quot;.&quot;CUSTOMER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM step_customer_id__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;amount&quot;) OR IS_INFINITE(&quot;amount&quot;) THEN NULL ELSE &quot;amount&quot; END AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;42&#x27;, &#x27;100&#x27;),
+      (&#x27;43&#x27;, &#x27;50&#x27;),
+      (&#x27;44&#x27;, &#x27;200&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_wbsjg889__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(42 AS BIGINT), CAST(43 AS BIGINT), CAST(44 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w3 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_wbsjg889__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+      FROM step_customer_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_WBSJG889&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;CUSTOMER_ID&quot; = &quot;source_UNNAMED_WBSJG889&quot;.&quot;CUSTOMER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM step_customer_id__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__amount&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;42&#x27;, &#x27;100&#x27;), tuple(&#x27;43&#x27;, &#x27;50&#x27;), tuple(&#x27;44&#x27;, &#x27;200&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_wbsjg889__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(42 AS Nullable(Int64)),
+          CAST(43 AS Nullable(Int64)),
+          CAST(44 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), keys_unnamed_wbsjg889__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(42 AS Nullable(Int64)),
+          CAST(43 AS Nullable(Int64)),
+          CAST(44 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), step_customer_id__w3 AS (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_wbsjg889__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(toNullable(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(toNullable(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+      FROM step_customer_id__w3
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_WBSJG889&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w2&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;CUSTOMER_ID&quot; = &quot;source_UNNAMED_WBSJG889&quot;.&quot;CUSTOMER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM keys_unnamed_wbsjg889__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_wbsjg889__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM CTE_2__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_orders_query__w2&quot; as (
+  select
+    *,
+    case when isnan(&quot;amount&quot;) or isinf(&quot;amount&quot;) then null else &quot;amount&quot; end as &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;42&#x27;, &#x27;100&#x27;),
+      (&#x27;43&#x27;, &#x27;50&#x27;),
+      (&#x27;44&#x27;, &#x27;200&#x27;)) as _source(&quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), keys_unnamed_wbsjg889__w3 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(42 as bigint), cast(43 as bigint), cast(44 as bigint))) as &quot;customer_id&quot;
+  ) as t_1
+), step_customer_id__w3 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_wbsjg889__w3
+), source_external_with_bindings_5z75s1j6__w1 as (
+  select
+    &quot;source_orders_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2dg4dt&quot;, /*  */
+    &quot;source_orders_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_6kxnam&quot;,
+    &quot;source_unnamed_wbsjg889&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;customer_id&quot; as &quot;customer_id&quot;
+      from step_customer_id__w3
+    ) as _distinct_keys
+  ) as &quot;source_unnamed_wbsjg889&quot;
+  left join &quot;_fm_isolated_orders_query__w2&quot; as &quot;source_orders_query&quot;
+    on &quot;source_orders_query&quot;.&quot;customer_id&quot; = &quot;source_unnamed_wbsjg889&quot;.&quot;customer_id&quot;
+), step_customer_id__w1 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;unnamed_feature_2dg4dt&quot; as double) as &quot;unnamed_feature_2dg4dt&quot;,
+    cast(&quot;unnamed_feature_6kxnam&quot; as bigint) as &quot;unnamed_feature_6kxnam&quot;
+  from source_external_with_bindings_5z75s1j6__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot; as &quot;unnamed_feature_6kxnam&quot;,
+    case
+      when isnan(cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double))
+      or isinf(cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double)
+    end as &quot;unnamed_feature_rf2bzg9xym&quot;
+  from step_customer_id__w1
+  group by
+    &quot;unnamed_feature_6kxnam&quot;
+), cte_2__w1 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot;,
+    &quot;unnamed_feature_rf2bzg9xym&quot;
+  from cte_2_aggregation__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot; as &quot;unnamed_feature_6kxnam&quot;,
+    &quot;unnamed_feature_rf2bzg9xym&quot; as &quot;unnamed_feature_rf2bzg9xym&quot;
+  from cte_2__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_rf2bzg9xym&quot; as &quot;total_spend&quot;
+  from step_customer_id__w3 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_6kxnam&quot;
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;total_spend&quot; as &quot;total_spend&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_batch_population_scan"><h2>help_batch_population_scan</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/serving_vs_batch.slt#002.help_batch_population_scan</code>; tags: batch_analytics, subsample_keys</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    dim := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        country VARCHAR
+        FROM CSV(
+            customer_id,country
+            1,US
+            2,US
+            3,FR
+        )
+    ),
+    orders_keys := ENTITY(),
+    orders_key := INPUT(BIGINT#orders_keys),
+    orders := INLINE_COLUMNS(
+        orders_key BIGINT#orders_keys BIND TO orders_key,
+        customer_id BIGINT,
+        amount DOUBLE
+        FROM CSV(
+            orders_key,customer_id,amount
+            1,1,500
+            2,1,600
+            3,2,100
+            4,3,2000
+        )
+    ),
+    customer_country := dim[country],
+    order_rows := customer_id.RELATED(
+        ARRAY_AGG(ROW(orders[amount] AS amount)) GROUP BY (orders[customer_id])
+    ),
+    total_spend := order_rows.TRANSFORM(RETURN SUM(amount)).UNWRAP_ONE()
+RETURN
+    customer_id,
+    customer_country,
+    total_spend
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED orders_key := BIND_VALUES(ARRAY(1, 2, 3, 4))
+WHERE total_spend &gt;.0 1000e0
+ORDER BY total_spend DESC
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>CUSTOMER_COUNTRY <span class=muted>VARCHAR</span></th><th>TOTAL_SPEND <span class=muted>DATE</span></th></tr><tr><td>3</td><td>FR</td><td>2000.0</td></tr><tr><td>1</td><td>US</td><td>1100.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;500&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;600&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;100&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;2000&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2a3zqner__w5 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDERS_KEY&quot;)
+), &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS TEXT) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;US&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;),
+      (&#x27;3&#x27;, &#x27;FR&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_edc464nn__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_orders_key__w5 AS (
+  SELECT
+    CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+  FROM keys_unnamed_2a3zqner__w5
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDERS_KEY&quot; AS &quot;ORDERS_KEY&quot;
+      FROM step_orders_key__w5
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_2A3ZQNER&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2A3ZQNER&quot;.&quot;ORDERS_KEY&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w2
+), step_unnamed_feature_26agrd__w0 AS (
+  SELECT
+    CASE
+      WHEN TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) IS NULL
+      OR TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0)) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) &gt; TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0))
+    END AS &quot;UNNAMED_FEATURE_26AGRD&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) AS &quot;CUSTOMER_COUNTRY&quot;,
+    CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM keys_unnamed_edc464nn__w3
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+  WHERE
+    CASE
+      WHEN TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) IS NULL
+      OR TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0)) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) &gt; TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0))
+    END
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;CUSTOMER_COUNTRY&quot; AS &quot;CUSTOMER_COUNTRY&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM step_unnamed_feature_26agrd__w0
+ORDER BY
+  &quot;TOTAL_SPEND&quot; DESC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;AMOUNT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;AMOUNT&quot;
+    END AS &quot;final_row__amount&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;500&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;600&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;100&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;2000&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2a3zqner__w5 AS (
+  SELECT
+    CAST(t_2.&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT))) AS t_2(&quot;ORDERS_KEY&quot;)
+), &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;COUNTRY&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;US&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;),
+      (&#x27;3&#x27;, &#x27;FR&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_edc464nn__w3 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_orders_key__w5 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+  FROM keys_unnamed_2a3zqner__w5
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDERS_KEY&quot; AS &quot;ORDERS_KEY&quot;
+      FROM step_orders_key__w5
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_2A3ZQNER&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2A3ZQNER&quot;.&quot;ORDERS_KEY&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w2
+), step_unnamed_feature_26agrd__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN ABS(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;) &lt; 1e38
+        THEN CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0))
+      END IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)) &lt; 1e38
+        THEN CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 0))
+      END IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN ABS(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;) &lt; 1e38
+        THEN CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0))
+      END &gt; CASE
+        WHEN ABS(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)) &lt; 1e38
+        THEN CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 0))
+      END
+    END AS &quot;UNNAMED_FEATURE_26AGRD&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;CUSTOMER_COUNTRY&quot;,
+    CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM keys_unnamed_edc464nn__w3
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+  WHERE
+    CASE
+      WHEN CASE
+        WHEN ABS(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;) &lt; 1e38
+        THEN CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0))
+      END IS NULL
+      OR CASE
+        WHEN ABS(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)) &lt; 1e38
+        THEN CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 0))
+      END IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN ABS(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;) &lt; 1e38
+        THEN CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0))
+      END &gt; CASE
+        WHEN ABS(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION)) &lt; 1e38
+        THEN CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE PRECISION) AS DECIMAL(38, 0))
+      END
+    END
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;CUSTOMER_COUNTRY&quot; AS &quot;CUSTOMER_COUNTRY&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM step_unnamed_feature_26agrd__w0
+ORDER BY
+  &quot;TOTAL_SPEND&quot; DESC NULLS LAST</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;amount&quot;) OR IS_INFINITE(&quot;amount&quot;) THEN NULL ELSE &quot;amount&quot; END AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;500&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;600&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;100&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;2000&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2a3zqner__w5 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDERS_KEY&quot;)
+), &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;US&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;),
+      (&#x27;3&#x27;, &#x27;FR&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_edc464nn__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_orders_key__w5 AS (
+  SELECT
+    CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+  FROM keys_unnamed_2a3zqner__w5
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDERS_KEY&quot; AS &quot;ORDERS_KEY&quot;
+      FROM step_orders_key__w5
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_2A3ZQNER&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2A3ZQNER&quot;.&quot;ORDERS_KEY&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w2
+), step_unnamed_feature_26agrd__w0 AS (
+  SELECT
+    CASE
+      WHEN TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) IS NULL
+      OR TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0)) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) &gt; TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0))
+    END AS &quot;UNNAMED_FEATURE_26AGRD&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;CUSTOMER_COUNTRY&quot;,
+    CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM keys_unnamed_edc464nn__w3
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_edc464nn__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+  WHERE
+    CASE
+      WHEN TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) IS NULL
+      OR TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0)) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS DOUBLE)
+      ELSE TRY_CAST(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS DECIMAL(38, 0)) &gt; TRY_CAST(CAST(&#x27;1000.0&#x27; AS DOUBLE) AS DECIMAL(38, 0))
+    END
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;CUSTOMER_COUNTRY&quot; AS &quot;CUSTOMER_COUNTRY&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM step_unnamed_feature_26agrd__w0
+ORDER BY
+  &quot;TOTAL_SPEND&quot; DESC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__amount&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDERS_KEY&quot; AS Nullable(Int64)) AS &quot;ORDERS_KEY&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDERS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;500&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;600&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;3&#x27;, &#x27;2000&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_2a3zqner__w5 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDERS_KEY&quot;
+  ) AS t_2
+), &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;COUNTRY&quot;) AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;COUNTRY&quot; AS Nullable(String)) AS &quot;COUNTRY&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;COUNTRY&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;US&#x27;), tuple(&#x27;2&#x27;, &#x27;US&#x27;), tuple(&#x27;3&#x27;, &#x27;FR&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_orders_key__w5 AS (
+  SELECT
+    CAST(keys_unnamed_2a3zqner__w5.&quot;ORDERS_KEY&quot; AS Nullable(Int64)) AS &quot;ORDERS_KEY&quot;
+  FROM keys_unnamed_2a3zqner__w5
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(toNullable(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(toNullable(CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDERS_KEY&quot; AS &quot;ORDERS_KEY&quot;
+      FROM step_orders_key__w5
+    ) AS _distinct_keys
+  ) AS &quot;source_UNNAMED_2A3ZQNER&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;source_ORDERS_QUERY&quot;
+    ON &quot;source_ORDERS_QUERY&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2A3ZQNER&quot;.&quot;ORDERS_KEY&quot;
+  GROUP BY
+    CAST(&quot;source_ORDERS_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_6KXNAM&quot; AS &quot;UNNAMED_FEATURE_6KXNAM&quot;,
+    &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;
+  FROM CTE_2__w2
+), step_unnamed_feature_26agrd__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN toDecimal128OrNull(toString(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;), 0) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;1000.0&#x27; AS Nullable(Float64))), 0) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS Nullable(Float64))
+      ELSE toDecimal128OrNull(toString(ROUND(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;, 0)), 0) &gt; toDecimal128OrNull(toString(ROUND(CAST(&#x27;1000.0&#x27; AS Nullable(Float64)), 0)), 0)
+    END AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_26AGRD&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__country&quot; AS Nullable(String)) AS &quot;CUSTOMER_COUNTRY&quot;,
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; AS &quot;TOTAL_SPEND&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_6KXNAM&quot;
+  WHERE
+    CASE
+      WHEN toDecimal128OrNull(toString(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;), 0) IS NULL
+      OR toDecimal128OrNull(toString(CAST(&#x27;1000.0&#x27; AS Nullable(Float64))), 0) IS NULL
+      THEN base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot; &gt; CAST(&#x27;1000.0&#x27; AS Nullable(Float64))
+      ELSE toDecimal128OrNull(toString(ROUND(base_agg.&quot;UNNAMED_FEATURE_RF2BZG9XYM&quot;, 0)), 0) &gt; toDecimal128OrNull(toString(ROUND(CAST(&#x27;1000.0&#x27; AS Nullable(Float64)), 0)), 0)
+    END
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;CUSTOMER_COUNTRY&quot; AS &quot;CUSTOMER_COUNTRY&quot;,
+  &quot;TOTAL_SPEND&quot; AS &quot;TOTAL_SPEND&quot;
+FROM step_unnamed_feature_26agrd__w0
+ORDER BY
+  &quot;TOTAL_SPEND&quot; DESC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_orders_query__w4&quot; as (
+  select
+    *,
+    case when isnan(&quot;amount&quot;) or isinf(&quot;amount&quot;) then null else &quot;amount&quot; end as &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;orders_key&quot; as bigint) as &quot;orders_key&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;500&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;600&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;100&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;2000&#x27;)) as _source_1(&quot;orders_key&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), keys_unnamed_2a3zqner__w5 as (
+  select
+    &quot;orders_key&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint))
+      ) as &quot;orders_key&quot;
+  ) as t_1
+), &quot;_fm_isolated_dim_query__w1&quot; as (
+  select
+    *,
+    &quot;country&quot; as &quot;final_row__country&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;country&quot; as varchar) as &quot;country&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;US&#x27;),
+      (&#x27;2&#x27;, &#x27;US&#x27;),
+      (&#x27;3&#x27;, &#x27;FR&#x27;)) as _source_2(&quot;customer_id&quot;, &quot;country&quot;)
+  ) as _wrapped_2
+), keys_unnamed_edc464nn__w3 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), step_orders_key__w5 as (
+  select
+    cast(&quot;orders_key&quot; as bigint) as &quot;orders_key&quot;
+  from keys_unnamed_2a3zqner__w5
+), step_customer_id__w3 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_edc464nn__w3
+), source_external_with_bindings_5z75s1j6__w2 as (
+  select
+    &quot;source_unnamed_2a3zqner&quot;.&quot;orders_key&quot; as &quot;orders_key&quot;, /*  */
+    &quot;source_orders_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2dg4dt&quot;,
+    &quot;source_orders_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_6kxnam&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;orders_key&quot; as &quot;orders_key&quot;
+      from step_orders_key__w5
+    ) as _distinct_keys
+  ) as &quot;source_unnamed_2a3zqner&quot;
+  left join &quot;_fm_isolated_orders_query__w4&quot; as &quot;source_orders_query&quot;
+    on &quot;source_orders_query&quot;.&quot;orders_key&quot; = &quot;source_unnamed_2a3zqner&quot;.&quot;orders_key&quot;
+), source_external_with_bindings_yja7jggp__w0 as (
+  select
+    &quot;source_unnamed_edc464nn&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_dim_query&quot;.&quot;final_row__country&quot; as &quot;customer_country&quot;
+  from (
+    select
+      &quot;customer_id&quot; as &quot;customer_id&quot;
+    from step_customer_id__w3
+  ) as &quot;source_unnamed_edc464nn&quot;
+  left join &quot;_fm_isolated_dim_query__w1&quot; as &quot;source_dim_query&quot;
+    on &quot;source_dim_query&quot;.&quot;customer_id&quot; = &quot;source_unnamed_edc464nn&quot;.&quot;customer_id&quot;
+), step_orders_key__w2 as (
+  select
+    cast(&quot;orders_key&quot; as bigint) as &quot;orders_key&quot;,
+    cast(&quot;unnamed_feature_2dg4dt&quot; as double) as &quot;unnamed_feature_2dg4dt&quot;,
+    cast(&quot;unnamed_feature_6kxnam&quot; as bigint) as &quot;unnamed_feature_6kxnam&quot;
+  from source_external_with_bindings_5z75s1j6__w2
+), step_customer_country__w0 as (
+  select
+    cast(&quot;customer_country&quot; as varchar) as &quot;customer_country&quot;,
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from source_external_with_bindings_yja7jggp__w0
+), cte_2_aggregation__w2 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot; as &quot;unnamed_feature_6kxnam&quot;,
+    case
+      when isnan(cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double))
+      or isinf(cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORDERS[amount]) GROUP BY (ORDERS[customer_id]). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;unnamed_feature_2dg4dt&quot;) as double)
+    end as &quot;unnamed_feature_rf2bzg9xym&quot;
+  from step_orders_key__w2
+  group by
+    &quot;unnamed_feature_6kxnam&quot;
+), cte_2__w2 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot;,
+    &quot;unnamed_feature_rf2bzg9xym&quot;
+  from cte_2_aggregation__w2
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_6kxnam&quot; as &quot;unnamed_feature_6kxnam&quot;,
+    &quot;unnamed_feature_rf2bzg9xym&quot; as &quot;unnamed_feature_rf2bzg9xym&quot;
+  from cte_2__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_country&quot; as &quot;customer_country&quot;,
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_rf2bzg9xym&quot; as &quot;total_spend&quot;
+  from step_customer_country__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_6kxnam&quot;
+), cte_2_kept__w0 as (
+  select
+    &quot;customer_country&quot;,
+    &quot;customer_id&quot;,
+    &quot;total_spend&quot;
+  from cte_2__w0
+  where
+    case
+      when try_cast(&quot;total_spend&quot; as decimal(38, 0)) is null
+      or try_cast(cast(&#x27;1000.0&#x27; as double) as decimal(38, 0)) is null
+      then &quot;total_spend&quot; &gt; cast(&#x27;1000.0&#x27; as double)
+      else try_cast(&quot;total_spend&quot; as decimal(38, 0)) &gt; try_cast(cast(&#x27;1000.0&#x27; as double) as decimal(38, 0))
+    end
+), step_unnamed_feature_26agrd__w0 as (
+  select
+    case
+      when try_cast(&quot;total_spend&quot; as decimal(38, 0)) is null
+      or try_cast(cast(&#x27;1000.0&#x27; as double) as decimal(38, 0)) is null
+      then &quot;total_spend&quot; &gt; cast(&#x27;1000.0&#x27; as double)
+      else try_cast(&quot;total_spend&quot; as decimal(38, 0)) &gt; try_cast(cast(&#x27;1000.0&#x27; as double) as decimal(38, 0))
+    end as &quot;unnamed_feature_26agrd&quot;,
+    &quot;customer_country&quot;,
+    &quot;customer_id&quot;,
+    &quot;total_spend&quot;
+  from cte_2_kept__w0
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;customer_country&quot; as &quot;customer_country&quot;,
+  &quot;total_spend&quot; as &quot;total_spend&quot;
+from step_unnamed_feature_26agrd__w0
+order by
+  &quot;total_spend&quot; desc nulls last
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

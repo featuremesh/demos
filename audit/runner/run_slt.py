@@ -8,7 +8,13 @@ query helpers of the demos (`jupyter/libs/helpers/utils_db.py`). Connection sett
 
     python run_slt.py --lock ../lock/0.4.1/selection.json --backend duckdb --out raw/duckdb.jsonl
         [--suite correctness|tpch] [--names a,b,c | --sample 50 --seed 1] [--workers 8]
-        [--sf 1]
+        [--sf 1] [--featuremeshd-host http://host.docker.internal:10090]
+
+`--backend featuremeshd` serves the snippets through featuremeshd, the Rust serving runtime, instead
+of the embedded one. featuremeshd loads its statements only from the managed registry, so this
+backend translates and deploys there, with the project token in AUDIT_FEATUREMESHD_TOKEN (the one
+featuremeshd was started with): the one part of the audit that needs a managed account. The managed
+registry caps the queries in flight per project, so keep --workers low (3).
 
 Output: one JSON line per result row of the harness (status, pass_kind, name, file, backend,
 message, depends, bench, sql), the input of `tools/audit_results.py export|verify` and
@@ -45,6 +51,7 @@ TARGETS = {
     "trino": "trino",
     "clickhouse": "clickhouse",
     "serving": "serving",
+    "featuremeshd": "serving",
     "mysql": "mysql",
     "mariadb": "mysql/mariadb",
     "presto": "trino/presto",
@@ -94,10 +101,17 @@ def sql_executor(backend: str):
     return getattr(utils_db, f"query_{backend}")
 
 
-def make_run(backend: str, workers: int, labels: list[str]) -> dict:
+def make_run(backend: str, workers: int, labels: list[str], featuremeshd_host: str) -> dict:
     import featuremesh
 
-    if backend == "serving":
+    if backend == "featuremeshd":
+        featuremesh.set_default("registry", featuremesh.RegistryDeployment.MANAGED)
+        featuremesh.set_default("serving", featuremesh.ServingDeployment.ONPREM)
+        featuremesh.set_default("serving.host", featuremeshd_host)
+        if os.environ.get("AUDIT_REGISTRY_URL"):  # a test registry instead of api.featuremesh.com
+            featuremesh.set_default("managed.host", os.environ["AUDIT_REGISTRY_URL"])
+        client = featuremesh.ServingClient(os.environ["AUDIT_FEATUREMESHD_TOKEN"])
+    elif backend == "serving":
         featuremesh.set_default("serving", featuremesh.ServingDeployment.EMBEDDED)
         client = featuremesh.ServingClient()
     elif backend == "duckdb":
@@ -133,7 +147,11 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--workers", type=int, default=int(1.5 * (os.cpu_count() or 8)))
     ap.add_argument("--sf", default=None, help="bench suites: scale factor (jinja var sf)")
+    ap.add_argument("--featuremeshd-host", default="http://host.docker.internal:10090", help="--backend featuremeshd: its HTTP serving address")
     args = ap.parse_args()
+    if args.backend == "featuremeshd" and not os.environ.get("AUDIT_FEATUREMESHD_TOKEN"):
+        print("--backend featuremeshd needs AUDIT_FEATUREMESHD_TOKEN: the managed registry token featuremeshd syncs from")
+        return 2
 
     lock = json.loads(Path(args.lock).read_text())
     suite = lock["suites"][args.suite]
@@ -155,6 +173,10 @@ def main() -> int:
     where = f"NAME IN ({', '.join(_quote(n) for n in names)})" if names else suite["where"]
 
     labels = list(LABELS)
+    if args.backend == "serving":
+        # Snippets that drive featuremeshd (hook events, TEST SERVING, RECOMPUTE MATERIALIZED VIEW)
+        # skip on embedded serving. featuremesh 0.4.3 adds this label itself; older locks need it here.
+        labels.append("exclude-featuremeshd-only")
     bench = None
     jinja_vars = None
     if suite.get("bench") is not None:
@@ -163,7 +185,8 @@ def main() -> int:
             jinja_vars = {"sf": str(args.sf)}
             # Expected blocks hold the rows of the smallest scale: compare members to the reference instead.
             bench["skip_expected_rows"] = str(args.sf) != suite.get("expected_sf", "")
-    run = make_run(args.backend, args.workers, labels)
+    fetch_client = featuremesh.BatchClient(backend="duckdb")  # the corpus of the installed wheel, before any managed default
+    run = make_run(args.backend, args.workers, labels, args.featuremeshd_host)
     started = time.time()
     results = sltest_multi(
         [run],
@@ -174,7 +197,7 @@ def main() -> int:
         retries=[],
         max_workers=args.workers,
         serving_executors=serving_executors(),
-        fetch_client=featuremesh.BatchClient(backend="duckdb"),
+        fetch_client=fetch_client,
         jinja_vars=jinja_vars,
         bench=bench,
     ).records

@@ -1,0 +1,21 @@
+use crate::prelude::*;
+
+pub(crate) async fn e11_dynamic_key(r: &Reads) -> Value {
+    let mut counts: BTreeMap<Option<i64>, i64> = BTreeMap::new();
+    for t in r.card_window(days(90), NOW).await {
+        *counts.entry(t.merchant_id).or_default() += 1;
+    }
+    // most frequent, then the smallest id
+    let top = counts
+        .iter()
+        .min_by_key(|(m, n)| (-**n, **m))
+        .and_then(|(m, _)| *m);
+    let n_24h = match top {
+        Some(m) => {
+            r.pg.count("merchant_24h", &[&m, &(r.ts() - hours(24)), &r.req.ts])
+                .await
+        }
+        None => 0,
+    };
+    json!({ "top_merchant_90d": top, "top_merchant_n_24h": n_24h })
+}

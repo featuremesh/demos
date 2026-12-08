@@ -1,0 +1,2295 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Historical (docs/3-featureql/6-business_functions/1-historical.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/6-business_functions/1-historical.slt</code></p><h1>Historical</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/business_functions/historical">https://docs.featuremesh.com/docs/featureql/business_functions/historical</a>. 4 snippets.</p><ul><li><a href="#historical_row_at_time">historical_row_at_time</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#historical_row_at_time_type">historical_row_at_time_type</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#historical_rows_at_time">historical_rows_at_time</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#extend_at_time">extend_at_time</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="historical_row_at_time"><h2>historical_row_at_time</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/1-historical.slt#001.historical_row_at_time</code>; tags: scd</p>
+<p>Gates:</p><pre>skipif postgres/risingwave AND exclude-bugs: RisingWave 3.1 cannot unnest the correlated ORDER BY ... LIMIT 1 of ROW_AT_TIME (&#x27;Subquery cannot be unnested&#x27;); rewritten, it runs but gives wrong rows on this data (parked 2026-11-30, risingwave_backend.md)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    point_in_time := INPUT(TIMESTAMP),
+    order_source := EXTERNAL_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        price DECIMAL(10,2),
+        order_status_scd ARRAY(ROW(time_update TIMESTAMP, value VARCHAR))
+        FROM SQL(SELECT * FROM (VALUES
+            (100, 12.51, ARRAY[
+                ROW(TIMESTAMP &#x27;2022-05-05 15:51:48&#x27;, &#x27;DELAYED&#x27;),
+                ROW(TIMESTAMP &#x27;2022-05-05 15:56:01&#x27;, &#x27;CANCELLED&#x27;)
+            ]),
+            (101, 13.20, ARRAY[ROW(TIMESTAMP &#x27;2022-05-05 15:52:06&#x27;, &#x27;DELIVERED&#x27;)]),
+            (102, 15.06, ARRAY[ROW(TIMESTAMP &#x27;2022-05-05 15:57:09&#x27;, &#x27;DELIVERED&#x27;)])
+        ) AS t(order_id, price, order_status_scd))
+    ),
+    order_status_scd := order_source[order_status_scd]
+RETURN
+    order_id,
+    point_in_time,
+    order_status_at_time := ROW_AT_TIME(order_status_scd, point_in_time)[value],
+    order_status_scd
+FOR
+    (order_id, point_in_time) := BIND_VALUES(
+        ARRAY(
+            ROW(100, TIMESTAMP &#x27;2022-05-05 15:50:00&#x27;),
+            ROW(100, TIMESTAMP &#x27;2022-05-05 15:55:00&#x27;),
+            ROW(100, TIMESTAMP &#x27;2022-05-05 16:00:00&#x27;),
+            ROW(101, TIMESTAMP &#x27;2022-05-05 15:50:00&#x27;),
+            ROW(101, TIMESTAMP &#x27;2022-05-05 16:00:00&#x27;)
+        )
+    )
+ORDER BY
+    order_id,
+    point_in_time
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>ORDER_ID <span class=muted>BIGINT</span></th><th>POINT_IN_TIME <span class=muted>TIMESTAMP</span></th><th>ORDER_STATUS_AT_TIME <span class=muted>VARCHAR</span></th><th>ORDER_STATUS_SCD <span class=muted>Q</span></th></tr><tr><td>100</td><td>2022-05-05T15:50:00</td><td>NULL</td><td>[{time_update: 2022-05-05T15:51:48, value: DELAYED}, {time_update: 2022-05-05T15:56:01, value: CANCELLED}]</td></tr><tr><td>100</td><td>2022-05-05T15:55:00</td><td>DELAYED</td><td>[{time_update: 2022-05-05T15:51:48, value: DELAYED}, {time_update: 2022-05-05T15:56:01, value: CANCELLED}]</td></tr><tr><td>100</td><td>2022-05-05T16:00:00</td><td>CANCELLED</td><td>[{time_update: 2022-05-05T15:51:48, value: DELAYED}, {time_update: 2022-05-05T15:56:01, value: CANCELLED}]</td></tr><tr><td>101</td><td>2022-05-05T15:50:00</td><td>NULL</td><td>[{time_update: 2022-05-05T15:52:06, value: DELIVERED}]</td></tr><tr><td>101</td><td>2022-05-05T16:00:00</td><td>DELIVERED</td><td>[{time_update: 2022-05-05T15:52:06, value: DELIVERED}]</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE_2</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+    _source.ORDER_STATUS_SCD AS &quot;ORDER_STATUS_SCD&quot;,
+    CAST(_source.ORDER_STATUS_SCD AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)[]) AS &quot;final_row__order_status_scd&quot;
+  FROM (
+    SELECT
+      *
+    FROM (VALUES
+      (
+        100,
+        12.51,
+        [
+          ROW(CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;DELAYED&#x27;),
+          ROW(CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;CANCELLED&#x27;)
+        ]
+      ),
+      (101, 13.20, [ROW(CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP), &#x27;DELIVERED&#x27;)]),
+      (102, 15.06, [ROW(CAST(&#x27;2022-05-05 15:57:09&#x27; AS TIMESTAMP), &#x27;DELIVERED&#x27;)])) AS t(order_id, price, order_status_scd)
+  ) AS _source
+), step_order_status_at_time__w0 AS (
+  SELECT
+    CAST(CAST(LIST_FILTER(
+      CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_status_scd&quot; AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)[]) AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)[]),
+      LAMBDA _fm_scd : CAST((
+        _bind.&quot;t&quot;[&#x27;field_2&#x27;]
+      ) AS TIMESTAMP(3)) &gt;= _fm_scd.&quot;time_update&quot;
+    )[-1] AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)).&quot;value&quot; AS TEXT) AS &quot;ORDER_STATUS_AT_TIME&quot;,
+    CAST((
+      _bind.&quot;t&quot;[&#x27;field_1&#x27;]
+    ) AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_status_scd&quot; AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)[]) AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)[]) AS &quot;ORDER_STATUS_SCD&quot;,
+    CAST((
+      _bind.&quot;t&quot;[&#x27;field_2&#x27;]
+    ) AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM (
+    SELECT
+      UNNEST(
+        [
+          {&#x27;field_1&#x27;: CAST(100 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(100 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(100 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(101 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(101 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP)}
+        ]
+      ) AS &quot;t&quot;
+  ) AS _bind
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST((
+      _bind.&quot;t&quot;[&#x27;field_1&#x27;]
+    ) AS BIGINT)
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;POINT_IN_TIME&quot;,
+  &quot;ORDER_STATUS_AT_TIME&quot;,
+  &quot;ORDER_STATUS_SCD&quot;
+FROM step_order_status_at_time__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC,
+  &quot;POINT_IN_TIME&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS MATERIALIZED (
+  SELECT
+    *,
+    ARRAY(SELECT
+      JSONB_BUILD_OBJECT(
+        &#x27;time_update&#x27;,
+        CAST(_fm_p0 -&gt;&gt; &#x27;field_1&#x27; AS TIMESTAMP(3)),
+        &#x27;value&#x27;,
+        CAST(_fm_p0 -&gt;&gt; &#x27;field_2&#x27; AS VARCHAR)
+      )
+    FROM UNNEST(&quot;ORDER_STATUS_SCD&quot;) AS _fm_p0) AS &quot;final_row__order_status_scd&quot;
+  FROM (
+    SELECT
+      CAST(_source.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+      _source.PRICE AS &quot;PRICE&quot;,
+      _source.ORDER_STATUS_SCD AS &quot;ORDER_STATUS_SCD&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (
+          100,
+          12.51,
+          ARRAY[
+            JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;field_2&#x27;, &#x27;DELAYED&#x27;),
+            JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;field_2&#x27;, &#x27;CANCELLED&#x27;)
+          ]
+        ),
+        (
+          101,
+          13.20,
+          ARRAY[
+            JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP), &#x27;field_2&#x27;, &#x27;DELIVERED&#x27;)
+          ]
+        ),
+        (
+          102,
+          15.06,
+          ARRAY[
+            JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(&#x27;2022-05-05 15:57:09&#x27; AS TIMESTAMP), &#x27;field_2&#x27;, &#x27;DELIVERED&#x27;)
+          ]
+        )) AS t_2(order_id, price, order_status_scd)
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2jex1u9z__w2 AS (
+  SELECT
+    CAST(t_1.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(t_1.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM (VALUES
+    (CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)),
+    (CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP)),
+    (CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP)),
+    (CAST(101 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)),
+    (CAST(101 AS BIGINT), CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP))) AS t_1(&quot;ORDER_ID&quot;, &quot;POINT_IN_TIME&quot;)
+), step_order_status_scd__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_status_scd&quot; AS JSONB[]) AS &quot;ORDER_STATUS_SCD&quot;,
+    keys_unnamed_2jex1u9z__w2.&quot;ORDER_ID&quot;,
+    keys_unnamed_2jex1u9z__w2.&quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2jex1u9z__w2
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = keys_unnamed_2jex1u9z__w2.&quot;ORDER_ID&quot;
+), step_order_status_at_time__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CAST((
+      SELECT
+        _row
+      FROM UNNEST(&quot;ORDER_STATUS_SCD&quot;) WITH ORDINALITY AS t(_row, _fm_o)
+      WHERE
+        &quot;POINT_IN_TIME&quot; &gt;= CAST(_row -&gt;&gt; &#x27;time_update&#x27; AS TIMESTAMP)
+      ORDER BY
+        _fm_o DESC NULLS LAST
+      LIMIT 1
+    ) AS JSONB) -&gt;&gt; &#x27;value&#x27; AS VARCHAR) AS &quot;ORDER_STATUS_AT_TIME&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_STATUS_SCD&quot;,
+    &quot;POINT_IN_TIME&quot;
+  FROM step_order_status_scd__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;POINT_IN_TIME&quot;,
+  &quot;ORDER_STATUS_AT_TIME&quot;,
+  CASE
+    WHEN &quot;ORDER_STATUS_SCD&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;time_update&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;time_update&#x27;),
+          &#x27;value&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;value&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ORDER_STATUS_SCD&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ORDER_STATUS_SCD&quot;
+FROM step_order_status_at_time__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC,
+  &quot;POINT_IN_TIME&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+    _source.ORDER_STATUS_SCD AS &quot;ORDER_STATUS_SCD&quot;,
+    ROW(_source.ORDER_STATUS_SCD) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      *
+    FROM (VALUES
+      (
+        100,
+        12.51,
+        ARRAY[ROW(CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;DELAYED&#x27;), ROW(CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;CANCELLED&#x27;)]
+      ),
+      (101, 13.20, ARRAY[ROW(CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP), &#x27;DELIVERED&#x27;)]),
+      (102, 15.06, ARRAY[ROW(CAST(&#x27;2022-05-05 15:57:09&#x27; AS TIMESTAMP), &#x27;DELIVERED&#x27;)])) AS t(order_id, price, order_status_scd)
+  ) AS _source
+), keys_unnamed_2jex1u9z__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;,
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(100 AS BIGINT), CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(101 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(101 AS BIGINT), CAST(&#x27;2022-05-05 16:00:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3)))] AS ARRAY(ROW(field_1 BIGINT, field_2 TIMESTAMP(3))))) AS t(&quot;ORDER_ID&quot;, &quot;POINT_IN_TIME&quot;)
+), step_order_status_at_time__w0 AS (
+  SELECT
+    CAST(CAST(REDUCE(
+      CAST((
+        CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row&quot; AS ROW(order_status_scd ARRAY(ROW(time_update TIMESTAMP(3), value VARCHAR))))
+      ).&quot;order_status_scd&quot; AS ARRAY(ROW(time_update TIMESTAMP(3), value VARCHAR))),
+      CAST(NULL AS ROW(time_update TIMESTAMP(3), value VARCHAR)),
+      (_fm_s, _fm_x) -&gt; CASE
+        WHEN CAST(keys_unnamed_2jex1u9z__w2.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= _fm_x[1]
+        THEN ROW(_fm_x[1], _fm_x[2])
+        ELSE _fm_s
+      END,
+      _fm_s -&gt; _fm_s
+    ) AS ROW(time_update TIMESTAMP(3), value VARCHAR)).&quot;value&quot; AS VARCHAR) AS &quot;ORDER_STATUS_AT_TIME&quot;,
+    CAST(keys_unnamed_2jex1u9z__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST((
+      CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row&quot; AS ROW(order_status_scd ARRAY(ROW(time_update TIMESTAMP(3), value VARCHAR))))
+    ).&quot;order_status_scd&quot; AS ARRAY(ROW(time_update TIMESTAMP(3), value VARCHAR))) AS &quot;ORDER_STATUS_SCD&quot;,
+    CAST(keys_unnamed_2jex1u9z__w2.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_2jex1u9z__w2
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_2jex1u9z__w2.&quot;ORDER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;POINT_IN_TIME&quot;,
+  &quot;ORDER_STATUS_AT_TIME&quot;,
+  &quot;ORDER_STATUS_SCD&quot;
+FROM step_order_status_at_time__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC,
+  &quot;POINT_IN_TIME&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;ORDER_STATUS_SCD&quot;)
+          THEN CAST(
+            NULL,
+            &#x27;Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))&#x27;
+          )
+          ELSE CAST(
+            CAST(
+              &quot;ORDER_STATUS_SCD&quot;,
+              &#x27;Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String))))&#x27;
+            ),
+            &#x27;Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`order_status_scd` Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(t_2.order_id AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      t_2.price AS &quot;PRICE&quot;,
+      t_2.order_status_scd AS &quot;ORDER_STATUS_SCD&quot;
+    FROM (
+      SELECT
+        100 AS order_id,
+        12.51 AS price,
+        [
+          tuple(CAST(&#x27;2022-05-05 15:51:48&#x27; AS Nullable(DateTime)), &#x27;DELAYED&#x27;),
+          tuple(CAST(&#x27;2022-05-05 15:56:01&#x27; AS Nullable(DateTime)), &#x27;CANCELLED&#x27;)
+        ] AS order_status_scd
+      UNION ALL
+      SELECT
+        101,
+        13.20,
+        [tuple(CAST(&#x27;2022-05-05 15:52:06&#x27; AS Nullable(DateTime)), &#x27;DELIVERED&#x27;)]
+      UNION ALL
+      SELECT
+        102,
+        15.06,
+        [tuple(CAST(&#x27;2022-05-05 15:57:09&#x27; AS Nullable(DateTime)), &#x27;DELIVERED&#x27;)]
+    ) AS t_2
+  ) AS _wrapped
+), step_order_status_at_time__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN isNull(
+        (
+          CAST(
+            &quot;ORDER_SOURCE&quot;.&quot;final_row&quot;,
+            &#x27;Nullable(Tuple(`order_status_scd` Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))))&#x27;
+          )
+        ).&quot;order_status_scd&quot;
+      )
+      THEN NULL
+      ELSE arrayFold(
+        (_fm_s, _fm_x) -&gt; CASE
+          WHEN tupleElement(_fm_x, 1) &lt;= CAST(CAST(t_1.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          THEN _fm_x
+          ELSE _fm_s
+        END,
+        CAST(CAST((
+          CAST(
+            &quot;ORDER_SOURCE&quot;.&quot;final_row&quot;,
+            &#x27;Nullable(Tuple(`order_status_scd` Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))))&#x27;
+          )
+        ).&quot;order_status_scd&quot; AS Array(Nullable(Tuple(Nullable(DateTime64(3, &#x27;UTC&#x27;)), Nullable(String))))) AS Array(
+          Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)), value Nullable(String)))
+        )),
+        CAST(NULL AS Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)), value Nullable(String))))
+      )
+    END.&quot;value&quot; AS Nullable(String)) AS &quot;ORDER_STATUS_AT_TIME&quot;,
+    CAST(t_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CASE
+      WHEN (
+        CAST(
+          &quot;ORDER_SOURCE&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`order_status_scd` Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))))&#x27;
+        )
+      ).&quot;order_status_scd&quot; IS NULL
+      THEN CAST(
+        NULL,
+        &#x27;Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))&#x27;
+      )
+      ELSE CAST(CAST((
+        CAST(
+          &quot;ORDER_SOURCE&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`order_status_scd` Variant(Array(Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), value Nullable(String)))))))&#x27;
+        )
+      ).&quot;order_status_scd&quot; AS Array(Nullable(Tuple(Nullable(DateTime64(3, &#x27;UTC&#x27;)), Nullable(String))))) AS Array(
+        Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)), value Nullable(String)))
+      ))
+    END AS &quot;ORDER_STATUS_SCD&quot;,
+    CAST(CAST(t_1.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;POINT_IN_TIME&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+      tupleElement(_fm_t, 2) AS &quot;POINT_IN_TIME&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(
+              CAST(100 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(100 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 15:55:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(100 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 16:00:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(101 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(101 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 16:00:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            )
+          ]
+        ) AS _fm_t
+    )
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST(t_1.&quot;ORDER_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;POINT_IN_TIME&quot;,
+  &quot;ORDER_STATUS_AT_TIME&quot;,
+  &quot;ORDER_STATUS_SCD&quot;
+FROM step_order_status_at_time__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC,
+  &quot;POINT_IN_TIME&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_order_source_query__w1&quot; as (
+  select
+    cast(_source.order_id as bigint) as &quot;order_id&quot;,
+    _source.order_status_scd as &quot;order_status_scd&quot;,
+    named_struct(
+      &#x27;order_status_scd&#x27;,
+      extract_field(
+        _source.order_status_scd,
+        named_struct(&#x27;c0&#x27;, &#x27;_&#x27;, &#x27;c1&#x27;, &#x27;_&#x27;),
+        named_struct(&#x27;time_update&#x27;, &#x27;_&#x27;, &#x27;value&#x27;, &#x27;_&#x27;)
+      )
+    ) as &quot;final_row&quot;
+  from (
+    select
+      *
+    from (values
+      (
+        100,
+        12.51,
+        make_array(
+          row(cast(&#x27;2022-05-05 15:51:48&#x27; as timestamp), &#x27;DELAYED&#x27;),
+          row(cast(&#x27;2022-05-05 15:56:01&#x27; as timestamp), &#x27;CANCELLED&#x27;)
+        )
+      ),
+      (
+        101,
+        13.20,
+        make_array(row(cast(&#x27;2022-05-05 15:52:06&#x27; as timestamp), &#x27;DELIVERED&#x27;))
+      ),
+      (
+        102,
+        15.06,
+        make_array(row(cast(&#x27;2022-05-05 15:57:09&#x27; as timestamp), &#x27;DELIVERED&#x27;))
+      )) as t(order_id, price, order_status_scd)
+  ) as _source
+), keys_unnamed_2jex1u9z__w2 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;order_id&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;point_in_time&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          named_struct(&#x27;field_1&#x27;, cast(100 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 15:50:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(100 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 15:55:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(100 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 16:00:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(101 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 15:50:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(101 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 16:00:00&#x27; as timestamp))
+        )
+      ) as &quot;t&quot;
+  ) as _bind
+), step_order_id_2__w2 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;
+  from keys_unnamed_2jex1u9z__w2
+), source_external_with_bindings_8vn1fagb__w0 as (
+  select
+    step_order_id.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    step_order_id.&quot;point_in_time&quot; as &quot;point_in_time&quot;,
+    &quot;source_order_source_query&quot;.&quot;final_row&quot; as &quot;order_source&quot;
+  from step_order_id_2__w2 as step_order_id
+  left join &quot;_fm_isolated_order_source_query__w1&quot; as &quot;source_order_source_query&quot;
+    on &quot;source_order_source_query&quot;.&quot;order_id&quot; = step_order_id.&quot;order_id&quot;
+), step_order_status_scd__w0 as (
+  select
+    &quot;order_source&quot;[&#x27;order_status_scd&#x27;] as &quot;order_status_scd&quot;,
+    &quot;order_id&quot;,
+    &quot;point_in_time&quot;
+  from source_external_with_bindings_8vn1fagb__w0
+)
+select
+  &quot;order_id&quot;,
+  &quot;point_in_time&quot;,
+  array_element(
+    array_filter(&quot;order_status_scd&quot;, (_fm_x) -&gt; &quot;point_in_time&quot; &gt;= _fm_x[&#x27;time_update&#x27;]),
+    -1
+  )[&#x27;value&#x27;] as &quot;order_status_at_time&quot;,
+  &quot;order_status_scd&quot;
+from step_order_status_scd__w0
+order by
+  &quot;order_id&quot; asc,
+  &quot;point_in_time&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="historical_row_at_time_type"><h2>historical_row_at_time_type</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/1-historical.slt#002.historical_row_at_time_type</code>; tags: scd</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    status_scd := ARRAY(
+        ROW(TIMESTAMP &#x27;2022-05-05 15:51:48&#x27; AS time_update, &#x27;DELAYED&#x27; AS value),
+        ROW(
+            TIMESTAMP &#x27;2022-05-05 15:56:01&#x27; AS time_update,
+            &#x27;CANCELLED&#x27; AS value
+        )
+    ),
+    status_at := ROW_AT_TIME(status_scd, TIMESTAMP &#x27;2022-05-05 15:55:00&#x27;)
+RETURN
+    status_row_type := TYPEOF(status_at),
+    status_type := TYPEOF(status_at[value]),
+    status := status_at[value]
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>STATUS_ROW_TYPE <span class=muted>VARCHAR</span></th><th>STATUS_TYPE <span class=muted>VARCHAR</span></th><th>STATUS <span class=muted>VARCHAR</span></th></tr><tr><td>ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;</td><td>VARCHAR</td><td>DELAYED</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE_2</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_status__w0 AS (
+  SELECT
+    CAST(CAST(LIST_FILTER(
+      LIST_VALUE(
+        {&#x27;time_update&#x27;: CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;value&#x27;: &#x27;DELAYED&#x27;},
+        {&#x27;time_update&#x27;: CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;value&#x27;: &#x27;CANCELLED&#x27;}
+      ),
+      LAMBDA _fm_scd : CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP) &gt;= _fm_scd.&quot;time_update&quot;
+    )[-1] AS STRUCT(&quot;time_update&quot; TIMESTAMP(3), &quot;value&quot; TEXT)).&quot;value&quot; AS TEXT) AS &quot;STATUS&quot;,
+    &#x27;ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;&#x27; AS &quot;STATUS_ROW_TYPE&quot;,
+    &#x27;VARCHAR&#x27; AS &quot;STATUS_TYPE&quot;
+)
+SELECT
+  &quot;STATUS_ROW_TYPE&quot;,
+  &quot;STATUS_TYPE&quot;,
+  &quot;STATUS&quot;
+FROM step_status__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_status__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CAST((
+      SELECT
+        _row
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;time_update&#x27;, CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;value&#x27;, &#x27;DELAYED&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;time_update&#x27;, CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;value&#x27;, &#x27;CANCELLED&#x27;)
+      ] AS JSONB[])) WITH ORDINALITY AS t(_row, _fm_o)
+      WHERE
+        CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP) &gt;= CAST(_row -&gt;&gt; &#x27;time_update&#x27; AS TIMESTAMP)
+      ORDER BY
+        _fm_o DESC NULLS LAST
+      LIMIT 1
+    ) AS JSONB) -&gt;&gt; &#x27;value&#x27; AS VARCHAR) AS &quot;STATUS&quot;,
+    CAST(&#x27;ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;&#x27; AS VARCHAR) AS &quot;STATUS_ROW_TYPE&quot;,
+    CAST(&#x27;VARCHAR&#x27; AS VARCHAR) AS &quot;STATUS_TYPE&quot;
+)
+SELECT
+  &quot;STATUS_ROW_TYPE&quot;,
+  &quot;STATUS_TYPE&quot;,
+  &quot;STATUS&quot;
+FROM step_status__w0</pre>
+<p>Trino:</p><pre>WITH step_status__w0 AS (
+  SELECT
+    CAST(CAST(REDUCE(
+      CAST(ARRAY[CAST(ROW(CAST(&#x27;2022-05-05 15:51:48&#x27; AS TIMESTAMP), &#x27;DELAYED&#x27;) AS ROW(time_update TIMESTAMP(3), value VARCHAR)), CAST(ROW(CAST(&#x27;2022-05-05 15:56:01&#x27; AS TIMESTAMP), &#x27;CANCELLED&#x27;) AS ROW(time_update TIMESTAMP(3), value VARCHAR))] AS ARRAY(ROW(time_update TIMESTAMP(3), value VARCHAR))),
+      CAST(NULL AS ROW(time_update TIMESTAMP(3), value VARCHAR)),
+      (_fm_s, _fm_x) -&gt; CASE
+        WHEN CAST(&#x27;2022-05-05 15:55:00&#x27; AS TIMESTAMP) &gt;= _fm_x[1]
+        THEN ROW(_fm_x[1], _fm_x[2])
+        ELSE _fm_s
+      END,
+      _fm_s -&gt; _fm_s
+    ) AS ROW(time_update TIMESTAMP(3), value VARCHAR)).&quot;value&quot; AS VARCHAR) AS &quot;STATUS&quot;,
+    &#x27;ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;&#x27; AS &quot;STATUS_ROW_TYPE&quot;,
+    &#x27;VARCHAR&#x27; AS &quot;STATUS_TYPE&quot;
+)
+SELECT
+  &quot;STATUS_ROW_TYPE&quot;,
+  &quot;STATUS_TYPE&quot;,
+  &quot;STATUS&quot;
+FROM step_status__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_status__w0 AS (
+  SELECT
+    CAST(arrayFold(
+      (_fm_s, _fm_x) -&gt; CASE
+        WHEN tupleElement(_fm_x, 1) &lt;= CAST(&#x27;2022-05-05 15:55:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+        THEN _fm_x
+        ELSE _fm_s
+      END,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;time_update&quot;, _fm_tuple_1 AS &quot;value&quot;),
+            [CAST(&#x27;2022-05-05 15:51:48&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))],
+            [&#x27;DELAYED&#x27;]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;time_update&quot;, _fm_tuple_1 AS &quot;value&quot;),
+            [CAST(&#x27;2022-05-05 15:56:01&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))],
+            [&#x27;CANCELLED&#x27;]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(DateTime64(3, &#x27;UTC&#x27;)), Nullable(String))))) AS Array(
+        Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)), value Nullable(String)))
+      )),
+      CAST(NULL AS Nullable(Tuple(time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)), value Nullable(String))))
+    ).&quot;value&quot; AS Nullable(String)) AS &quot;STATUS&quot;,
+    &#x27;ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;&#x27; AS &quot;STATUS_ROW_TYPE&quot;,
+    &#x27;VARCHAR&#x27; AS &quot;STATUS_TYPE&quot;
+)
+SELECT
+  &quot;STATUS_ROW_TYPE&quot;,
+  &quot;STATUS_TYPE&quot;,
+  &quot;STATUS&quot;
+FROM step_status__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_status__w0 as (
+  select
+    array_element(
+      array_filter(
+        make_array(
+          named_struct(&#x27;time_update&#x27;, cast(&#x27;2022-05-05 15:51:48&#x27; as timestamp), &#x27;value&#x27;, &#x27;DELAYED&#x27;),
+          named_struct(&#x27;time_update&#x27;, cast(&#x27;2022-05-05 15:56:01&#x27; as timestamp), &#x27;value&#x27;, &#x27;CANCELLED&#x27;)
+        ),
+        (_fm_x) -&gt; cast(&#x27;2022-05-05 15:55:00&#x27; as timestamp) &gt;= _fm_x[&#x27;time_update&#x27;]
+      ),
+      -1
+    )[&#x27;value&#x27;] as &quot;status&quot;,
+    &#x27;ROW&lt;time_update TIMESTAMP(3), value VARCHAR&gt;&#x27; as &quot;status_row_type&quot;,
+    &#x27;VARCHAR&#x27; as &quot;status_type&quot;
+)
+select
+  &quot;status_row_type&quot;,
+  &quot;status_type&quot;,
+  &quot;status&quot;
+from step_status__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="historical_rows_at_time"><h2>historical_rows_at_time</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/1-historical.slt#003.historical_rows_at_time</code></p>
+<p>Gates:</p><pre>skipif postgres/risingwave AND exclude-bugs: RisingWave 3.1 ignores ARRAY_AGG(x ORDER BY o) FILTER (...) order in a correlated subquery over UNNEST WITH ORDINALITY ([13, 10]; the same SQL gives [10, 13] on Postgres)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    point_in_time := INPUT(TIMESTAMP),
+    customer_source := EXTERNAL_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        order_ids_details ARRAY(
+            ROW(
+                order_id BIGINT#orders,
+                time_create TIMESTAMP,
+                time_update TIMESTAMP,
+                time_delete TIMESTAMP
+            )
+        )
+        FROM SQL(SELECT
+            customer_id,
+            order_ids_details
+        FROM (VALUES
+            (1, ARRAY[
+                ROW(10, TIMESTAMP &#x27;2022-05-05 15:52:06&#x27;, TIMESTAMP &#x27;2022-05-05 15:52:06&#x27;, TIMESTAMP &#x27;2022-05-12 15:52:06&#x27;),
+                ROW(13, TIMESTAMP &#x27;2022-05-08 15:52:06&#x27;, TIMESTAMP &#x27;2022-05-08 15:52:06&#x27;, NULL)
+            ])
+        ) AS t(customer_id, order_ids_details))
+    ),
+    order_ids_details := customer_source[order_ids_details]
+RETURN
+    customer_id,
+    point_in_time_f := DATE_FORMAT(point_in_time, &#x27;%Y-%m-%dT%H:%M:%S&#x27;),
+    order_ids_at_time := ROWS_AT_TIME(order_ids_details, point_in_time)[order_id]
+FOR
+    (customer_id, point_in_time) := BIND_VALUES(
+        ARRAY(
+            ROW(1, TIMESTAMP &#x27;2022-05-05 15:50:00&#x27;),
+            ROW(1, TIMESTAMP &#x27;2022-05-06 15:50:00&#x27;),
+            ROW(1, TIMESTAMP &#x27;2022-05-10 15:50:00&#x27;),
+            ROW(1, TIMESTAMP &#x27;2022-05-15 15:50:00&#x27;)
+        )
+    )
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>POINT_IN_TIME_F <span class=muted>VARCHAR</span></th><th>ORDER_IDS_AT_TIME <span class=muted>ARRAY</span></th></tr><tr><td>1</td><td>2022-05-05T15:50:00</td><td>[]</td></tr><tr><td>1</td><td>2022-05-06T15:50:00</td><td>[10]</td></tr><tr><td>1</td><td>2022-05-10T15:50:00</td><td>[10, 13]</td></tr><tr><td>1</td><td>2022-05-15T15:50:00</td><td>[13]</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE_2</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    _source.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;,
+    CAST(_source.ORDER_IDS_DETAILS AS STRUCT(
+      &quot;order_id&quot; BIGINT,
+      &quot;time_create&quot; TIMESTAMP(3),
+      &quot;time_update&quot; TIMESTAMP(3),
+      &quot;time_delete&quot; TIMESTAMP(3)
+    )[]) AS &quot;final_row__order_ids_details&quot;
+  FROM (
+    SELECT
+      customer_id,
+      order_ids_details
+    FROM (VALUES
+      (
+        1,
+        [
+          ROW(
+            10,
+            CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+            CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+            CAST(&#x27;2022-05-12 15:52:06&#x27; AS TIMESTAMP)
+          ),
+          ROW(
+            13,
+            CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+            CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+            NULL
+          )
+        ]
+      )) AS t(customer_id, order_ids_details)
+  ) AS _source
+), step_order_ids_at_time__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      CAST(LIST_TRANSFORM(
+        LIST_FILTER(
+          CAST(CAST(&quot;CUSTOMER_SOURCE&quot;.&quot;final_row__order_ids_details&quot; AS STRUCT(
+            &quot;order_id&quot; BIGINT,
+            &quot;time_create&quot; TIMESTAMP(3),
+            &quot;time_update&quot; TIMESTAMP(3),
+            &quot;time_delete&quot; TIMESTAMP(3)
+          )[]) AS STRUCT(
+            &quot;order_id&quot; BIGINT,
+            &quot;time_create&quot; TIMESTAMP(3),
+            &quot;time_update&quot; TIMESTAMP(3),
+            &quot;time_delete&quot; TIMESTAMP(3)
+          )[]),
+          LAMBDA _fm_x : CAST((
+            _bind.&quot;t&quot;[&#x27;field_2&#x27;]
+          ) AS TIMESTAMP(3)) &gt;= _fm_x.&quot;time_create&quot;
+          AND (
+            _fm_x.&quot;time_delete&quot; IS NULL
+            OR CAST((
+              _bind.&quot;t&quot;[&#x27;field_2&#x27;]
+            ) AS TIMESTAMP(3)) &lt; _fm_x.&quot;time_delete&quot;
+          )
+        ),
+        LAMBDA _fm_x : ROW(_fm_x.&quot;order_id&quot;, _fm_x.&quot;time_create&quot;, _fm_x.&quot;time_update&quot;, _fm_x.&quot;time_delete&quot;)
+      ) AS STRUCT(
+        &quot;order_id&quot; BIGINT,
+        &quot;time_create&quot; TIMESTAMP(3),
+        &quot;time_update&quot; TIMESTAMP(3),
+        &quot;time_delete&quot; TIMESTAMP(3)
+      )[]),
+      LAMBDA _fm_x : _fm_x.&quot;order_id&quot;
+    ) AS BIGINT[]) AS &quot;ORDER_IDS_AT_TIME&quot;,
+    STRFTIME(CAST((
+      _bind.&quot;t&quot;[&#x27;field_2&#x27;]
+    ) AS TIMESTAMP(3)), &#x27;%Y-%m-%dT%H:%M:%S&#x27;) AS &quot;POINT_IN_TIME_F&quot;,
+    CAST((
+      _bind.&quot;t&quot;[&#x27;field_1&#x27;]
+    ) AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      UNNEST(
+        [
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-06 15:50:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-10 15:50:00&#x27; AS TIMESTAMP)},
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(&#x27;2022-05-15 15:50:00&#x27; AS TIMESTAMP)}
+        ]
+      ) AS &quot;t&quot;
+  ) AS _bind
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = CAST((
+      _bind.&quot;t&quot;[&#x27;field_1&#x27;]
+    ) AS BIGINT)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot;,
+  &quot;ORDER_IDS_AT_TIME&quot;
+FROM step_order_ids_at_time__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS MATERIALIZED (
+  SELECT
+    *,
+    JSONB_BUILD_OBJECT(
+      &#x27;order_ids_details&#x27;,
+      ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_1&#x27; AS BIGINT),
+          &#x27;time_create&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_2&#x27; AS TIMESTAMP(3)),
+          &#x27;time_update&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_3&#x27; AS TIMESTAMP(3)),
+          &#x27;time_delete&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_4&#x27; AS TIMESTAMP(3))
+        )
+      FROM UNNEST(&quot;ORDER_IDS_DETAILS&quot;) AS _fm_p0)
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      _source.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;
+    FROM (
+      SELECT
+        customer_id,
+        order_ids_details
+      FROM (VALUES
+        (
+          1,
+          ARRAY[
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              10,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              CAST(&#x27;2022-05-12 15:52:06&#x27; AS TIMESTAMP)
+            ),
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              13,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            )
+          ]
+        )) AS t_2(customer_id, order_ids_details)
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_7eu4gqev__w2 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(t_1.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)),
+    (CAST(1 AS BIGINT), CAST(&#x27;2022-05-06 15:50:00&#x27; AS TIMESTAMP)),
+    (CAST(1 AS BIGINT), CAST(&#x27;2022-05-10 15:50:00&#x27; AS TIMESTAMP)),
+    (CAST(1 AS BIGINT), CAST(&#x27;2022-05-15 15:50:00&#x27; AS TIMESTAMP))) AS t_1(&quot;CUSTOMER_ID&quot;, &quot;POINT_IN_TIME&quot;)
+), step_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_7eu4gqev__w2.&quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row&quot; AS JSONB) AS &quot;CUSTOMER_SOURCE&quot;,
+    keys_unnamed_7eu4gqev__w2.&quot;POINT_IN_TIME&quot;
+  FROM keys_unnamed_7eu4gqev__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_7eu4gqev__w2.&quot;CUSTOMER_ID&quot;
+), step_order_ids_at_time__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CASE
+      WHEN CAST(ARRAY(SELECT
+        _fm_x
+      FROM UNNEST(CASE
+        WHEN JSONB_TYPEOF(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) = &#x27;array&#x27;
+        THEN ARRAY(SELECT
+          _fm_e
+        FROM JSONB_ARRAY_ELEMENTS(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) WITH ORDINALITY AS _fm_a(_fm_e, _fm_i)
+        ORDER BY
+          _fm_i)
+      END) WITH ORDINALITY AS _fm_u(_fm_x, _fm_o)
+      WHERE
+        &quot;POINT_IN_TIME&quot; &gt;= CAST(_fm_x -&gt;&gt; &#x27;time_create&#x27; AS TIMESTAMP)
+        AND (
+          CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP) IS NULL
+          OR &quot;POINT_IN_TIME&quot; &lt; CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP)
+        )
+      ORDER BY
+        _fm_o) AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_x -&gt;&gt; &#x27;order_id&#x27;
+      FROM UNNEST(CAST(ARRAY(SELECT
+        _fm_x
+      FROM UNNEST(CASE
+        WHEN JSONB_TYPEOF(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) = &#x27;array&#x27;
+        THEN ARRAY(SELECT
+          _fm_e
+        FROM JSONB_ARRAY_ELEMENTS(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) WITH ORDINALITY AS _fm_a(_fm_e, _fm_i)
+        ORDER BY
+          _fm_i)
+      END) WITH ORDINALITY AS _fm_u(_fm_x, _fm_o)
+      WHERE
+        &quot;POINT_IN_TIME&quot; &gt;= CAST(_fm_x -&gt;&gt; &#x27;time_create&#x27; AS TIMESTAMP)
+        AND (
+          CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP) IS NULL
+          OR &quot;POINT_IN_TIME&quot; &lt; CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP)
+        )
+      ORDER BY
+        _fm_o) AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS BIGINT[]) AS &quot;ORDER_IDS_AT_TIME&quot;,
+    TO_CHAR(&quot;POINT_IN_TIME&quot;, &#x27;YYYY-MM-DD&quot;T&quot;HH24:MI:SS&#x27;) AS &quot;POINT_IN_TIME_F&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM step_customer_id__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot;,
+  &quot;ORDER_IDS_AT_TIME&quot;
+FROM step_order_ids_at_time__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    _source.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;,
+    ROW(_source.ORDER_IDS_DETAILS) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      customer_id,
+      order_ids_details
+    FROM (VALUES
+      (
+        1,
+        ARRAY[ROW(
+          10,
+          CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+          CAST(&#x27;2022-05-05 15:52:06&#x27; AS TIMESTAMP),
+          CAST(&#x27;2022-05-12 15:52:06&#x27; AS TIMESTAMP)
+        ), ROW(
+          13,
+          CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+          CAST(&#x27;2022-05-08 15:52:06&#x27; AS TIMESTAMP),
+          NULL
+        )]
+      )) AS t(customer_id, order_ids_details)
+  ) AS _source
+), keys_unnamed_7eu4gqev__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;POINT_IN_TIME&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(1 AS BIGINT), CAST(&#x27;2022-05-05 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(1 AS BIGINT), CAST(&#x27;2022-05-06 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(1 AS BIGINT), CAST(&#x27;2022-05-10 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3))), CAST(ROW(CAST(1 AS BIGINT), CAST(&#x27;2022-05-15 15:50:00&#x27; AS TIMESTAMP)) AS ROW(field_1 BIGINT, field_2 TIMESTAMP(3)))] AS ARRAY(ROW(field_1 BIGINT, field_2 TIMESTAMP(3))))) AS t(&quot;CUSTOMER_ID&quot;, &quot;POINT_IN_TIME&quot;)
+), step_order_ids_at_time__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      CAST(TRANSFORM(
+        FILTER(
+          CAST((
+            CAST(&quot;CUSTOMER_SOURCE&quot;.&quot;final_row&quot; AS ROW(
+              order_ids_details ARRAY(
+                ROW(
+                  order_id BIGINT,
+                  time_create TIMESTAMP(3),
+                  time_update TIMESTAMP(3),
+                  time_delete TIMESTAMP(3)
+                )
+              )
+            ))
+          ).&quot;order_ids_details&quot; AS ARRAY(
+            ROW(
+              order_id BIGINT,
+              time_create TIMESTAMP(3),
+              time_update TIMESTAMP(3),
+              time_delete TIMESTAMP(3)
+            )
+          )),
+          _fm_x -&gt; CAST(keys_unnamed_7eu4gqev__w2.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &gt;= _fm_x.time_create
+          AND (
+            _fm_x.time_delete IS NULL
+            OR CAST(keys_unnamed_7eu4gqev__w2.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) &lt; _fm_x.time_delete
+          )
+        ),
+        _fm_x -&gt; ROW(_fm_x.order_id, _fm_x.time_create, _fm_x.time_update, _fm_x.time_delete)
+      ) AS ARRAY(
+        ROW(
+          order_id BIGINT,
+          time_create TIMESTAMP(3),
+          time_update TIMESTAMP(3),
+          time_delete TIMESTAMP(3)
+        )
+      )),
+      _fm_x -&gt; _fm_x.order_id
+    ) AS ARRAY(BIGINT)) AS &quot;ORDER_IDS_AT_TIME&quot;,
+    DATE_FORMAT(
+      CAST(CAST(keys_unnamed_7eu4gqev__w2.&quot;POINT_IN_TIME&quot; AS TIMESTAMP(3)) AS TIMESTAMP),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CAST(keys_unnamed_7eu4gqev__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_7eu4gqev__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_7eu4gqev__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot;,
+  &quot;ORDER_IDS_AT_TIME&quot;
+FROM step_order_ids_at_time__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;ORDER_IDS_DETAILS&quot;)
+          THEN CAST(
+            NULL,
+            &#x27;Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))&#x27;
+          )
+          ELSE CAST(
+            CAST(
+              &quot;ORDER_IDS_DETAILS&quot;,
+              &#x27;Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)))))&#x27;
+            ),
+            &#x27;Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`order_ids_details` Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(customer_id AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      order_ids_details AS &quot;ORDER_IDS_DETAILS&quot;
+    FROM (
+      SELECT
+        1 AS customer_id,
+        [
+          tuple(
+            10,
+            CAST(&#x27;2022-05-05 15:52:06&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2022-05-05 15:52:06&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2022-05-12 15:52:06&#x27; AS Nullable(DateTime))
+          ),
+          tuple(
+            13,
+            CAST(&#x27;2022-05-08 15:52:06&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2022-05-08 15:52:06&#x27; AS Nullable(DateTime)),
+            NULL
+          )
+        ] AS order_ids_details
+    ) AS t_2
+  ) AS _wrapped
+), step_order_ids_at_time__w0 AS (
+  SELECT
+    CAST(arrayMap(
+      _fm_x -&gt; _fm_x.order_id,
+      arrayFilter(
+        _fm_x -&gt; CAST(CAST(t_1.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt;= CAST(_fm_x.time_create AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+        AND (
+          CAST(_fm_x.time_delete AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) IS NULL
+          OR CAST(CAST(t_1.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &lt; CAST(_fm_x.time_delete AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+        ),
+        CAST(CAST((
+          CAST(
+            &quot;CUSTOMER_SOURCE&quot;.&quot;final_row&quot;,
+            &#x27;Nullable(Tuple(`order_ids_details` Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))))&#x27;
+          )
+        ).&quot;order_ids_details&quot; AS Array(
+          Nullable(Tuple(
+            Nullable(Int64),
+            Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+            Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+            Nullable(DateTime64(3, &#x27;UTC&#x27;))
+          ))
+        )) AS Array(
+          Nullable(Tuple(
+            order_id Nullable(Int64),
+            time_create Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+            time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+            time_delete Nullable(DateTime64(3, &#x27;UTC&#x27;))
+          ))
+        ))
+      )
+    ) AS Array(Nullable(Int64))) AS &quot;ORDER_IDS_AT_TIME&quot;,
+    formatDateTime(
+      CAST(CAST(t_1.&quot;POINT_IN_TIME&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+      &#x27;%Y-%m-%dT%H:%i:%S&#x27;
+    ) AS &quot;POINT_IN_TIME_F&quot;,
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+      tupleElement(_fm_t, 2) AS &quot;POINT_IN_TIME&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(
+              CAST(1 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-05 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(1 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-06 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(1 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-10 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ),
+            tuple(
+              CAST(1 AS Nullable(Int64)),
+              CAST(&#x27;2022-05-15 15:50:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            )
+          ]
+        ) AS _fm_t
+    )
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;POINT_IN_TIME_F&quot;,
+  &quot;ORDER_IDS_AT_TIME&quot;
+FROM step_order_ids_at_time__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_customer_source_query__w1&quot; as (
+  select
+    cast(_source.customer_id as bigint) as &quot;customer_id&quot;,
+    _source.order_ids_details as &quot;order_ids_details&quot;,
+    named_struct(
+      &#x27;order_ids_details&#x27;,
+      extract_field(
+        _source.order_ids_details,
+        named_struct(&#x27;c0&#x27;, &#x27;_&#x27;, &#x27;c1&#x27;, &#x27;_&#x27;, &#x27;c2&#x27;, &#x27;_&#x27;, &#x27;c3&#x27;, &#x27;_&#x27;),
+        named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;, &#x27;time_create&#x27;, &#x27;_&#x27;, &#x27;time_update&#x27;, &#x27;_&#x27;, &#x27;time_delete&#x27;, &#x27;_&#x27;)
+      )
+    ) as &quot;final_row&quot;
+  from (
+    select
+      customer_id,
+      order_ids_details
+    from (values
+      (
+        1,
+        make_array(
+          row(
+            10,
+            cast(&#x27;2022-05-05 15:52:06&#x27; as timestamp),
+            cast(&#x27;2022-05-05 15:52:06&#x27; as timestamp),
+            cast(&#x27;2022-05-12 15:52:06&#x27; as timestamp)
+          ),
+          row(
+            13,
+            cast(&#x27;2022-05-08 15:52:06&#x27; as timestamp),
+            cast(&#x27;2022-05-08 15:52:06&#x27; as timestamp),
+            null
+          )
+        )
+      )) as t(customer_id, order_ids_details)
+  ) as _source
+), keys_unnamed_7eu4gqev__w2 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;customer_id&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;point_in_time&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-05 15:50:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-06 15:50:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-10 15:50:00&#x27; as timestamp)),
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(&#x27;2022-05-15 15:50:00&#x27; as timestamp))
+        )
+      ) as &quot;t&quot;
+  ) as _bind
+), step_customer_id_2__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;point_in_time&quot; as timestamp(3)) as &quot;point_in_time&quot;
+  from keys_unnamed_7eu4gqev__w2
+), source_external_with_bindings_4f97fsr1__w0 as (
+  select
+    step_customer_id.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    step_customer_id.&quot;point_in_time&quot; as &quot;point_in_time&quot;,
+    &quot;source_customer_source_query&quot;.&quot;final_row&quot; as &quot;customer_source&quot;
+  from step_customer_id_2__w2 as step_customer_id
+  left join &quot;_fm_isolated_customer_source_query__w1&quot; as &quot;source_customer_source_query&quot;
+    on &quot;source_customer_source_query&quot;.&quot;customer_id&quot; = step_customer_id.&quot;customer_id&quot;
+), step_order_ids_at_time__w0 as (
+  select
+    extract_field(
+      array_transform(
+        array_filter(
+          &quot;customer_source&quot;[&#x27;order_ids_details&#x27;],
+          (_fm_x) -&gt; &quot;point_in_time&quot; &gt;= _fm_x[&#x27;time_create&#x27;]
+          and (
+            _fm_x[&#x27;time_delete&#x27;] is null or &quot;point_in_time&quot; &lt; _fm_x[&#x27;time_delete&#x27;]
+          )
+        ),
+        (_fm_x) -&gt; named_struct(
+          &#x27;order_id&#x27;,
+          _fm_x[&#x27;order_id&#x27;],
+          &#x27;time_create&#x27;,
+          _fm_x[&#x27;time_create&#x27;],
+          &#x27;time_update&#x27;,
+          _fm_x[&#x27;time_update&#x27;],
+          &#x27;time_delete&#x27;,
+          _fm_x[&#x27;time_delete&#x27;]
+        )
+      ),
+      named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;)
+    ) as &quot;order_ids_at_time&quot;,
+    to_char(&quot;point_in_time&quot;, &#x27;%Y-%m-%dT%H:%M:%S&#x27;) as &quot;point_in_time_f&quot;,
+    &quot;customer_id&quot;
+  from source_external_with_bindings_4f97fsr1__w0
+)
+select
+  &quot;customer_id&quot;,
+  &quot;point_in_time_f&quot;,
+  &quot;order_ids_at_time&quot;
+from step_order_ids_at_time__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="extend_at_time"><h2>extend_at_time</h2>
+<p class=muted>Id <code>docs/3-featureql/6-business_functions/1-historical.slt#004.extend_at_time</code>; tags: scd</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    -- ORDER LEVEL INFORMATION (PRIMARY KEY)
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    point_in_time_order := DATE_ADD(order_date, -1, &#x27;second&#x27;),
+    order_source := EXTERNAL_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        order_customer_id BIGINT#customers,
+        time_create TIMESTAMP
+        FROM SQL(SELECT * FROM (VALUES
+            (10, 1, TIMESTAMP &#x27;2024-01-01 11:11:00&#x27;),
+            (13, 1, TIMESTAMP &#x27;2024-03-03 11:11:00&#x27;),
+            (11, 2, TIMESTAMP &#x27;2024-01-02 12:12:00&#x27;),
+            (14, 2, TIMESTAMP &#x27;2024-01-17 12:12:00&#x27;),
+            (15, 2, TIMESTAMP &#x27;2024-03-02 12:12:00&#x27;),
+            (12, 3, TIMESTAMP &#x27;2024-01-03 13:13:00&#x27;)
+        ) AS t(order_id, order_customer_id, time_create))
+    ),
+    order_customer_id := order_source[order_customer_id],
+    order_date := order_source[time_create],
+    -- CUSTOMER LEVEL INFORMATION (FOREIGN KEY)
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    point_in_time_customer := INPUT(TIMESTAMP),
+    customer_source := EXTERNAL_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        order_ids_details ARRAY(
+            ROW(
+                order_id BIGINT#orders,
+                time_create TIMESTAMP,
+                time_update TIMESTAMP,
+                time_delete TIMESTAMP
+            )
+        )
+        FROM SQL(SELECT
+            customer_id,
+            order_ids_details
+        FROM (VALUES
+            (1, ARRAY[
+                ROW(10, TIMESTAMP &#x27;2024-01-01 11:11:00&#x27;, TIMESTAMP &#x27;2024-01-01 11:11:00&#x27;, NULL),
+                ROW(13, TIMESTAMP &#x27;2024-03-03 11:11:00&#x27;, TIMESTAMP &#x27;2024-03-03 11:11:00&#x27;, NULL)
+            ]),
+            (2, ARRAY[
+                ROW(11, TIMESTAMP &#x27;2024-01-02 12:12:00&#x27;, TIMESTAMP &#x27;2024-01-02 12:12:00&#x27;, NULL),
+                ROW(14, TIMESTAMP &#x27;2024-01-17 12:12:00&#x27;, TIMESTAMP &#x27;2024-01-17 12:12:00&#x27;, NULL),
+                ROW(15, TIMESTAMP &#x27;2024-03-02 12:12:00&#x27;, TIMESTAMP &#x27;2024-03-02 12:12:00&#x27;, NULL)
+            ]),
+            (3, ARRAY[
+                ROW(12, TIMESTAMP &#x27;2024-01-03 13:13:00&#x27;, TIMESTAMP &#x27;2024-01-03 13:13:00&#x27;, NULL)
+            ])
+        ) AS t(customer_id, order_ids_details))
+    ),
+    order_ids_details := customer_source[order_ids_details],
+    num_orders_at_time := ARRAY_COUNT(
+        ROWS_AT_TIME(order_ids_details, point_in_time_customer)
+    )
+RETURN
+    order_id,
+    order_customer_id,
+    order_date,
+    num_orders_at_time_of_order := EXTEND(
+        ROW(order_customer_id, point_in_time_order)
+        WITH num_orders_at_time
+        VIA order_customer_id,
+        point_in_time_order BIND TO customer_id,
+        point_in_time_customer
+    )[num_orders_at_time]
+FOR
+    order_id := BIND_VALUES(ARRAY(10, 11, 12, 13, 14, 15))
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>ORDER_ID <span class=muted>BIGINT</span></th><th>ORDER_CUSTOMER_ID <span class=muted>BIGINT</span></th><th>ORDER_DATE <span class=muted>TIMESTAMP</span></th><th>NUM_ORDERS_AT_TIME_OF_ORDER <span class=muted>BIGINT</span></th></tr><tr><td>10</td><td>1</td><td>2024-01-01T11:11:00</td><td>0</td></tr><tr><td>11</td><td>2</td><td>2024-01-02T12:12:00</td><td>0</td></tr><tr><td>12</td><td>3</td><td>2024-01-03T13:13:00</td><td>0</td></tr><tr><td>13</td><td>1</td><td>2024-03-03T11:11:00</td><td>1</td></tr><tr><td>14</td><td>2</td><td>2024-01-17T12:12:00</td><td>1</td></tr><tr><td>15</td><td>2</td><td>2024-03-02T12:12:00</td><td>2</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE_2</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    CAST(_source_2.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    _source_2.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;,
+    CAST(_source_2.ORDER_IDS_DETAILS AS STRUCT(
+      &quot;order_id&quot; BIGINT,
+      &quot;time_create&quot; TIMESTAMP(3),
+      &quot;time_update&quot; TIMESTAMP(3),
+      &quot;time_delete&quot; TIMESTAMP(3)
+    )[]) AS &quot;final_row__order_ids_details&quot;
+  FROM (
+    SELECT
+      customer_id,
+      order_ids_details
+    FROM (VALUES
+      (
+        1,
+        [
+          ROW(
+            10,
+            CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+            NULL
+          ),
+          ROW(
+            13,
+            CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+            NULL
+          )
+        ]
+      ),
+      (
+        2,
+        [
+          ROW(
+            11,
+            CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+            NULL
+          ),
+          ROW(
+            14,
+            CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+            NULL
+          ),
+          ROW(
+            15,
+            CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+            NULL
+          )
+        ]
+      ),
+      (
+        3,
+        [
+          ROW(
+            12,
+            CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+            CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+            NULL
+          )
+        ]
+      )) AS t_2(customer_id, order_ids_details)
+  ) AS _source_2
+), &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source_1.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+    _source_1.ORDER_CUSTOMER_ID AS &quot;ORDER_CUSTOMER_ID&quot;,
+    _source_1.TIME_CREATE AS &quot;TIME_CREATE&quot;
+  FROM (
+    SELECT
+      *
+    FROM (VALUES
+      (10, 1, CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP)),
+      (13, 1, CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP)),
+      (11, 2, CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP)),
+      (14, 2, CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP)),
+      (15, 2, CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP)),
+      (12, 3, CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP))) AS t_1(order_id, order_customer_id, time_create)
+  ) AS _source_1
+), keys_unnamed_2w4sdswe__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(10 AS BIGINT),
+    CAST(11 AS BIGINT),
+    CAST(12 AS BIGINT),
+    CAST(13 AS BIGINT),
+    CAST(14 AS BIGINT),
+    CAST(15 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), CTE_3__w0 AS (
+  SELECT
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT) AS &quot;ORDER_CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS &quot;ORDER_DATE&quot;,
+    CAST(keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(ROW(
+      CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+      CAST((
+        CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP) + INTERVAL (CAST(CAST(-1 AS BIGINT) AS TEXT) || &#x27; second&#x27;)
+      ) AS TIMESTAMP(3)),
+      LENGTH(
+        CAST(LIST_TRANSFORM(
+          LIST_FILTER(
+            CAST(CAST(&quot;CUSTOMER_SOURCE&quot;.&quot;final_row__order_ids_details&quot; AS STRUCT(
+              &quot;order_id&quot; BIGINT,
+              &quot;time_create&quot; TIMESTAMP(3),
+              &quot;time_update&quot; TIMESTAMP(3),
+              &quot;time_delete&quot; TIMESTAMP(3)
+            )[]) AS STRUCT(
+              &quot;order_id&quot; BIGINT,
+              &quot;time_create&quot; TIMESTAMP(3),
+              &quot;time_update&quot; TIMESTAMP(3),
+              &quot;time_delete&quot; TIMESTAMP(3)
+            )[]),
+            LAMBDA _fm_x : CAST((
+              CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP) + INTERVAL (CAST(CAST(-1 AS BIGINT) AS TEXT) || &#x27; second&#x27;)
+            ) AS TIMESTAMP(3)) &gt;= _fm_x.&quot;time_create&quot;
+            AND (
+              _fm_x.&quot;time_delete&quot; IS NULL
+              OR CAST((
+                CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP) + INTERVAL (CAST(CAST(-1 AS BIGINT) AS TEXT) || &#x27; second&#x27;)
+              ) AS TIMESTAMP(3)) &lt; _fm_x.&quot;time_delete&quot;
+            )
+          ),
+          LAMBDA _fm_x : ROW(_fm_x.&quot;order_id&quot;, _fm_x.&quot;time_create&quot;, _fm_x.&quot;time_update&quot;, _fm_x.&quot;time_delete&quot;)
+        ) AS STRUCT(
+          &quot;order_id&quot; BIGINT,
+          &quot;time_create&quot; TIMESTAMP(3),
+          &quot;time_update&quot; TIMESTAMP(3),
+          &quot;time_delete&quot; TIMESTAMP(3)
+        )[])
+      )
+    ) AS STRUCT(
+      &quot;order_customer_id&quot; BIGINT,
+      &quot;point_in_time_order&quot; TIMESTAMP(3),
+      &quot;feature_or_field_2pur7dkw&quot; BIGINT
+    )) AS &quot;EXTEND_2ARGW5ZZ&quot;
+  FROM keys_unnamed_2w4sdswe__w3
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT)
+), step_num_orders_at_time_of_order__w0 AS (
+  SELECT
+    CAST(CAST(&quot;EXTEND_2ARGW5ZZ&quot;.&quot;feature_or_field_2pur7dkw&quot; AS BIGINT) AS BIGINT) AS &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;,
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;ORDER_CUSTOMER_ID&quot;,
+  &quot;ORDER_DATE&quot;,
+  &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;
+FROM step_num_orders_at_time_of_order__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS MATERIALIZED (
+  SELECT
+    *,
+    JSONB_BUILD_OBJECT(
+      &#x27;order_ids_details&#x27;,
+      ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_1&#x27; AS BIGINT),
+          &#x27;time_create&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_2&#x27; AS TIMESTAMP(3)),
+          &#x27;time_update&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_3&#x27; AS TIMESTAMP(3)),
+          &#x27;time_delete&#x27;,
+          CAST(_fm_p0 -&gt;&gt; &#x27;field_4&#x27; AS TIMESTAMP(3))
+        )
+      FROM UNNEST(&quot;ORDER_IDS_DETAILS&quot;) AS _fm_p0)
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      _source_2.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;
+    FROM (
+      SELECT
+        customer_id,
+        order_ids_details
+      FROM (VALUES
+        (
+          1,
+          ARRAY[
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              10,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            ),
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              13,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            )
+          ]
+        ),
+        (
+          2,
+          ARRAY[
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              11,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            ),
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              14,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            ),
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              15,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            )
+          ]
+        ),
+        (
+          3,
+          ARRAY[
+            JSONB_BUILD_OBJECT(
+              &#x27;field_1&#x27;,
+              12,
+              &#x27;field_2&#x27;,
+              CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+              &#x27;field_3&#x27;,
+              CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+              &#x27;field_4&#x27;,
+              NULL
+            )
+          ]
+        )) AS t_3(customer_id, order_ids_details)
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ORDER_CUSTOMER_ID&quot; AS &quot;final_row__order_customer_id&quot;,
+    &quot;TIME_CREATE&quot; AS &quot;final_row__time_create&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+      _source_1.ORDER_CUSTOMER_ID AS &quot;ORDER_CUSTOMER_ID&quot;,
+      _source_1.TIME_CREATE AS &quot;TIME_CREATE&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (10, 1, CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP)),
+        (13, 1, CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP)),
+        (11, 2, CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP)),
+        (14, 2, CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP)),
+        (15, 2, CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP)),
+        (12, 3, CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP))) AS t_2(order_id, order_customer_id, time_create)
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_2w4sdswe__w3 AS (
+  SELECT
+    CAST(t_1.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT)),
+    (CAST(14 AS BIGINT)),
+    (CAST(15 AS BIGINT))) AS t_1(&quot;ORDER_ID&quot;)
+), step_customer_id__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row&quot; AS JSONB) AS &quot;CUSTOMER_SOURCE&quot;,
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS BIGINT) AS &quot;ORDER_CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS TIMESTAMP(3)) AS &quot;ORDER_DATE&quot;,
+    keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot;,
+    CAST((
+      CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS TIMESTAMP(3)) AS TIMESTAMP) + (
+        CAST(-1 AS BIGINT) * CAST(&#x27;1 second&#x27; AS INTERVAL)
+      )
+    ) AS TIMESTAMP(3)) AS &quot;POINT_IN_TIME_CUSTOMER&quot;
+  FROM keys_unnamed_2w4sdswe__w3
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS BIGINT)
+), step_num_orders_at_time__w2 AS MATERIALIZED (
+  SELECT
+    CAST(CARDINALITY(
+      CAST(ARRAY(SELECT
+        _fm_x
+      FROM UNNEST(CASE
+        WHEN JSONB_TYPEOF(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) = &#x27;array&#x27;
+        THEN ARRAY(SELECT
+          _fm_e
+        FROM JSONB_ARRAY_ELEMENTS(&quot;CUSTOMER_SOURCE&quot; -&gt; &#x27;order_ids_details&#x27;) WITH ORDINALITY AS _fm_a(_fm_e, _fm_i)
+        ORDER BY
+          _fm_i)
+      END) WITH ORDINALITY AS _fm_u(_fm_x, _fm_o)
+      WHERE
+        &quot;POINT_IN_TIME_CUSTOMER&quot; &gt;= CAST(_fm_x -&gt;&gt; &#x27;time_create&#x27; AS TIMESTAMP)
+        AND (
+          CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP) IS NULL
+          OR &quot;POINT_IN_TIME_CUSTOMER&quot; &lt; CAST(_fm_x -&gt;&gt; &#x27;time_delete&#x27; AS TIMESTAMP)
+        )
+      ORDER BY
+        _fm_o) AS JSONB[])
+    ) AS BIGINT) AS &quot;NUM_ORDERS_AT_TIME&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;POINT_IN_TIME_CUSTOMER&quot;
+  FROM step_customer_id__w2
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;,
+    CAST(JSONB_BUILD_OBJECT(
+      &#x27;order_customer_id&#x27;,
+      &quot;CUSTOMER_ID&quot;,
+      &#x27;point_in_time_order&#x27;,
+      &quot;POINT_IN_TIME_CUSTOMER&quot;,
+      &#x27;feature_or_field_2pur7dkw&#x27;,
+      &quot;NUM_ORDERS_AT_TIME&quot;
+    ) AS JSONB) AS &quot;EXTEND_2ARGW5ZZ&quot;
+  FROM step_num_orders_at_time__w2
+), step_num_orders_at_time_of_order__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      CAST(&quot;EXTEND_2ARGW5ZZ&quot; -&gt;&gt; &#x27;feature_or_field_2pur7dkw&#x27; AS BIGINT)
+    ) AS BIGINT) AS &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;,
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;ORDER_CUSTOMER_ID&quot;,
+  &quot;ORDER_DATE&quot;,
+  &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;
+FROM step_num_orders_at_time_of_order__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    CAST(_source_2.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    _source_2.ORDER_IDS_DETAILS AS &quot;ORDER_IDS_DETAILS&quot;,
+    ROW(_source_2.ORDER_IDS_DETAILS) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      customer_id,
+      order_ids_details
+    FROM (VALUES
+      (
+        1,
+        ARRAY[ROW(
+          10,
+          CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP),
+          NULL
+        ), ROW(
+          13,
+          CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP),
+          NULL
+        )]
+      ),
+      (
+        2,
+        ARRAY[ROW(
+          11,
+          CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP),
+          NULL
+        ), ROW(
+          14,
+          CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP),
+          NULL
+        ), ROW(
+          15,
+          CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP),
+          NULL
+        )]
+      ),
+      (
+        3,
+        ARRAY[ROW(
+          12,
+          CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+          CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP),
+          NULL
+        )]
+      )) AS t_2(customer_id, order_ids_details)
+  ) AS _source_2
+), &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source_1.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+    _source_1.ORDER_CUSTOMER_ID AS &quot;ORDER_CUSTOMER_ID&quot;,
+    _source_1.TIME_CREATE AS &quot;TIME_CREATE&quot;
+  FROM (
+    SELECT
+      *
+    FROM (VALUES
+      (10, 1, CAST(&#x27;2024-01-01 11:11:00&#x27; AS TIMESTAMP)),
+      (13, 1, CAST(&#x27;2024-03-03 11:11:00&#x27; AS TIMESTAMP)),
+      (11, 2, CAST(&#x27;2024-01-02 12:12:00&#x27; AS TIMESTAMP)),
+      (14, 2, CAST(&#x27;2024-01-17 12:12:00&#x27; AS TIMESTAMP)),
+      (15, 2, CAST(&#x27;2024-03-02 12:12:00&#x27; AS TIMESTAMP)),
+      (12, 3, CAST(&#x27;2024-01-03 13:13:00&#x27; AS TIMESTAMP))) AS t_1(order_id, order_customer_id, time_create)
+  ) AS _source_1
+), keys_unnamed_2w4sdswe__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT), CAST(14 AS BIGINT), CAST(15 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), CTE_3__w0 AS (
+  SELECT
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT) AS &quot;ORDER_CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS &quot;ORDER_DATE&quot;,
+    CAST(keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(ROW(
+      CAST((
+        CAST(ROW(
+          CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+          DATE_ADD(
+            &#x27;SECOND&#x27;,
+            CAST(-1 AS BIGINT),
+            CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP)
+          )
+        ) AS ROW(order_customer_id BIGINT, point_in_time_order TIMESTAMP(3)))
+      ).&quot;order_customer_id&quot; AS BIGINT),
+      CAST((
+        CAST(ROW(
+          CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+          DATE_ADD(
+            &#x27;SECOND&#x27;,
+            CAST(-1 AS BIGINT),
+            CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP)
+          )
+        ) AS ROW(order_customer_id BIGINT, point_in_time_order TIMESTAMP(3)))
+      ).&quot;point_in_time_order&quot; AS TIMESTAMP(3)),
+      CARDINALITY(
+        CAST(TRANSFORM(
+          FILTER(
+            CAST((
+              CAST(&quot;CUSTOMER_SOURCE&quot;.&quot;final_row&quot; AS ROW(
+                order_ids_details ARRAY(
+                  ROW(
+                    order_id BIGINT,
+                    time_create TIMESTAMP(3),
+                    time_update TIMESTAMP(3),
+                    time_delete TIMESTAMP(3)
+                  )
+                )
+              ))
+            ).&quot;order_ids_details&quot; AS ARRAY(
+              ROW(
+                order_id BIGINT,
+                time_create TIMESTAMP(3),
+                time_update TIMESTAMP(3),
+                time_delete TIMESTAMP(3)
+              )
+            )),
+            _fm_x -&gt; CAST((
+              CAST(ROW(
+                CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+                DATE_ADD(
+                  &#x27;SECOND&#x27;,
+                  CAST(-1 AS BIGINT),
+                  CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP)
+                )
+              ) AS ROW(order_customer_id BIGINT, point_in_time_order TIMESTAMP(3)))
+            ).&quot;point_in_time_order&quot; AS TIMESTAMP(3)) &gt;= _fm_x.time_create
+            AND (
+              _fm_x.time_delete IS NULL
+              OR CAST((
+                CAST(ROW(
+                  CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+                  DATE_ADD(
+                    &#x27;SECOND&#x27;,
+                    CAST(-1 AS BIGINT),
+                    CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP)
+                  )
+                ) AS ROW(order_customer_id BIGINT, point_in_time_order TIMESTAMP(3)))
+              ).&quot;point_in_time_order&quot; AS TIMESTAMP(3)) &lt; _fm_x.time_delete
+            )
+          ),
+          _fm_x -&gt; ROW(_fm_x.order_id, _fm_x.time_create, _fm_x.time_update, _fm_x.time_delete)
+        ) AS ARRAY(
+          ROW(
+            order_id BIGINT,
+            time_create TIMESTAMP(3),
+            time_update TIMESTAMP(3),
+            time_delete TIMESTAMP(3)
+          )
+        ))
+      )
+    ) AS ROW(
+      order_customer_id BIGINT,
+      point_in_time_order TIMESTAMP(3),
+      feature_or_field_2pur7dkw BIGINT
+    )) AS &quot;EXTEND_2ARGW5ZZ&quot;
+  FROM keys_unnamed_2w4sdswe__w3
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_2w4sdswe__w3.&quot;ORDER_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = (
+      CAST(ROW(
+        CAST(&quot;ORDER_SOURCE&quot;.&quot;ORDER_CUSTOMER_ID&quot; AS BIGINT),
+        DATE_ADD(
+          &#x27;SECOND&#x27;,
+          CAST(-1 AS BIGINT),
+          CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;TIME_CREATE&quot; AS TIMESTAMP(3)) AS TIMESTAMP)
+        )
+      ) AS ROW(order_customer_id BIGINT, point_in_time_order TIMESTAMP(3)))
+    ).&quot;order_customer_id&quot;
+), step_num_orders_at_time_of_order__w0 AS (
+  SELECT
+    CAST(CAST(&quot;EXTEND_2ARGW5ZZ&quot;.&quot;feature_or_field_2pur7dkw&quot; AS BIGINT) AS BIGINT) AS &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;,
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;ORDER_CUSTOMER_ID&quot;,
+  &quot;ORDER_DATE&quot;,
+  &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;
+FROM step_num_orders_at_time_of_order__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;ORDER_IDS_DETAILS&quot;)
+          THEN CAST(
+            NULL,
+            &#x27;Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))&#x27;
+          )
+          ELSE CAST(
+            CAST(
+              &quot;ORDER_IDS_DETAILS&quot;,
+              &#x27;Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)))))&#x27;
+            ),
+            &#x27;Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`order_ids_details` Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(customer_id AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      order_ids_details AS &quot;ORDER_IDS_DETAILS&quot;
+    FROM (
+      SELECT
+        1 AS customer_id,
+        [
+          tuple(
+            10,
+            CAST(&#x27;2024-01-01 11:11:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-01-01 11:11:00&#x27; AS Nullable(DateTime)),
+            NULL
+          ),
+          tuple(
+            13,
+            CAST(&#x27;2024-03-03 11:11:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-03-03 11:11:00&#x27; AS Nullable(DateTime)),
+            NULL
+          )
+        ] AS order_ids_details
+      UNION ALL
+      SELECT
+        2,
+        [
+          tuple(
+            11,
+            CAST(&#x27;2024-01-02 12:12:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-01-02 12:12:00&#x27; AS Nullable(DateTime)),
+            NULL
+          ),
+          tuple(
+            14,
+            CAST(&#x27;2024-01-17 12:12:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-01-17 12:12:00&#x27; AS Nullable(DateTime)),
+            NULL
+          ),
+          tuple(
+            15,
+            CAST(&#x27;2024-03-02 12:12:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-03-02 12:12:00&#x27; AS Nullable(DateTime)),
+            NULL
+          )
+        ]
+      UNION ALL
+      SELECT
+        3,
+        [
+          tuple(
+            12,
+            CAST(&#x27;2024-01-03 13:13:00&#x27; AS Nullable(DateTime)),
+            CAST(&#x27;2024-01-03 13:13:00&#x27; AS Nullable(DateTime)),
+            NULL
+          )
+        ]
+    ) AS t_3
+  ) AS _wrapped_2
+), &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ORDER_CUSTOMER_ID&quot;) AS &quot;final_row__order_customer_id&quot;,
+    toNullable(&quot;TIME_CREATE&quot;) AS &quot;final_row__time_create&quot;
+  FROM (
+    SELECT
+      CAST(t_2.order_id AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      t_2.order_customer_id AS &quot;ORDER_CUSTOMER_ID&quot;,
+      t_2.time_create AS &quot;TIME_CREATE&quot;
+    FROM (
+      SELECT
+        10 AS order_id,
+        1 AS order_customer_id,
+        CAST(&#x27;2024-01-01 11:11:00&#x27; AS Nullable(DateTime)) AS time_create
+      UNION ALL
+      SELECT
+        13,
+        1,
+        CAST(&#x27;2024-03-03 11:11:00&#x27; AS Nullable(DateTime))
+      UNION ALL
+      SELECT
+        11,
+        2,
+        CAST(&#x27;2024-01-02 12:12:00&#x27; AS Nullable(DateTime))
+      UNION ALL
+      SELECT
+        14,
+        2,
+        CAST(&#x27;2024-01-17 12:12:00&#x27; AS Nullable(DateTime))
+      UNION ALL
+      SELECT
+        15,
+        2,
+        CAST(&#x27;2024-03-02 12:12:00&#x27; AS Nullable(DateTime))
+      UNION ALL
+      SELECT
+        12,
+        3,
+        CAST(&#x27;2024-01-03 13:13:00&#x27; AS Nullable(DateTime))
+    ) AS t_2
+  ) AS _wrapped_1
+), CTE_3__w0 AS (
+  SELECT
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS Nullable(Int64)) AS &quot;ORDER_CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;ORDER_DATE&quot;,
+    CAST(t_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(CAST(tuple(
+      CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS Nullable(Int64)),
+      CAST(dateAdd(
+        SECOND,
+        CAST(-1 AS Nullable(Int64)),
+        CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+      ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+      CAST(LENGTH(
+        arrayFilter(
+          _fm_x -&gt; CAST(dateAdd(
+            SECOND,
+            CAST(-1 AS Nullable(Int64)),
+            CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt;= CAST(_fm_x.time_create AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+          AND (
+            CAST(_fm_x.time_delete AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) IS NULL
+            OR CAST(dateAdd(
+              SECOND,
+              CAST(-1 AS Nullable(Int64)),
+              CAST(CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__time_create&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+            ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &lt; CAST(_fm_x.time_delete AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+          ),
+          CAST(CAST((
+            CAST(
+              &quot;CUSTOMER_SOURCE&quot;.&quot;final_row&quot;,
+              &#x27;Nullable(Tuple(`order_ids_details` Variant(Array(Nullable(Tuple(order_id Nullable(Int64), time_create Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_update Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;)), time_delete Nullable(DateTime64(3, &#x27;&#x27;UTC&#x27;&#x27;))))))))&#x27;
+            )
+          ).&quot;order_ids_details&quot; AS Array(
+            Nullable(Tuple(
+              Nullable(Int64),
+              Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+              Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+              Nullable(DateTime64(3, &#x27;UTC&#x27;))
+            ))
+          )) AS Array(
+            Nullable(Tuple(
+              order_id Nullable(Int64),
+              time_create Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+              time_update Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+              time_delete Nullable(DateTime64(3, &#x27;UTC&#x27;))
+            ))
+          ))
+        )
+      ) AS Nullable(Int64))
+    ) AS Nullable(Tuple(Nullable(Int64), Nullable(DateTime64(3, &#x27;UTC&#x27;)), Nullable(Int64)))) AS Nullable(Tuple(
+      order_customer_id Nullable(Int64),
+      point_in_time_order Nullable(DateTime64(3, &#x27;UTC&#x27;)),
+      feature_or_field_2pur7dkw Nullable(Int64)
+    ))) AS &quot;EXTEND_2ARGW5ZZ&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64)),
+          CAST(14 AS Nullable(Int64)),
+          CAST(15 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w1&quot; AS &quot;ORDER_SOURCE&quot;
+    ON &quot;ORDER_SOURCE&quot;.&quot;ORDER_ID&quot; = CAST(t_1.&quot;ORDER_ID&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w4&quot; AS &quot;CUSTOMER_SOURCE&quot;
+    ON &quot;CUSTOMER_SOURCE&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;ORDER_SOURCE&quot;.&quot;final_row__order_customer_id&quot; AS Nullable(Int64))
+), step_num_orders_at_time_of_order__w0 AS (
+  SELECT
+    CAST(CAST(&quot;EXTEND_2ARGW5ZZ&quot;.&quot;feature_or_field_2pur7dkw&quot; AS Nullable(Int64)) AS Nullable(Int64)) AS &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;,
+    &quot;ORDER_CUSTOMER_ID&quot;,
+    &quot;ORDER_DATE&quot;,
+    &quot;ORDER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;ORDER_CUSTOMER_ID&quot;,
+  &quot;ORDER_DATE&quot;,
+  &quot;NUM_ORDERS_AT_TIME_OF_ORDER&quot;
+FROM step_num_orders_at_time_of_order__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default
+generated names in this sql:
+  unnamed_feature_2e9pfs := row(order_customer_id, point_in_time_order)
+*/
+
+with &quot;_fm_isolated_customer_source_query__w4&quot; as (
+  select
+    cast(_source_1.customer_id as bigint) as &quot;customer_id&quot;,
+    _source_1.order_ids_details as &quot;order_ids_details&quot;,
+    named_struct(
+      &#x27;order_ids_details&#x27;,
+      extract_field(
+        _source_1.order_ids_details,
+        named_struct(&#x27;c0&#x27;, &#x27;_&#x27;, &#x27;c1&#x27;, &#x27;_&#x27;, &#x27;c2&#x27;, &#x27;_&#x27;, &#x27;c3&#x27;, &#x27;_&#x27;),
+        named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;, &#x27;time_create&#x27;, &#x27;_&#x27;, &#x27;time_update&#x27;, &#x27;_&#x27;, &#x27;time_delete&#x27;, &#x27;_&#x27;)
+      )
+    ) as &quot;final_row&quot;
+  from (
+    select
+      customer_id,
+      order_ids_details
+    from (values
+      (
+        1,
+        make_array(
+          row(
+            10,
+            cast(&#x27;2024-01-01 11:11:00&#x27; as timestamp),
+            cast(&#x27;2024-01-01 11:11:00&#x27; as timestamp),
+            null
+          ),
+          row(
+            13,
+            cast(&#x27;2024-03-03 11:11:00&#x27; as timestamp),
+            cast(&#x27;2024-03-03 11:11:00&#x27; as timestamp),
+            null
+          )
+        )
+      ),
+      (
+        2,
+        make_array(
+          row(
+            11,
+            cast(&#x27;2024-01-02 12:12:00&#x27; as timestamp),
+            cast(&#x27;2024-01-02 12:12:00&#x27; as timestamp),
+            null
+          ),
+          row(
+            14,
+            cast(&#x27;2024-01-17 12:12:00&#x27; as timestamp),
+            cast(&#x27;2024-01-17 12:12:00&#x27; as timestamp),
+            null
+          ),
+          row(
+            15,
+            cast(&#x27;2024-03-02 12:12:00&#x27; as timestamp),
+            cast(&#x27;2024-03-02 12:12:00&#x27; as timestamp),
+            null
+          )
+        )
+      ),
+      (
+        3,
+        make_array(
+          row(
+            12,
+            cast(&#x27;2024-01-03 13:13:00&#x27; as timestamp),
+            cast(&#x27;2024-01-03 13:13:00&#x27; as timestamp),
+            null
+          )
+        )
+      )) as t_2(customer_id, order_ids_details)
+  ) as _source_1
+), &quot;_fm_isolated_order_source_query__w1&quot; as (
+  select
+    cast(_source_2.order_id as bigint) as &quot;order_id&quot;,
+    _source_2.order_customer_id as &quot;order_customer_id&quot;,
+    _source_2.time_create as &quot;time_create&quot;
+  from (
+    select
+      *
+    from (values
+      (10, 1, cast(&#x27;2024-01-01 11:11:00&#x27; as timestamp)),
+      (13, 1, cast(&#x27;2024-03-03 11:11:00&#x27; as timestamp)),
+      (11, 2, cast(&#x27;2024-01-02 12:12:00&#x27; as timestamp)),
+      (14, 2, cast(&#x27;2024-01-17 12:12:00&#x27; as timestamp)),
+      (15, 2, cast(&#x27;2024-03-02 12:12:00&#x27; as timestamp)),
+      (12, 3, cast(&#x27;2024-01-03 13:13:00&#x27; as timestamp))) as t_3(order_id, order_customer_id, time_create)
+  ) as _source_2
+), step_order_id__w3 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(10 as bigint),
+          cast(11 as bigint),
+          cast(12 as bigint),
+          cast(13 as bigint),
+          cast(14 as bigint),
+          cast(15 as bigint)
+        )
+      ) as &quot;order_id&quot;
+  ) as t_1
+), source_external_with_bindings_5a4pk3br__w0 as (
+  select
+    &quot;source_unnamed_2w4sdswe&quot;.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_order_source_query&quot;.&quot;order_customer_id&quot; as &quot;order_customer_id&quot;,
+    &quot;source_order_source_query&quot;.&quot;time_create&quot; as &quot;order_date&quot;
+  from step_order_id__w3 as &quot;source_unnamed_2w4sdswe&quot;
+  left join &quot;_fm_isolated_order_source_query__w1&quot; as &quot;source_order_source_query&quot;
+    on &quot;source_order_source_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_2w4sdswe&quot;.&quot;order_id&quot;
+), step_order_customer_id__w0 as (
+  select
+    cast(&quot;order_customer_id&quot; as bigint) as &quot;order_customer_id&quot;,
+    cast(&quot;order_date&quot; as timestamp(3)) as &quot;order_date&quot;,
+    &quot;order_id&quot;
+  from source_external_with_bindings_5a4pk3br__w0
+), step_unnamed_feature_2e9pfs__w0 as (
+  select
+    named_struct(
+      &#x27;order_customer_id&#x27;,
+      &quot;order_customer_id&quot;,
+      &#x27;point_in_time_order&#x27;,
+      cast(&quot;order_date&quot; as timestamp) + interval &#x27;-1&#x27; second
+    ) as &quot;unnamed_feature_2e9pfs&quot;,
+    &quot;order_customer_id&quot;,
+    &quot;order_date&quot;,
+    &quot;order_id&quot;
+  from step_order_customer_id__w0
+), source_external_with_bindings_y3zgfzx8__w2 as (
+  select
+    &quot;source_customer_source_query&quot;.&quot;final_row&quot; as &quot;customer_source&quot;, /*  */
+    &quot;source_sql_overwrite&quot;.&quot;order_customer_id&quot; as &quot;order_customer_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;order_date&quot; as &quot;order_date&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;order_id&quot; as &quot;order_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;point_in_time_customer&quot; as &quot;point_in_time_customer&quot;
+  from (
+    select
+      &quot;order_customer_id&quot;,
+      &quot;order_date&quot;,
+      &quot;order_id&quot;,
+      unnamed_feature_2e9pfs.&quot;order_customer_id&quot; as &quot;customer_id&quot;,
+      unnamed_feature_2e9pfs.&quot;point_in_time_order&quot; as &quot;point_in_time_customer&quot;
+    from step_unnamed_feature_2e9pfs__w0
+  ) as &quot;source_sql_overwrite&quot;
+  left join &quot;_fm_isolated_customer_source_query__w4&quot; as &quot;source_customer_source_query&quot;
+    on &quot;source_customer_source_query&quot;.&quot;customer_id&quot; = &quot;source_sql_overwrite&quot;.&quot;customer_id&quot;
+), step_customer_id__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    &quot;customer_source&quot;,
+    &quot;order_customer_id&quot;,
+    &quot;order_date&quot;,
+    &quot;order_id&quot;,
+    cast(&quot;point_in_time_customer&quot; as timestamp(3)) as &quot;point_in_time_customer&quot;
+  from source_external_with_bindings_y3zgfzx8__w2
+), step_num_orders_at_time__w2 as (
+  select
+    array_length(
+      array_transform(
+        array_filter(
+          &quot;customer_source&quot;[&#x27;order_ids_details&#x27;],
+          (_fm_x) -&gt; &quot;point_in_time_customer&quot; &gt;= _fm_x[&#x27;time_create&#x27;]
+          and (
+            _fm_x[&#x27;time_delete&#x27;] is null or &quot;point_in_time_customer&quot; &lt; _fm_x[&#x27;time_delete&#x27;]
+          )
+        ),
+        (_fm_x) -&gt; named_struct(
+          &#x27;order_id&#x27;,
+          _fm_x[&#x27;order_id&#x27;],
+          &#x27;time_create&#x27;,
+          _fm_x[&#x27;time_create&#x27;],
+          &#x27;time_update&#x27;,
+          _fm_x[&#x27;time_update&#x27;],
+          &#x27;time_delete&#x27;,
+          _fm_x[&#x27;time_delete&#x27;]
+        )
+      ),
+      1
+    ) as &quot;num_orders_at_time&quot;,
+    &quot;customer_id&quot;,
+    &quot;order_customer_id&quot;,
+    &quot;order_date&quot;,
+    &quot;order_id&quot;,
+    &quot;point_in_time_customer&quot;
+  from step_customer_id__w2
+), cte_3__w0 as (
+  select
+    &quot;order_customer_id&quot;,
+    &quot;order_date&quot;,
+    &quot;order_id&quot;,
+    named_struct(
+      &#x27;order_customer_id&#x27;,
+      &quot;customer_id&quot;,
+      &#x27;point_in_time_order&#x27;,
+      &quot;point_in_time_customer&quot;,
+      &#x27;feature_or_field_2pur7dkw&#x27;,
+      &quot;num_orders_at_time&quot;
+    ) as &quot;extend_2argw5zz&quot;
+  from step_num_orders_at_time__w2
+), step_num_orders_at_time_of_order__w0 as (
+  select
+    extract_field(
+      &quot;extend_2argw5zz&quot;,
+      named_struct(&#x27;order_customer_id&#x27;, &#x27;_&#x27;, &#x27;point_in_time_order&#x27;, &#x27;_&#x27;, &#x27;feature_or_field_2pur7dkw&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;order_customer_id&#x27;, &#x27;_&#x27;, &#x27;point_in_time_order&#x27;, &#x27;_&#x27;, &#x27;num_orders_at_time&#x27;, &#x27;_&#x27;)
+    )[&#x27;num_orders_at_time&#x27;] as &quot;num_orders_at_time_of_order&quot;,
+    &quot;order_customer_id&quot;,
+    &quot;order_date&quot;,
+    &quot;order_id&quot;
+  from cte_3__w0
+)
+select
+  &quot;order_id&quot;,
+  &quot;order_customer_id&quot;,
+  &quot;order_date&quot;,
+  &quot;num_orders_at_time_of_order&quot;
+from step_num_orders_at_time_of_order__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,2905 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hierarchical rollup (llms/11-consolidation_patterns/hierarchical_rollup.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Consolidation patterns · <code>llms/11-consolidation_patterns/hierarchical_rollup.slt</code></p><h1>Hierarchical rollup</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/hierarchical_rollup.md">https://docs.featuremesh.com/llms/hierarchical_rollup.md</a>. 3 snippets.</p><ul><li><a href="#help_hierarchical_revenue">help_hierarchical_revenue</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_hierarchical_consolidate">help_hierarchical_consolidate</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_hierarchical_subtree">help_hierarchical_subtree</a>: DuckDB pass, PostgreSQL pass, Trino refused as expected, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_hierarchical_revenue"><h2>help_hierarchical_revenue</h2>
+<p class=muted>Id <code>llms/11-consolidation_patterns/hierarchical_rollup.slt#001.help_hierarchical_revenue</code>; tags: hierarchical_rollup, non_additive_rollup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    entities := ENTITY(),
+    entity_id := INPUT(BIGINT#entities),
+    rules := INLINE_COLUMNS(
+        entity_id BIGINT#entities BIND TO entity_id,
+        includes_extra BOOLEAN,
+        includes_returns BOOLEAN,
+        gross DOUBLE,
+        extra DOUBLE,
+        returns_amt DOUBLE
+        FROM CSV(
+            entity_id,includes_extra,includes_returns,gross,extra,returns_amt
+            4,FALSE,TRUE,30000e0,1500e0,-1000e0
+            5,TRUE,FALSE,40000e0,2500e0,0e0
+        )
+    ),
+    revenue := rules[gross] + IF(rules[includes_extra], rules[extra], 0e0)
+    + IF(rules[includes_returns], rules[returns_amt], 0e0)
+RETURN
+    entity_id,
+    revenue
+FOR
+    entity_id := BIND_VALUES(ARRAY(4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ENTITY_ID <span class=muted>BIGINT</span></th><th>REVENUE <span class=muted>DATE</span></th></tr><tr><td>4</td><td>29000.0</td></tr><tr><td>5</td><td>42500.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;gross&quot; - &quot;gross&quot; = 0 THEN &quot;gross&quot; END AS &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; AS &quot;final_row__includes_extra&quot;,
+    CASE WHEN &quot;extra&quot; - &quot;extra&quot; = 0 THEN &quot;extra&quot; END AS &quot;final_row__extra&quot;,
+    &quot;includes_returns&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE WHEN &quot;returns_amt&quot; - &quot;returns_amt&quot; = 0 THEN &quot;returns_amt&quot; END AS &quot;final_row__returns_amt&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN CAST(&quot;GROSS&quot; AS DOUBLE) - CAST(&quot;GROSS&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;GROSS&quot; AS DOUBLE)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN CAST(&quot;EXTRA&quot; AS DOUBLE) - CAST(&quot;EXTRA&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;EXTRA&quot; AS DOUBLE)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE) - CAST(&quot;RETURNS_AMT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST([CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[])) AS t(&quot;ENTITY_ID&quot;)
+), step_revenue__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + CASE
+          WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+          THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE)
+          ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+        END AS DOUBLE) + CASE
+          WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+          THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE)
+          ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+        END AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + CASE
+        WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE)
+        ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+      END AS DOUBLE) + CASE
+        WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE)
+        ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+      END AS DOUBLE)
+    END AS &quot;REVENUE&quot;,
+    CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;
+FROM step_revenue__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;GROSS&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;GROSS&quot;
+    END AS &quot;final_row__gross&quot;,
+    &quot;INCLUDES_EXTRA&quot; AS &quot;final_row__includes_extra&quot;,
+    CASE
+      WHEN &quot;EXTRA&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;EXTRA&quot;
+    END AS &quot;final_row__extra&quot;,
+    &quot;INCLUDES_RETURNS&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN &quot;RETURNS_AMT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;RETURNS_AMT&quot;
+    END AS &quot;final_row__returns_amt&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN CAST(&quot;GROSS&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;GROSS&quot; AS DOUBLE PRECISION)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN CAST(&quot;EXTRA&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;EXTRA&quot; AS DOUBLE PRECISION)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;RETURNS_AMT&quot; AS DOUBLE PRECISION)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM (VALUES
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ENTITY_ID&quot;)
+), step_revenue__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE PRECISION) + CASE
+      WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL
+      THEN CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE PRECISION)
+        ELSE CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+      END
+    END AS DOUBLE PRECISION) + CASE
+      WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot; IS NULL
+      THEN CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE PRECISION)
+        ELSE CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+      END
+    END AS DOUBLE PRECISION) AS &quot;REVENUE&quot;,
+    keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot;
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;
+FROM step_revenue__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;gross&quot;) OR IS_INFINITE(&quot;gross&quot;) THEN NULL ELSE &quot;gross&quot; END AS &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; AS &quot;final_row__includes_extra&quot;,
+    CASE WHEN IS_NAN(&quot;extra&quot;) OR IS_INFINITE(&quot;extra&quot;) THEN NULL ELSE &quot;extra&quot; END AS &quot;final_row__extra&quot;,
+    &quot;includes_returns&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN IS_NAN(&quot;returns_amt&quot;) OR IS_INFINITE(&quot;returns_amt&quot;)
+      THEN NULL
+      ELSE &quot;returns_amt&quot;
+    END AS &quot;final_row__returns_amt&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;GROSS&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;GROSS&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;GROSS&quot; AS DOUBLE)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;EXTRA&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;EXTRA&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;EXTRA&quot; AS DOUBLE)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;RETURNS_AMT&quot; AS DOUBLE))
+        OR IS_INFINITE(CAST(&quot;RETURNS_AMT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;RETURNS_AMT&quot; AS DOUBLE)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ENTITY_ID&quot;)
+), step_revenue__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + IF(
+          &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL,
+          CAST(&#x27;0.0&#x27; AS DOUBLE),
+          IF(
+            &quot;RULES&quot;.&quot;final_row__includes_extra&quot;,
+            CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE),
+            CAST(&#x27;0.0&#x27; AS DOUBLE)
+          )
+        ) AS DOUBLE) + IF(
+          &quot;RULES&quot;.&quot;final_row__includes_returns&quot; IS NULL,
+          CAST(&#x27;0.0&#x27; AS DOUBLE),
+          IF(
+            &quot;RULES&quot;.&quot;final_row__includes_returns&quot;,
+            CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE),
+            CAST(&#x27;0.0&#x27; AS DOUBLE)
+          )
+        ) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + IF(
+        &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL,
+        CAST(&#x27;0.0&#x27; AS DOUBLE),
+        IF(
+          &quot;RULES&quot;.&quot;final_row__includes_extra&quot;,
+          CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE),
+          CAST(&#x27;0.0&#x27; AS DOUBLE)
+        )
+      ) AS DOUBLE) + IF(
+        &quot;RULES&quot;.&quot;final_row__includes_returns&quot; IS NULL,
+        CAST(&#x27;0.0&#x27; AS DOUBLE),
+        IF(
+          &quot;RULES&quot;.&quot;final_row__includes_returns&quot;,
+          CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE),
+          CAST(&#x27;0.0&#x27; AS DOUBLE)
+        )
+      ) AS DOUBLE)
+    END AS &quot;REVENUE&quot;,
+    CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;
+FROM step_revenue__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;GROSS&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;GROSS&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__gross&quot;,
+    toNullable(&quot;INCLUDES_EXTRA&quot;) AS &quot;final_row__includes_extra&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;EXTRA&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;EXTRA&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__extra&quot;,
+    toNullable(&quot;INCLUDES_RETURNS&quot;) AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;RETURNS_AMT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;RETURNS_AMT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__returns_amt&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+      CAST(_source.&quot;INCLUDES_EXTRA&quot; AS Nullable(Bool)) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(_source.&quot;INCLUDES_RETURNS&quot; AS Nullable(Bool)) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;GROSS&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;GROSS&quot; AS Nullable(Float64))
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;EXTRA&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;EXTRA&quot; AS Nullable(Float64))
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;RETURNS_AMT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;RETURNS_AMT&quot; AS Nullable(Float64))
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENTITY_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;INCLUDES_EXTRA&quot;,
+        tupleElement(_fm_t, 3) AS &quot;INCLUDES_RETURNS&quot;,
+        tupleElement(_fm_t, 4) AS &quot;GROSS&quot;,
+        tupleElement(_fm_t, 5) AS &quot;EXTRA&quot;,
+        tupleElement(_fm_t, 6) AS &quot;RETURNS_AMT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_revenue__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(
+        CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS Nullable(Float64)) + CASE
+          WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+          THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS Nullable(Float64))
+          ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+        END AS Nullable(Float64)) + CASE
+          WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_returns&quot; AS Nullable(Bool))
+          THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS Nullable(Float64))
+          ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+        END AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS Nullable(Float64)) + CASE
+        WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS Nullable(Float64))
+        ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+      END AS Nullable(Float64)) + CASE
+        WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_returns&quot; AS Nullable(Bool))
+        THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS Nullable(Float64))
+        ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+      END AS Nullable(Float64))
+    END AS &quot;REVENUE&quot;,
+    CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(4 AS Nullable(Int64)), CAST(5 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ENTITY_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;
+FROM step_revenue__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_rules_query__w1&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;gross&quot; as double)) or isinf(cast(&quot;gross&quot; as double))
+      then null
+      else cast(&quot;gross&quot; as double)
+    end as &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; as &quot;final_row__includes_extra&quot;,
+    case
+      when isnan(cast(&quot;extra&quot; as double)) or isinf(cast(&quot;extra&quot; as double))
+      then null
+      else cast(&quot;extra&quot; as double)
+    end as &quot;final_row__extra&quot;,
+    &quot;includes_returns&quot; as &quot;final_row__includes_returns&quot;,
+    case
+      when isnan(cast(&quot;returns_amt&quot; as double)) or isinf(cast(&quot;returns_amt&quot; as double))
+      then null
+      else cast(&quot;returns_amt&quot; as double)
+    end as &quot;final_row__returns_amt&quot;
+  from (
+    select
+      cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;,
+      cast(&quot;includes_extra&quot; as boolean) as &quot;includes_extra&quot;,
+      cast(&quot;includes_returns&quot; as boolean) as &quot;includes_returns&quot;,
+      case
+        when isnan(cast(&quot;gross&quot; as double)) or isinf(cast(&quot;gross&quot; as double))
+        then null
+        else cast(&quot;gross&quot; as double)
+      end as &quot;gross&quot;,
+      case
+        when isnan(cast(&quot;extra&quot; as double)) or isinf(cast(&quot;extra&quot; as double))
+        then null
+        else cast(&quot;extra&quot; as double)
+      end as &quot;extra&quot;,
+      case
+        when isnan(cast(&quot;returns_amt&quot; as double)) or isinf(cast(&quot;returns_amt&quot; as double))
+        then null
+        else cast(&quot;returns_amt&quot; as double)
+      end as &quot;returns_amt&quot;
+    from (values
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) as _source(&quot;entity_id&quot;, &quot;includes_extra&quot;, &quot;includes_returns&quot;, &quot;gross&quot;, &quot;extra&quot;, &quot;returns_amt&quot;)
+  ) as _wrapped
+), step_entity_id_2__w2 as (
+  select
+    cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;
+  from (
+    select
+      unnest(make_array(cast(4 as bigint), cast(5 as bigint))) as &quot;entity_id&quot;
+  ) as t
+), source_external_with_bindings_2tx53sbk__w0 as (
+  select
+    step_entity_id.&quot;entity_id&quot; as &quot;entity_id&quot;, /*  */
+    &quot;source_rules_query&quot;.&quot;final_row__gross&quot; as &quot;unnamed_feature_2v94ch&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__includes_extra&quot; as &quot;unnamed_feature_28tque&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__extra&quot; as &quot;unnamed_feature_2qcqsp&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__includes_returns&quot; as &quot;unnamed_feature_usqxrv&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__returns_amt&quot; as &quot;unnamed_feature_33w7vg&quot;
+  from step_entity_id_2__w2 as step_entity_id
+  left join &quot;_fm_isolated_rules_query__w1&quot; as &quot;source_rules_query&quot;
+    on &quot;source_rules_query&quot;.&quot;entity_id&quot; = step_entity_id.&quot;entity_id&quot;
+), step_unnamed_feature_9wcdzv__w0 as (
+  select
+    cast(cast(&quot;unnamed_feature_2v94ch&quot; as double) + case
+      when &quot;unnamed_feature_28tque&quot;
+      then cast(&quot;unnamed_feature_2qcqsp&quot; as double)
+      else cast(&#x27;0.0&#x27; as double)
+    end as double) as &quot;unnamed_feature_9wcdzv&quot;,
+    &quot;entity_id&quot;,
+    case
+      when &quot;unnamed_feature_usqxrv&quot;
+      then cast(&quot;unnamed_feature_33w7vg&quot; as double)
+      else cast(&#x27;0.0&#x27; as double)
+    end as &quot;unnamed_feature_2zqtya&quot;
+  from source_external_with_bindings_2tx53sbk__w0
+)
+select
+  &quot;entity_id&quot;,
+  case
+    when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else &quot;_fm_shared_1&quot;
+  end as &quot;revenue&quot;
+from (
+  select
+    *,
+    cast(&quot;unnamed_feature_9wcdzv&quot; + &quot;unnamed_feature_2zqtya&quot; as double) as &quot;_fm_shared_1&quot;
+  from step_unnamed_feature_9wcdzv__w0
+) as step_unnamed_feature_9wcdzv__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_hierarchical_consolidate"><h2>help_hierarchical_consolidate</h2>
+<p class=muted>Id <code>llms/11-consolidation_patterns/hierarchical_rollup.slt#002.help_hierarchical_consolidate</code>; tags: hierarchical_rollup, non_additive_rollup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    entities := ENTITY(),
+    entity_id := INPUT(BIGINT#entities),
+    rules := INLINE_COLUMNS(
+        entity_id BIGINT#entities BIND TO entity_id,
+        includes_extra BOOLEAN,
+        includes_returns BOOLEAN,
+        gross DOUBLE,
+        extra DOUBLE,
+        returns_amt DOUBLE
+        FROM CSV(
+            entity_id,includes_extra,includes_returns,gross,extra,returns_amt
+            4,FALSE,TRUE,30000e0,1500e0,-1000e0
+            5,TRUE,FALSE,40000e0,2500e0,0e0
+        )
+    ),
+    revenue := rules[gross] + IF(rules[includes_extra], rules[extra], 0e0)
+    + IF(rules[includes_returns], rules[returns_amt], 0e0),
+    consolidated := ARRAY_SUM(ARRAY_AGG(revenue))
+RETURN
+    consolidated
+FOR
+    entity_id := BIND_VALUES(ARRAY(4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CONSOLIDATED <span class=muted>DATE</span></th></tr><tr><td>71500.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;gross&quot; - &quot;gross&quot; = 0 THEN &quot;gross&quot; END AS &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; AS &quot;final_row__includes_extra&quot;,
+    &quot;includes_returns&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE WHEN &quot;returns_amt&quot; - &quot;returns_amt&quot; = 0 THEN &quot;returns_amt&quot; END AS &quot;final_row__returns_amt&quot;,
+    CASE WHEN &quot;extra&quot; - &quot;extra&quot; = 0 THEN &quot;extra&quot; END AS &quot;final_row__extra&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN CAST(&quot;GROSS&quot; AS DOUBLE) - CAST(&quot;GROSS&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;GROSS&quot; AS DOUBLE)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN CAST(&quot;EXTRA&quot; AS DOUBLE) - CAST(&quot;EXTRA&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;EXTRA&quot; AS DOUBLE)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE) - CAST(&quot;RETURNS_AMT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST([CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[])) AS t(&quot;ENTITY_ID&quot;)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      ARRAY_AGG(
+        CASE
+          WHEN NOT ISFINITE(
+            CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + CASE
+              WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+              THEN CASE
+                WHEN CASE
+                  WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+                  THEN CAST(1 AS BIGINT)
+                  ELSE CAST(2 AS BIGINT)
+                END = CAST(1 AS BIGINT)
+                THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE)
+                ELSE NULL
+              END
+              ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+            END AS DOUBLE) + CASE
+              WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+              THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE)
+              ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+            END AS DOUBLE)
+          )
+          THEN ERROR(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + CASE
+            WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+            THEN CASE
+              WHEN CASE
+                WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+                THEN CAST(1 AS BIGINT)
+                ELSE CAST(2 AS BIGINT)
+              END = CAST(1 AS BIGINT)
+              THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE)
+              ELSE NULL
+            END
+            ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+          END AS DOUBLE) + CASE
+            WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+            THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE)
+            ELSE CAST(&#x27;0.0&#x27; AS DOUBLE)
+          END AS DOUBLE)
+        END
+      ),
+      CAST([] AS DOUBLE[])
+    ) AS &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  CASE
+    WHEN NOT ISFINITE(CAST(LIST_SUM(&quot;UNNAMED_FEATURE_4ZTKRB&quot;) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(LIST_SUM(&quot;UNNAMED_FEATURE_4ZTKRB&quot;) AS DOUBLE)
+  END AS &quot;CONSOLIDATED&quot;
+FROM CTE_5_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;GROSS&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;GROSS&quot;
+    END AS &quot;final_row__gross&quot;,
+    &quot;INCLUDES_EXTRA&quot; AS &quot;final_row__includes_extra&quot;,
+    &quot;INCLUDES_RETURNS&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN &quot;RETURNS_AMT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;RETURNS_AMT&quot;
+    END AS &quot;final_row__returns_amt&quot;,
+    CASE
+      WHEN &quot;EXTRA&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;EXTRA&quot;
+    END AS &quot;final_row__extra&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN CAST(&quot;GROSS&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;GROSS&quot; AS DOUBLE PRECISION)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN CAST(&quot;EXTRA&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;EXTRA&quot; AS DOUBLE PRECISION)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN CAST(&quot;RETURNS_AMT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;RETURNS_AMT&quot; AS DOUBLE PRECISION)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM (VALUES
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ENTITY_ID&quot;)
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      ARRAY_AGG(
+        CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE PRECISION) + CASE
+          WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL
+          THEN CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+          ELSE CASE
+            WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+            THEN CASE
+              WHEN (
+                CASE
+                  WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL
+                  THEN CAST(2 AS BIGINT)
+                  ELSE CASE
+                    WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+                    THEN CAST(1 AS BIGINT)
+                    ELSE CAST(2 AS BIGINT)
+                  END
+                END = CAST(1 AS BIGINT)
+              ) IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN CASE
+                  WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL
+                  THEN CAST(2 AS BIGINT)
+                  ELSE CASE
+                    WHEN &quot;RULES&quot;.&quot;final_row__includes_extra&quot;
+                    THEN CAST(1 AS BIGINT)
+                    ELSE CAST(2 AS BIGINT)
+                  END
+                END = CAST(1 AS BIGINT)
+                THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE PRECISION)
+                ELSE NULL
+              END
+            END
+            ELSE CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+          END
+        END AS DOUBLE PRECISION) + CASE
+          WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot; IS NULL
+          THEN CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+          ELSE CASE
+            WHEN &quot;RULES&quot;.&quot;final_row__includes_returns&quot;
+            THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE PRECISION)
+            ELSE CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+          END
+        END AS DOUBLE PRECISION)
+      ),
+      CAST(ARRAY[] AS DOUBLE PRECISION[])
+    ) AS &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot;
+), CTE_5__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM CTE_5_aggregation__w0
+), step_consolidated__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST((
+        SELECT
+          SUM(x)
+        FROM UNNEST(&quot;UNNAMED_FEATURE_4ZTKRB&quot;) AS _fm_u(x)
+      ) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST((
+        SELECT
+          SUM(x)
+        FROM UNNEST(&quot;UNNAMED_FEATURE_4ZTKRB&quot;) AS _fm_u(x)
+      ) AS DOUBLE PRECISION)
+    END AS &quot;CONSOLIDATED&quot;,
+    &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM step_consolidated__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;gross&quot;) OR IS_INFINITE(&quot;gross&quot;) THEN NULL ELSE &quot;gross&quot; END AS &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; AS &quot;final_row__includes_extra&quot;,
+    &quot;includes_returns&quot; AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN IS_NAN(&quot;returns_amt&quot;) OR IS_INFINITE(&quot;returns_amt&quot;)
+      THEN NULL
+      ELSE &quot;returns_amt&quot;
+    END AS &quot;final_row__returns_amt&quot;,
+    CASE WHEN IS_NAN(&quot;extra&quot;) OR IS_INFINITE(&quot;extra&quot;) THEN NULL ELSE &quot;extra&quot; END AS &quot;final_row__extra&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CAST(&quot;INCLUDES_EXTRA&quot; AS BOOLEAN) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(&quot;INCLUDES_RETURNS&quot; AS BOOLEAN) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;GROSS&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;GROSS&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;GROSS&quot; AS DOUBLE)
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;EXTRA&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;EXTRA&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;EXTRA&quot; AS DOUBLE)
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;RETURNS_AMT&quot; AS DOUBLE))
+        OR IS_INFINITE(CAST(&quot;RETURNS_AMT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;RETURNS_AMT&quot; AS DOUBLE)
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;INCLUDES_EXTRA&quot;, &quot;INCLUDES_RETURNS&quot;, &quot;GROSS&quot;, &quot;EXTRA&quot;, &quot;RETURNS_AMT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2r8wxpt8__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ENTITY_ID&quot;)
+), step_unnamed_feature_9wcdzv__w0 AS (
+  SELECT
+    CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS DOUBLE) + IF(
+      &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL,
+      CAST(&#x27;0.0&#x27; AS DOUBLE),
+      IF(
+        &quot;RULES&quot;.&quot;final_row__includes_extra&quot;,
+        IF(
+          (
+            IF(
+              &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL,
+              CAST(2 AS BIGINT),
+              IF(&quot;RULES&quot;.&quot;final_row__includes_extra&quot;, CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+            ) = CAST(1 AS BIGINT)
+          ) IS NULL,
+          NULL,
+          IF(
+            IF(
+              &quot;RULES&quot;.&quot;final_row__includes_extra&quot; IS NULL,
+              CAST(2 AS BIGINT),
+              IF(&quot;RULES&quot;.&quot;final_row__includes_extra&quot;, CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+            ) = CAST(1 AS BIGINT),
+            CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS DOUBLE),
+            NULL
+          )
+        ),
+        CAST(&#x27;0.0&#x27; AS DOUBLE)
+      )
+    ) AS DOUBLE) AS &quot;UNNAMED_FEATURE_9WCDZV&quot;,
+    IF(
+      &quot;RULES&quot;.&quot;final_row__includes_returns&quot; IS NULL,
+      CAST(&#x27;0.0&#x27; AS DOUBLE),
+      IF(
+        &quot;RULES&quot;.&quot;final_row__includes_returns&quot;,
+        CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS DOUBLE),
+        CAST(&#x27;0.0&#x27; AS DOUBLE)
+      )
+    ) AS &quot;UNNAMED_FEATURE_2ZQTYA&quot;
+  FROM keys_unnamed_2r8wxpt8__w2
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2r8wxpt8__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+), step_revenue__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_1&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END AS &quot;REVENUE&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(&quot;UNNAMED_FEATURE_9WCDZV&quot; + &quot;UNNAMED_FEATURE_2ZQTYA&quot; AS DOUBLE) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_9wcdzv__w0
+  ) AS step_unnamed_feature_9wcdzv__w0
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    COALESCE(ARRAY_AGG(&quot;REVENUE&quot;), CAST(ARRAY[] AS ARRAY(DOUBLE))) AS &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM step_revenue__w0
+), step_consolidated__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(REDUCE(
+          &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+          CAST(ROW(NULL, 0) AS ROW(s DOUBLE, n INTEGER)),
+          (_fm_acc, _fm_x) -&gt; IF(
+            _fm_x IS NULL,
+            _fm_acc,
+            CAST(ROW(COALESCE(_fm_acc.s, 0) + _fm_x, _fm_acc.n + 1) AS ROW(s DOUBLE, n INTEGER))
+          ),
+          _fm_acc -&gt; IF(_fm_acc.n = 0, NULL, _fm_acc.s)
+        ) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(REDUCE(
+        &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+        CAST(ROW(NULL, 0) AS ROW(s DOUBLE, n INTEGER)),
+        (_fm_acc, _fm_x) -&gt; IF(
+          _fm_x IS NULL,
+          _fm_acc,
+          CAST(ROW(COALESCE(_fm_acc.s, 0) + _fm_x, _fm_acc.n + 1) AS ROW(s DOUBLE, n INTEGER))
+        ),
+        _fm_acc -&gt; IF(_fm_acc.n = 0, NULL, _fm_acc.s)
+      ) AS DOUBLE)
+    END AS &quot;CONSOLIDATED&quot;,
+    &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM CTE_5_aggregation__w0
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM step_consolidated__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_RULES_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;GROSS&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;GROSS&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__gross&quot;,
+    toNullable(&quot;INCLUDES_EXTRA&quot;) AS &quot;final_row__includes_extra&quot;,
+    toNullable(&quot;INCLUDES_RETURNS&quot;) AS &quot;final_row__includes_returns&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;RETURNS_AMT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;RETURNS_AMT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__returns_amt&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;EXTRA&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;EXTRA&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__extra&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+      CAST(_source.&quot;INCLUDES_EXTRA&quot; AS Nullable(Bool)) AS &quot;INCLUDES_EXTRA&quot;,
+      CAST(_source.&quot;INCLUDES_RETURNS&quot; AS Nullable(Bool)) AS &quot;INCLUDES_RETURNS&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;GROSS&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;GROSS&quot; AS Nullable(Float64))
+      END AS &quot;GROSS&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;EXTRA&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;EXTRA&quot; AS Nullable(Float64))
+      END AS &quot;EXTRA&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;RETURNS_AMT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;RETURNS_AMT&quot; AS Nullable(Float64))
+      END AS &quot;RETURNS_AMT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENTITY_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;INCLUDES_EXTRA&quot;,
+        tupleElement(_fm_t, 3) AS &quot;INCLUDES_RETURNS&quot;,
+        tupleElement(_fm_t, 4) AS &quot;GROSS&quot;,
+        tupleElement(_fm_t, 5) AS &quot;EXTRA&quot;,
+        tupleElement(_fm_t, 6) AS &quot;RETURNS_AMT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), CTE_5_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        groupArray(
+          tuple(
+            CASE
+              WHEN NOT isFinite(
+                CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS Nullable(Float64)) + CASE
+                  WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+                  THEN CASE
+                    WHEN CASE
+                      WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+                      THEN CAST(1 AS Nullable(Int64))
+                      ELSE CAST(2 AS Nullable(Int64))
+                    END = CAST(1 AS Nullable(Int64))
+                    THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS Nullable(Float64))
+                    ELSE NULL
+                  END
+                  ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+                END AS Nullable(Float64)) + CASE
+                  WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_returns&quot; AS Nullable(Bool))
+                  THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS Nullable(Float64))
+                  ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+                END AS Nullable(Float64))
+              )
+              THEN CASE
+                WHEN throwIf(
+                  2,
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+              END
+              ELSE CAST(CAST(CAST(&quot;RULES&quot;.&quot;final_row__gross&quot; AS Nullable(Float64)) + CASE
+                WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+                THEN CASE
+                  WHEN CASE
+                    WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_extra&quot; AS Nullable(Bool))
+                    THEN CAST(1 AS Nullable(Int64))
+                    ELSE CAST(2 AS Nullable(Int64))
+                  END = CAST(1 AS Nullable(Int64))
+                  THEN CAST(&quot;RULES&quot;.&quot;final_row__extra&quot; AS Nullable(Float64))
+                  ELSE NULL
+                END
+                ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+              END AS Nullable(Float64)) + CASE
+                WHEN CAST(&quot;RULES&quot;.&quot;final_row__includes_returns&quot; AS Nullable(Bool))
+                THEN CAST(&quot;RULES&quot;.&quot;final_row__returns_amt&quot; AS Nullable(Float64))
+                ELSE CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+              END AS Nullable(Float64))
+            END
+          )
+        )
+      ),
+      CAST([] AS Array(Nullable(Float64)))
+    ) AS &quot;UNNAMED_FEATURE_4ZTKRB&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(4 AS Nullable(Int64)), CAST(5 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ENTITY_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_RULES_QUERY__w1&quot; AS &quot;RULES&quot;
+    ON &quot;RULES&quot;.&quot;ENTITY_ID&quot; = CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  CASE
+    WHEN NOT isFinite(
+      CASE
+        WHEN empty(
+          arrayMap(
+            _fm_x -&gt; assumeNotNull(_fm_x),
+            arrayFilter(
+              _fm_x -&gt; isNotNull(_fm_x),
+              CAST(
+                &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+                replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_4ZTKRB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          )
+        )
+        THEN CAST(NULL AS Nullable(Float64))
+        ELSE CAST(CASE
+          WHEN isNull(&quot;UNNAMED_FEATURE_4ZTKRB&quot;)
+          THEN NULL
+          ELSE arraySum(
+            arrayMap(
+              _fm_x -&gt; assumeNotNull(_fm_x),
+              arrayFilter(
+                _fm_x -&gt; isNotNull(_fm_x),
+                CAST(
+                  &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+                  replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_4ZTKRB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              )
+            )
+          )
+        END AS Nullable(Float64))
+      END
+    )
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CASE
+      WHEN empty(
+        arrayMap(
+          _fm_x -&gt; assumeNotNull(_fm_x),
+          arrayFilter(
+            _fm_x -&gt; isNotNull(_fm_x),
+            CAST(
+              &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_4ZTKRB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      )
+      THEN CAST(NULL AS Nullable(Float64))
+      ELSE CAST(CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_4ZTKRB&quot;)
+        THEN NULL
+        ELSE arraySum(
+          arrayMap(
+            _fm_x -&gt; assumeNotNull(_fm_x),
+            arrayFilter(
+              _fm_x -&gt; isNotNull(_fm_x),
+              CAST(
+                &quot;UNNAMED_FEATURE_4ZTKRB&quot;,
+                replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_4ZTKRB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          )
+        )
+      END AS Nullable(Float64))
+    END
+  END AS &quot;CONSOLIDATED&quot;
+FROM CTE_5_aggregation__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_rules_query__w1&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;gross&quot; as double)) or isinf(cast(&quot;gross&quot; as double))
+      then null
+      else cast(&quot;gross&quot; as double)
+    end as &quot;final_row__gross&quot;,
+    &quot;includes_extra&quot; as &quot;final_row__includes_extra&quot;,
+    &quot;includes_returns&quot; as &quot;final_row__includes_returns&quot;,
+    case
+      when isnan(cast(&quot;returns_amt&quot; as double)) or isinf(cast(&quot;returns_amt&quot; as double))
+      then null
+      else cast(&quot;returns_amt&quot; as double)
+    end as &quot;final_row__returns_amt&quot;,
+    case
+      when isnan(cast(&quot;extra&quot; as double)) or isinf(cast(&quot;extra&quot; as double))
+      then null
+      else cast(&quot;extra&quot; as double)
+    end as &quot;final_row__extra&quot;
+  from (
+    select
+      cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;,
+      cast(&quot;includes_extra&quot; as boolean) as &quot;includes_extra&quot;,
+      cast(&quot;includes_returns&quot; as boolean) as &quot;includes_returns&quot;,
+      case
+        when isnan(cast(&quot;gross&quot; as double)) or isinf(cast(&quot;gross&quot; as double))
+        then null
+        else cast(&quot;gross&quot; as double)
+      end as &quot;gross&quot;,
+      case
+        when isnan(cast(&quot;extra&quot; as double)) or isinf(cast(&quot;extra&quot; as double))
+        then null
+        else cast(&quot;extra&quot; as double)
+      end as &quot;extra&quot;,
+      case
+        when isnan(cast(&quot;returns_amt&quot; as double)) or isinf(cast(&quot;returns_amt&quot; as double))
+        then null
+        else cast(&quot;returns_amt&quot; as double)
+      end as &quot;returns_amt&quot;
+    from (values
+      (&#x27;4&#x27;, &#x27;FALSE&#x27;, &#x27;TRUE&#x27;, &#x27;30000e0&#x27;, &#x27;1500e0&#x27;, &#x27;-1000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;TRUE&#x27;, &#x27;FALSE&#x27;, &#x27;40000e0&#x27;, &#x27;2500e0&#x27;, &#x27;0e0&#x27;)) as _source(&quot;entity_id&quot;, &quot;includes_extra&quot;, &quot;includes_returns&quot;, &quot;gross&quot;, &quot;extra&quot;, &quot;returns_amt&quot;)
+  ) as _wrapped
+), source_external_with_bindings_2a5u1xd7__w0 as (
+  select
+    &quot;source_rules_query&quot;.&quot;final_row__gross&quot; as &quot;unnamed_feature_2v94ch&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__includes_extra&quot; as &quot;unnamed_feature_28tque&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__includes_returns&quot; as &quot;unnamed_feature_usqxrv&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__returns_amt&quot; as &quot;unnamed_feature_33w7vg&quot;,
+    &quot;source_rules_query&quot;.&quot;final_row__extra&quot; as &quot;unnamed_feature_bcopy1_2v643f9e_b&quot;
+  from (
+    select
+      unnest(make_array(cast(4 as bigint), cast(5 as bigint))) as &quot;entity_id&quot;
+  ) as t
+  left join &quot;_fm_isolated_rules_query__w1&quot; as &quot;source_rules_query&quot;
+    on &quot;source_rules_query&quot;.&quot;entity_id&quot; = cast(t.&quot;entity_id&quot; as bigint)
+), step_unnamed_feature_9wcdzv__w0 as (
+  select
+    cast(cast(&quot;unnamed_feature_2v94ch&quot; as double) + case
+      when &quot;unnamed_feature_28tque&quot;
+      then case
+        when case when &quot;unnamed_feature_28tque&quot; then cast(1 as bigint) else cast(2 as bigint) end = cast(1 as bigint)
+        then cast(&quot;unnamed_feature_bcopy1_2v643f9e_b&quot; as double)
+        else null
+      end
+      else cast(&#x27;0.0&#x27; as double)
+    end as double) as &quot;unnamed_feature_9wcdzv&quot;,
+    case
+      when &quot;unnamed_feature_usqxrv&quot;
+      then cast(&quot;unnamed_feature_33w7vg&quot; as double)
+      else cast(&#x27;0.0&#x27; as double)
+    end as &quot;unnamed_feature_2zqtya&quot;
+  from source_external_with_bindings_2a5u1xd7__w0
+), step_revenue__w0 as (
+  select
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REVENUE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end as &quot;revenue&quot;
+  from (
+    select
+      *,
+      cast(&quot;unnamed_feature_9wcdzv&quot; + &quot;unnamed_feature_2zqtya&quot; as double) as &quot;_fm_shared_1&quot;
+    from step_unnamed_feature_9wcdzv__w0
+  ) as step_unnamed_feature_9wcdzv__w0
+), cte_5_aggregation__w0 as (
+  select
+    coalesce(array_agg(&quot;revenue&quot;), cast(make_array() as array&lt;double&gt;)) as &quot;unnamed_feature_4ztkrb&quot;
+  from step_revenue__w0
+)
+select
+  case
+    when isnan(
+      case
+        when array_length(&quot;unnamed_feature_4ztkrb&quot;, 1) = 0
+        then cast(null as double)
+        else cast(array_sum(&quot;unnamed_feature_4ztkrb&quot;) as double)
+      end
+    )
+    or isinf(
+      case
+        when array_length(&quot;unnamed_feature_4ztkrb&quot;, 1) = 0
+        then cast(null as double)
+        else cast(array_sum(&quot;unnamed_feature_4ztkrb&quot;) as double)
+      end
+    )
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else case
+      when array_length(&quot;unnamed_feature_4ztkrb&quot;, 1) = 0
+      then cast(null as double)
+      else cast(array_sum(&quot;unnamed_feature_4ztkrb&quot;) as double)
+    end
+  end as &quot;consolidated&quot;
+from cte_5_aggregation__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_hierarchical_subtree"><h2>help_hierarchical_subtree</h2>
+<p class=muted>Id <code>llms/11-consolidation_patterns/hierarchical_rollup.slt#003.help_hierarchical_subtree</code>; tags: hierarchical_rollup, recurse, related_on</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    nodes := ENTITY(),
+    dnodes := ENTITY(),
+    dnodes.parent := ENTITY(),
+    node_id := INPUT(BIGINT#nodes),
+    d_id := INPUT(BIGINT#dnodes),
+    dsrc := INLINE_COLUMNS(
+        node_id BIGINT#dnodes BIND TO d_id,
+        parent_id BIGINT#dnodes.parent,
+        amount DOUBLE
+        FROM CSV(
+            node_id,parent_id,amount
+            1,NULL,10e0
+            2,1,20e0
+            3,1,30e0
+            4,2,40e0
+            5,4,50e0
+        )
+    ),
+    d_parent_id := dsrc[parent_id],
+    d_amount := dsrc[amount],
+    d_ancestors := ROW(d_id AS start).RECURSE(
+        RETURN anc_id := step[d_id]
+        VIA start BIND TO d_id
+        FOLLOW d_parent_id
+        MAX_LEVEL 10
+    ),
+    d_ancestor_ids := UNWRAP(
+        d_ancestors.TRANSFORM(
+            RETURN KEY_TO_SCALAR(anc_id) AS a
+            WHERE a IS NOT NULL
+        )
+    ),
+    subtree_total := RELATED(
+        SUM(d_amount) ON CONTAINS(d_ancestor_ids, KEY_TO_SCALAR(node_id))
+    )
+RETURN
+    node_id,
+    subtree_total
+FOR
+    node_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5)),
+    NESTED d_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+ORDER BY node_id
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>NODE_ID <span class=muted>BIGINT</span></th><th>SUBTREE_TOTAL <span class=muted>DATE</span></th></tr><tr><td>1</td><td>150</td></tr><tr><td>2</td><td>110</td></tr><tr><td>3</td><td>30</td></tr><tr><td>4</td><td>90</td></tr><tr><td>5</td><td>50</td></tr></table><h4>Alternative 1: on Trino, MySQL <code class=muted>==== trino OR mysql</code> <span class=muted>(here: Trino)</span></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td><td>alternative 1</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2bmzdeh2__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;NODE_ID&quot;)
+), CTE_2_base_aggregation__w0 AS (
+  WITH source_external_with_bindings_ekaygq4h__w1 AS (
+    WITH &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS (
+      SELECT
+        *,
+        {&#x27;parent_id&#x27;: &quot;parent_id&quot;, &#x27;amount&#x27;: CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END} AS &quot;final_row&quot;,
+        CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END AS &quot;final_row__amount&quot;
+      FROM (
+        SELECT
+          CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+          CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;,
+          CASE
+            WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+            THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+          END AS &quot;AMOUNT&quot;
+        FROM (VALUES
+          (&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+          (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+          (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+          (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+          (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) AS _source_1(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;, &quot;AMOUNT&quot;)
+      ) AS _wrapped_1
+    )
+    SELECT
+      &quot;source_UNNAMED_2BMZDEH2&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+      source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot; AS &quot;D_ID&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row__amount&quot; AS &quot;D_AMOUNT&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row&quot; AS &quot;DSRC&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2bmzdeh2_2__w4 AS (
+          SELECT
+            &quot;NODE_ID&quot;
+          FROM UNNEST(CAST([
+            CAST(1 AS BIGINT),
+            CAST(2 AS BIGINT),
+            CAST(3 AS BIGINT),
+            CAST(4 AS BIGINT),
+            CAST(5 AS BIGINT)
+          ] AS BIGINT[])) AS t(&quot;NODE_ID&quot;)
+        ), step_node_id_2__w4 AS (
+          SELECT
+            CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+          FROM keys_unnamed_2bmzdeh2_2__w4 AS keys_unnamed_2bmzdeh2
+        )
+        SELECT
+          &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+        FROM step_node_id_2__w4 AS step_node_id
+      ) AS _distinct_keys_1
+    ) AS &quot;source_UNNAMED_2BMZDEH2&quot;
+    CROSS JOIN (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2wabzrrr__w5 AS (
+          SELECT
+            &quot;D_ID&quot;
+          FROM UNNEST(CAST([
+            CAST(1 AS BIGINT),
+            CAST(2 AS BIGINT),
+            CAST(3 AS BIGINT),
+            CAST(4 AS BIGINT),
+            CAST(5 AS BIGINT)
+          ] AS BIGINT[])) AS t(&quot;D_ID&quot;)
+        ), step_d_id__w5 AS (
+          SELECT
+            CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+          FROM keys_unnamed_2wabzrrr__w5
+        )
+        SELECT
+          &quot;D_ID&quot; AS &quot;D_ID&quot;
+        FROM step_d_id__w5
+      ) AS _distinct_keys_2
+    ) AS source_UNNAMED_2WABZRRR_1
+    LEFT JOIN &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS &quot;source_DSRC_QUERY&quot;
+      ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot;
+  ), step_dsrc__w1 AS (
+    SELECT
+      CAST(&quot;DSRC&quot; AS STRUCT(&quot;parent_id&quot; BIGINT, &quot;amount&quot; DOUBLE)) AS &quot;DSRC&quot;,
+      CAST(&quot;D_AMOUNT&quot; AS DOUBLE) AS &quot;D_AMOUNT&quot;,
+      CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;,
+      CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+    FROM source_external_with_bindings_ekaygq4h__w1
+  ), step_unnamed_feature_szyrtn__w1 AS (
+    SELECT
+      &quot;D_ID&quot; AS &quot;UNNAMED_FEATURE_SZYRTN__start&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;D_ID&quot;,
+      &quot;NODE_ID&quot;
+    FROM step_dsrc__w1
+  ), CTE_3__w1 AS (
+    SELECT
+      (
+        WITH RECURSIVE __recurse_cte__w3 AS (
+          SELECT
+            0 AS level,
+            FALSE AS is_cycle,
+            FALSE AS is_max_level,
+            &quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS __traversal_key,
+            [&quot;UNNAMED_FEATURE_SZYRTN__start&quot;] AS __path,
+            CAST(NULL AS BIGINT) AS &quot;ANC_ID&quot;
+          UNION ALL
+          SELECT
+            R.level + 1 AS level,
+            COALESCE(ARRAY_CONTAINS(R.__path, sf.&quot;D_PARENT_ID&quot;), FALSE) AS is_cycle,
+            (
+              R.level + 1 &gt;= 10
+            )
+            AND (
+              (sf.&quot;D_PARENT_ID&quot; IS NOT NULL)
+            )
+            AND NOT COALESCE(ARRAY_CONTAINS(R.__path, sf.&quot;D_PARENT_ID&quot;), FALSE) AS is_max_level,
+            sf.&quot;D_PARENT_ID&quot; AS __traversal_key,
+            LIST_APPEND(R.__path, sf.&quot;D_PARENT_ID&quot;) AS __path,
+            CAST(sf.&quot;D_ID&quot; AS BIGINT) AS &quot;ANC_ID&quot;
+          FROM __recurse_cte__w3 AS R
+          JOIN (
+            WITH source_external_with_bindings_2w6dwaz6__w6 AS (
+              WITH &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS (
+                SELECT
+                  *,
+                  &quot;parent_id&quot; AS &quot;final_row__parent_id&quot;
+                FROM (
+                  SELECT
+                    CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+                    CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;,
+                    CASE
+                      WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+                      THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+                    END AS &quot;AMOUNT&quot;
+                  FROM (VALUES
+                    (&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+                    (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+                    (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+                    (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+                    (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) AS _source_2(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;, &quot;AMOUNT&quot;)
+                ) AS _wrapped_2
+              )
+              SELECT
+                source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot; AS &quot;D_ID&quot;, /*  */
+                &quot;source_DSRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;D_PARENT_ID&quot;
+              FROM (
+                
+                WITH keys_unnamed_2wabzrrr_2__w8 AS (
+                  SELECT
+                    &quot;D_ID&quot;
+                  FROM UNNEST(CAST([
+                    CAST(1 AS BIGINT),
+                    CAST(2 AS BIGINT),
+                    CAST(3 AS BIGINT),
+                    CAST(4 AS BIGINT),
+                    CAST(5 AS BIGINT)
+                  ] AS BIGINT[])) AS t(&quot;D_ID&quot;)
+                ), step_d_id_2__w8 AS (
+                  SELECT
+                    CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+                  FROM keys_unnamed_2wabzrrr_2__w8 AS keys_unnamed_2wabzrrr
+                )
+                SELECT
+                  &quot;D_ID&quot; AS &quot;D_ID&quot;
+                FROM step_d_id_2__w8 AS step_d_id
+              ) AS source_UNNAMED_2WABZRRR_2
+              LEFT JOIN &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS &quot;source_DSRC_QUERY&quot;
+                ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot;
+            ), step_d_id_3__w6 AS (
+              SELECT
+                CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;,
+                CAST(&quot;D_PARENT_ID&quot; AS BIGINT) AS &quot;D_PARENT_ID&quot;
+              FROM source_external_with_bindings_2w6dwaz6__w6
+            )
+            SELECT
+              &quot;D_ID&quot; AS &quot;D_ID&quot;,
+              &quot;D_PARENT_ID&quot; AS &quot;D_PARENT_ID&quot;
+            FROM step_d_id_3__w6 AS step_d_id
+          ) AS sf
+            ON R.__traversal_key = sf.&quot;D_ID&quot;
+          WHERE
+            COALESCE(R.is_cycle, FALSE) = FALSE AND R.level &lt; 10
+        )
+        SELECT
+          LIST_TRANSFORM(
+            LIST_SORT(
+              ARRAY_AGG(
+                {&#x27;k0&#x27;: level, &#x27;k1&#x27;: __path, &#x27;v&#x27;: {&#x27;level&#x27;: level, &#x27;is_cycle&#x27;: is_cycle, &#x27;is_max_level&#x27;: is_max_level, &#x27;anc_id&#x27;: &quot;ANC_ID&quot;}}
+              )
+            ),
+            LAMBDA _fm_e : _fm_e.v
+          )
+        FROM __recurse_cte__w3
+      ) AS &quot;D_ANCESTORS&quot;,
+      &quot;D_AMOUNT&quot; AS &quot;D_AMOUNT&quot;,
+      &quot;D_ID&quot; AS &quot;D_ID&quot;,
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+    FROM step_unnamed_feature_szyrtn__w1
+  ), CTE_4__w1 AS (
+    SELECT
+      s.&quot;D_ID&quot;,
+      s.&quot;D_AMOUNT&quot;,
+      s.&quot;NODE_ID&quot;,
+      LIST_TRANSFORM(
+        LIST_FILTER(&quot;D_ANCESTORS&quot;, LAMBDA _fm_t : (CAST(_fm_t.&quot;anc_id&quot; AS BIGINT) IS NOT NULL)),
+        LAMBDA _fm_t : {&#x27;a&#x27;: CAST(_fm_t.&quot;anc_id&quot; AS BIGINT)}
+      ) AS &quot;UNNAMED_FEATURE_27TNR8&quot;
+    FROM CTE_3__w1 AS s
+  ), step_unnamed_feature_2skzyt__w1 AS (
+    SELECT
+      ARRAY_CONTAINS(LIST_TRANSFORM(&quot;UNNAMED_FEATURE_27TNR8&quot;, LAMBDA _fm_x : _fm_x.&quot;a&quot;), &quot;NODE_ID&quot;) AS &quot;UNNAMED_FEATURE_2SKZYT&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;NODE_ID&quot;
+    FROM CTE_4__w1
+  ), CTE_6_aggregation__w1 AS (
+    SELECT
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+      CASE
+        WHEN NOT ISFINITE(CAST(SUM(&quot;D_AMOUNT&quot;) AS DOUBLE))
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(D_AMOUNT) FILTER (WHERE CONTAINS(D_ANCESTOR_IDS, KEY_TO_SCALAR(NODE_ID))) GROUP BY (NODE_ID). Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(SUM(&quot;D_AMOUNT&quot;) AS DOUBLE)
+      END AS &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM step_unnamed_feature_2skzyt__w1
+    WHERE
+      &quot;UNNAMED_FEATURE_2SKZYT&quot;
+    GROUP BY
+      &quot;NODE_ID&quot;
+  ), CTE_6__w1 AS (
+    SELECT
+      &quot;NODE_ID&quot;,
+      &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM CTE_6_aggregation__w1
+  )
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    &quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;UNNAMED_FEATURE_2R746H&quot;
+  FROM CTE_6__w1
+), step_node_id__w0 AS (
+  SELECT
+    CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_2bmzdeh2__w0
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;SUBTREE_TOTAL&quot;
+  FROM step_node_id__w0 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;NODE_ID&quot; = base_agg.&quot;NODE_ID&quot;
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;SUBTREE_TOTAL&quot; AS &quot;SUBTREE_TOTAL&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2bmzdeh2__w0 AS (
+  SELECT
+    CAST(t_1.&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_1(&quot;NODE_ID&quot;)
+), CTE_2_base_aggregation__w0 AS (
+  WITH source_external_with_bindings_ekaygq4h__w1 AS (
+    WITH &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS (
+      SELECT
+        *,
+        JSONB_BUILD_OBJECT(
+          &#x27;parent_id&#x27;,
+          &quot;PARENT_ID&quot;,
+          &#x27;amount&#x27;,
+          CASE
+            WHEN &quot;AMOUNT&quot; IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN NULL
+            ELSE &quot;AMOUNT&quot;
+          END
+        ) AS &quot;final_row&quot;,
+        CASE
+          WHEN &quot;AMOUNT&quot; IN (
+            CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+            CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+            CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+          )
+          THEN NULL
+          ELSE &quot;AMOUNT&quot;
+        END AS &quot;final_row__amount&quot;
+      FROM (
+        SELECT
+          CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+          CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;,
+          CASE
+            WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN NULL
+            ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+          END AS &quot;AMOUNT&quot;
+        FROM (VALUES
+          (&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+          (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+          (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+          (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+          (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) AS _source_1(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;, &quot;AMOUNT&quot;)
+      ) AS _wrapped_1
+    )
+    SELECT
+      &quot;source_UNNAMED_2BMZDEH2&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+      source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot; AS &quot;D_ID&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row__amount&quot; AS &quot;D_AMOUNT&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row&quot; AS &quot;DSRC&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2bmzdeh2_2__w5 AS (
+          SELECT
+            CAST(t_2.&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+          FROM (VALUES
+            (CAST(1 AS BIGINT)),
+            (CAST(2 AS BIGINT)),
+            (CAST(3 AS BIGINT)),
+            (CAST(4 AS BIGINT)),
+            (CAST(5 AS BIGINT))) AS t_2(&quot;NODE_ID&quot;)
+        ), step_node_id_2__w5 AS NOT MATERIALIZED (
+          SELECT
+            CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+          FROM keys_unnamed_2bmzdeh2_2__w5 AS keys_unnamed_2bmzdeh2
+        )
+        SELECT
+          &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+        FROM step_node_id_2__w5 AS step_node_id
+      ) AS _distinct_keys_1
+    ) AS &quot;source_UNNAMED_2BMZDEH2&quot;
+    CROSS JOIN (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2wabzrrr__w6 AS (
+          SELECT
+            CAST(t_3.&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+          FROM (VALUES
+            (CAST(1 AS BIGINT)),
+            (CAST(2 AS BIGINT)),
+            (CAST(3 AS BIGINT)),
+            (CAST(4 AS BIGINT)),
+            (CAST(5 AS BIGINT))) AS t_3(&quot;D_ID&quot;)
+        ), step_d_id_3__w6 AS NOT MATERIALIZED (
+          SELECT
+            CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+          FROM keys_unnamed_2wabzrrr__w6
+        )
+        SELECT
+          &quot;D_ID&quot; AS &quot;D_ID&quot;
+        FROM step_d_id_3__w6 AS step_d_id
+      ) AS _distinct_keys_2
+    ) AS source_UNNAMED_2WABZRRR_1
+    LEFT JOIN &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS &quot;source_DSRC_QUERY&quot;
+      ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot;
+  ), step_dsrc__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;DSRC&quot; AS JSONB) AS &quot;DSRC&quot;,
+      CAST(&quot;D_AMOUNT&quot; AS DOUBLE PRECISION) AS &quot;D_AMOUNT&quot;,
+      CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;,
+      CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+    FROM source_external_with_bindings_ekaygq4h__w1
+  ), step_unnamed_feature_szyrtn__w1 AS NOT MATERIALIZED (
+    SELECT
+      &quot;D_ID&quot; AS &quot;UNNAMED_FEATURE_SZYRTN__start&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;D_ID&quot;,
+      &quot;NODE_ID&quot;
+    FROM step_dsrc__w1
+  ), CTE_3__w1 AS (
+    WITH RECURSIVE __fm_recurse_seeds__w3 AS (
+      SELECT
+        CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS BIGINT) AS &quot;__FM_S0&quot;
+      FROM step_unnamed_feature_szyrtn__w1 AS p
+      GROUP BY
+        CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS BIGINT)
+    ), __fm_recurse_steps__w3 AS (
+      WITH source_external_with_bindings_2w6dwaz6__w4 AS (
+        WITH &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS (
+          SELECT
+            *,
+            &quot;PARENT_ID&quot; AS &quot;final_row__parent_id&quot;
+          FROM (
+            SELECT
+              CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+              CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;,
+              CASE
+                WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN NULL
+                ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+              END AS &quot;AMOUNT&quot;
+            FROM (VALUES
+              (&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+              (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+              (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+              (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+              (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) AS _source_2(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;, &quot;AMOUNT&quot;)
+          ) AS _wrapped_2
+        )
+        SELECT
+          source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot; AS &quot;D_ID&quot;, /*  */
+          &quot;source_DSRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;D_PARENT_ID&quot;
+        FROM (
+          
+          WITH keys_unnamed_2wabzrrr_2__w8 AS (
+            SELECT
+              CAST(t_4.&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+            FROM (VALUES
+              (CAST(1 AS BIGINT)),
+              (CAST(2 AS BIGINT)),
+              (CAST(3 AS BIGINT)),
+              (CAST(4 AS BIGINT)),
+              (CAST(5 AS BIGINT))) AS t_4(&quot;D_ID&quot;)
+          ), step_d_id_2__w8 AS NOT MATERIALIZED (
+            SELECT
+              CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;
+            FROM keys_unnamed_2wabzrrr_2__w8 AS keys_unnamed_2wabzrrr
+          )
+          SELECT
+            &quot;D_ID&quot; AS &quot;D_ID&quot;
+          FROM step_d_id_2__w8 AS step_d_id
+        ) AS source_UNNAMED_2WABZRRR_2
+        LEFT JOIN &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS &quot;source_DSRC_QUERY&quot;
+          ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot;
+      ), step_d_id__w4 AS NOT MATERIALIZED (
+        SELECT
+          CAST(&quot;D_ID&quot; AS BIGINT) AS &quot;D_ID&quot;,
+          CAST(&quot;D_PARENT_ID&quot; AS BIGINT) AS &quot;D_PARENT_ID&quot;
+        FROM source_external_with_bindings_2w6dwaz6__w4
+      )
+      SELECT
+        &quot;D_ID&quot; AS &quot;D_ID&quot;,
+        &quot;D_PARENT_ID&quot; AS &quot;D_PARENT_ID&quot;
+      FROM step_d_id__w4
+    ), __fm_recurse_walk__w3 AS (
+      SELECT
+        &quot;__FM_S0&quot;,
+        CAST(0 AS BIGINT) AS &quot;__FM_LEVEL&quot;,
+        CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+        CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+        CAST(&quot;__FM_S0&quot; AS BIGINT) AS &quot;__FM_KEY&quot;,
+        CAST(ARRAY[CAST(&quot;__FM_S0&quot; AS BIGINT)] AS BIGINT[]) AS &quot;__FM_PATH&quot;,
+        CAST(NULL AS BIGINT) AS &quot;__FM_W_ANC_ID&quot;
+      FROM __fm_recurse_seeds__w3
+      UNION ALL
+      SELECT
+        R.&quot;__FM_S0&quot;,
+        R.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+        CAST(COALESCE(
+          CASE
+            WHEN CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) = ANY(
+              R.&quot;__FM_PATH&quot;
+            ), FALSE)
+          END,
+          FALSE
+        ) AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+        CAST(R.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) IS NOT NULL)
+        AND NOT COALESCE(
+          CASE
+            WHEN CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) = ANY(
+              R.&quot;__FM_PATH&quot;
+            ), FALSE)
+          END,
+          FALSE
+        ) AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+        CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT) AS &quot;__FM_KEY&quot;,
+        CAST(ARRAY_CAT(R.&quot;__FM_PATH&quot;, ARRAY[CAST(sf.&quot;D_PARENT_ID&quot; AS BIGINT)]) AS BIGINT[]) AS &quot;__FM_PATH&quot;,
+        CAST((
+          sf.&quot;D_ID&quot;
+        ) AS BIGINT) AS &quot;__FM_W_ANC_ID&quot;
+      FROM __fm_recurse_walk__w3 AS R
+      JOIN __fm_recurse_steps__w3 AS sf
+        ON R.&quot;__FM_KEY&quot; = sf.&quot;D_ID&quot;
+      WHERE
+        COALESCE(R.&quot;__FM_IS_CYCLE&quot;, FALSE) = FALSE AND R.&quot;__FM_LEVEL&quot; &lt; 10
+    ), __fm_recurse_arrays__w3 AS (
+      SELECT
+        &quot;__FM_S0&quot;,
+        ARRAY_AGG(
+          JSONB_BUILD_OBJECT(&#x27;level&#x27;, &quot;LEVEL&quot;, &#x27;is_cycle&#x27;, &quot;IS_CYCLE&quot;, &#x27;is_max_level&#x27;, &quot;IS_MAX_LEVEL&quot;, &#x27;anc_id&#x27;, &quot;ANC_ID&quot;) ORDER BY &quot;LEVEL&quot; ASC, &quot;__FM_PATH&quot; ASC
+        ) AS &quot;D_ANCESTORS&quot;
+      FROM (
+        SELECT
+          &quot;__FM_S0&quot;,
+          &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+          &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+          &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+          &quot;__FM_W_ANC_ID&quot; AS &quot;ANC_ID&quot;,
+          &quot;__FM_PATH&quot;
+        FROM __fm_recurse_walk__w3
+      ) AS __fm_rows
+      GROUP BY
+        &quot;__FM_S0&quot;
+    )
+    SELECT
+      p.&quot;D_AMOUNT&quot;,
+      p.&quot;D_ID&quot;,
+      p.&quot;NODE_ID&quot;,
+      a.&quot;D_ANCESTORS&quot;
+    FROM step_unnamed_feature_szyrtn__w1 AS p
+    LEFT JOIN __fm_recurse_arrays__w3 AS a
+      ON CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+  ), CTE_4__w1 AS MATERIALIZED (
+    SELECT
+      s.&quot;D_ID&quot;,
+      s.&quot;D_AMOUNT&quot;,
+      s.&quot;NODE_ID&quot;,
+      CASE
+        WHEN &quot;D_ANCESTORS&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;a&#x27;, CAST(CAST(_fm_t -&gt;&gt; &#x27;anc_id&#x27; AS BIGINT) AS BIGINT))
+        FROM UNNEST(&quot;D_ANCESTORS&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+        WHERE
+          (CAST(CAST(_fm_t -&gt;&gt; &#x27;anc_id&#x27; AS BIGINT) AS BIGINT) IS NOT NULL)
+        ORDER BY
+          _fm_o)
+      END AS &quot;UNNAMED_FEATURE_27TNR8&quot;
+    FROM CTE_3__w1 AS s
+  ), step_unnamed_feature_2skzyt__w1 AS MATERIALIZED (
+    SELECT
+      CASE
+        WHEN &quot;NODE_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          &quot;NODE_ID&quot; = ANY(
+            CASE
+              WHEN &quot;UNNAMED_FEATURE_27TNR8&quot; IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                CAST(_fm_x -&gt;&gt; &#x27;a&#x27; AS BIGINT)
+              FROM UNNEST(&quot;UNNAMED_FEATURE_27TNR8&quot;) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END
+          ),
+          FALSE
+        )
+      END AS &quot;UNNAMED_FEATURE_2SKZYT&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;NODE_ID&quot;
+    FROM CTE_4__w1
+  ), CTE_6_aggregation__w1 AS (
+    SELECT
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+      CASE
+        WHEN CAST(SUM(&quot;D_AMOUNT&quot;) AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(D_AMOUNT) FILTER (WHERE CONTAINS(D_ANCESTOR_IDS, KEY_TO_SCALAR(NODE_ID))) GROUP BY (NODE_ID). Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST(SUM(&quot;D_AMOUNT&quot;) AS DOUBLE PRECISION)
+      END AS &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM step_unnamed_feature_2skzyt__w1
+    WHERE
+      &quot;UNNAMED_FEATURE_2SKZYT&quot;
+    GROUP BY
+      &quot;NODE_ID&quot;
+  ), CTE_6__w1 AS NOT MATERIALIZED (
+    SELECT
+      &quot;NODE_ID&quot;,
+      &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM CTE_6_aggregation__w1
+  )
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    &quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;UNNAMED_FEATURE_2R746H&quot;
+  FROM CTE_6__w1
+), step_node_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_2bmzdeh2__w0
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;SUBTREE_TOTAL&quot;
+  FROM step_node_id__w0 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;NODE_ID&quot; = base_agg.&quot;NODE_ID&quot;
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;SUBTREE_TOTAL&quot; AS &quot;SUBTREE_TOTAL&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_2bmzdeh2__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;NODE_ID&quot;
+  ) AS t
+), CTE_2_base_aggregation__w0 AS (
+  WITH source_external_with_bindings_ekaygq4h__w1 AS (
+    WITH &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS (
+      SELECT
+        *,
+        CAST(CAST(tuple(
+          &quot;PARENT_ID&quot;,
+          CASE
+            WHEN NOT isFinite(CAST(&quot;AMOUNT&quot; AS Nullable(Float64)))
+            THEN NULL
+            ELSE CAST(&quot;AMOUNT&quot; AS Nullable(Float64))
+          END
+        ) AS Nullable(Tuple(Nullable(Int64), Nullable(Float64)))) AS Nullable(Tuple(&quot;parent_id&quot; Nullable(Int64), &quot;amount&quot; Nullable(Float64)))) AS &quot;final_row&quot;,
+        CASE
+          WHEN NOT isFinite(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64)))
+          THEN NULL
+          ELSE CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64))
+        END AS &quot;final_row__amount&quot;
+      FROM (
+        SELECT
+          CAST(_source_1.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;,
+          CAST(_source_1.&quot;PARENT_ID&quot; AS Nullable(Int64)) AS &quot;PARENT_ID&quot;,
+          CASE
+            WHEN NOT isFinite(CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64)))
+            THEN NULL
+            ELSE CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64))
+          END AS &quot;AMOUNT&quot;
+        FROM (
+          SELECT
+            tupleElement(_fm_t, 1) AS &quot;NODE_ID&quot;,
+            tupleElement(_fm_t, 2) AS &quot;PARENT_ID&quot;,
+            tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+          FROM (
+            SELECT
+              arrayJoin(
+                [
+                  tuple(&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+                  tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+                  tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+                  tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+                  tuple(&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)
+                ]
+              ) AS _fm_t
+          )
+        ) AS _source_1
+      ) AS _wrapped_1
+    )
+    SELECT
+      &quot;source_UNNAMED_2BMZDEH2&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+      source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot; AS &quot;D_ID&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row__amount&quot; AS &quot;D_AMOUNT&quot;,
+      &quot;source_DSRC_QUERY&quot;.&quot;final_row&quot; AS &quot;DSRC&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2bmzdeh2_2__w5 AS (
+          SELECT
+            &quot;NODE_ID&quot;
+          FROM (
+            SELECT
+              arrayJoin(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(4 AS Nullable(Int64)),
+                  CAST(5 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ) AS &quot;NODE_ID&quot;
+          ) AS t_1
+        ), step_node_id_2__w5 AS (
+          SELECT
+            CAST(keys_unnamed_2bmzdeh2.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;
+          FROM keys_unnamed_2bmzdeh2_2__w5 AS keys_unnamed_2bmzdeh2
+        )
+        SELECT
+          &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+        FROM step_node_id_2__w5 AS step_node_id
+      ) AS _distinct_keys_1
+    ) AS &quot;source_UNNAMED_2BMZDEH2&quot;
+    CROSS JOIN (
+      SELECT DISTINCT
+        *
+      FROM (
+        
+        WITH keys_unnamed_2wabzrrr__w6 AS (
+          SELECT
+            &quot;D_ID&quot;
+          FROM (
+            SELECT
+              arrayJoin(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(4 AS Nullable(Int64)),
+                  CAST(5 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ) AS &quot;D_ID&quot;
+          ) AS t_2
+        ), step_d_id_3__w6 AS (
+          SELECT
+            CAST(keys_unnamed_2wabzrrr__w6.&quot;D_ID&quot; AS Nullable(Int64)) AS &quot;D_ID&quot;
+          FROM keys_unnamed_2wabzrrr__w6
+        )
+        SELECT
+          &quot;D_ID&quot; AS &quot;D_ID&quot;
+        FROM step_d_id_3__w6 AS step_d_id
+      ) AS _distinct_keys_2
+    ) AS source_UNNAMED_2WABZRRR_1
+    LEFT JOIN &quot;_fm_isolated_DSRC_QUERY__w2&quot; AS &quot;source_DSRC_QUERY&quot;
+      ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_1.&quot;D_ID&quot;
+  ), step_dsrc__w1 AS (
+    SELECT
+      CAST(CAST(source_external_with_bindings_ekaygq4h__w1.&quot;DSRC&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Float64)))) AS Nullable(Tuple(parent_id Nullable(Int64), amount Nullable(Float64)))) AS &quot;DSRC&quot;,
+      CAST(source_external_with_bindings_ekaygq4h__w1.&quot;D_AMOUNT&quot; AS Nullable(Float64)) AS &quot;D_AMOUNT&quot;,
+      CAST(source_external_with_bindings_ekaygq4h__w1.&quot;D_ID&quot; AS Nullable(Int64)) AS &quot;D_ID&quot;,
+      CAST(source_external_with_bindings_ekaygq4h__w1.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;
+    FROM source_external_with_bindings_ekaygq4h__w1
+  ), step_unnamed_feature_szyrtn__w1 AS (
+    SELECT
+      &quot;D_ID&quot; AS &quot;UNNAMED_FEATURE_SZYRTN__start&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;D_ID&quot;,
+      &quot;NODE_ID&quot;
+    FROM step_dsrc__w1
+  ), CTE_3__w1 AS (
+    WITH RECURSIVE __fm_recurse_seeds__w3 AS (
+      SELECT
+        CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS Nullable(Int64)) AS &quot;__FM_S0&quot;
+      FROM step_unnamed_feature_szyrtn__w1 AS p
+      GROUP BY
+        CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS Nullable(Int64))
+    ), __fm_recurse_steps__w3 AS (
+      WITH source_external_with_bindings_2w6dwaz6__w4 AS (
+        WITH &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS (
+          SELECT
+            *,
+            toNullable(&quot;PARENT_ID&quot;) AS &quot;final_row__parent_id&quot;
+          FROM (
+            SELECT
+              CAST(_source_2.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;,
+              CAST(_source_2.&quot;PARENT_ID&quot; AS Nullable(Int64)) AS &quot;PARENT_ID&quot;,
+              CASE
+                WHEN NOT isFinite(CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64)))
+                THEN NULL
+                ELSE CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64))
+              END AS &quot;AMOUNT&quot;
+            FROM (
+              SELECT
+                tupleElement(_fm_t, 1) AS &quot;NODE_ID&quot;,
+                tupleElement(_fm_t, 2) AS &quot;PARENT_ID&quot;,
+                tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+              FROM (
+                SELECT
+                  arrayJoin(
+                    [
+                      tuple(&#x27;1&#x27;, NULL, &#x27;10e0&#x27;),
+                      tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+                      tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+                      tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+                      tuple(&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)
+                    ]
+                  ) AS _fm_t
+              )
+            ) AS _source_2
+          ) AS _wrapped_2
+        )
+        SELECT
+          source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot; AS &quot;D_ID&quot;, /*  */
+          &quot;source_DSRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;D_PARENT_ID&quot;
+        FROM (
+          
+          WITH keys_unnamed_2wabzrrr_2__w8 AS (
+            SELECT
+              &quot;D_ID&quot;
+            FROM (
+              SELECT
+                arrayJoin(
+                  CAST([
+                    CAST(1 AS Nullable(Int64)),
+                    CAST(2 AS Nullable(Int64)),
+                    CAST(3 AS Nullable(Int64)),
+                    CAST(4 AS Nullable(Int64)),
+                    CAST(5 AS Nullable(Int64))
+                  ] AS Array(Nullable(Int64)))
+                ) AS &quot;D_ID&quot;
+            ) AS t_3
+          ), step_d_id_2__w8 AS (
+            SELECT
+              CAST(keys_unnamed_2wabzrrr.&quot;D_ID&quot; AS Nullable(Int64)) AS &quot;D_ID&quot;
+            FROM keys_unnamed_2wabzrrr_2__w8 AS keys_unnamed_2wabzrrr
+          )
+          SELECT
+            &quot;D_ID&quot; AS &quot;D_ID&quot;
+          FROM step_d_id_2__w8 AS step_d_id
+        ) AS source_UNNAMED_2WABZRRR_2
+        LEFT JOIN &quot;_fm_isolated_DSRC_QUERY_2__w7&quot; AS &quot;source_DSRC_QUERY&quot;
+          ON &quot;source_DSRC_QUERY&quot;.&quot;NODE_ID&quot; = source_UNNAMED_2WABZRRR_2.&quot;D_ID&quot;
+      ), step_d_id__w4 AS (
+        SELECT
+          CAST(source_external_with_bindings_2w6dwaz6__w4.&quot;D_ID&quot; AS Nullable(Int64)) AS &quot;D_ID&quot;,
+          CAST(source_external_with_bindings_2w6dwaz6__w4.&quot;D_PARENT_ID&quot; AS Nullable(Int64)) AS &quot;D_PARENT_ID&quot;
+        FROM source_external_with_bindings_2w6dwaz6__w4
+      )
+      SELECT
+        &quot;D_ID&quot; AS &quot;D_ID&quot;,
+        &quot;D_PARENT_ID&quot; AS &quot;D_PARENT_ID&quot;
+      FROM step_d_id__w4
+    ), __fm_recurse_walk__w3 AS (
+      SELECT
+        &quot;__FM_S0&quot;,
+        CAST(0 AS Nullable(Int64)) AS &quot;__FM_LEVEL&quot;,
+        CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+        CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+        CAST(&quot;__FM_S0&quot; AS Nullable(Int64)) AS &quot;__FM_KEY&quot;,
+        CAST([CAST(&quot;__FM_S0&quot; AS Nullable(Int64))], &#x27;Array(Nullable(Int64))&#x27;) AS &quot;__FM_PATH&quot;,
+        CAST(NULL AS Nullable(Int64)) AS &quot;__FM_W_ANC_ID&quot;
+      FROM __fm_recurse_seeds__w3
+      UNION ALL
+      SELECT
+        R.&quot;__FM_S0&quot;,
+        R.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+        CAST(COALESCE(
+          CASE
+            WHEN isNull(R.&quot;__FM_PATH&quot;)
+            THEN NULL
+            ELSE has(
+              CAST(
+                R.&quot;__FM_PATH&quot;,
+                replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              ),
+              CAST(sf.&quot;D_PARENT_ID&quot; AS Nullable(Int64))
+            )
+          END,
+          FALSE
+        ) AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+        CAST(R.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (CAST(sf.&quot;D_PARENT_ID&quot; AS Nullable(Int64)) IS NOT NULL)
+        AND NOT COALESCE(
+          CASE
+            WHEN isNull(R.&quot;__FM_PATH&quot;)
+            THEN NULL
+            ELSE has(
+              CAST(
+                R.&quot;__FM_PATH&quot;,
+                replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              ),
+              CAST(sf.&quot;D_PARENT_ID&quot; AS Nullable(Int64))
+            )
+          END,
+          FALSE
+        ) AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+        CAST(sf.&quot;D_PARENT_ID&quot; AS Nullable(Int64)) AS &quot;__FM_KEY&quot;,
+        CAST(
+          CASE
+            WHEN isNull(R.&quot;__FM_PATH&quot;)
+            THEN NULL
+            ELSE arrayPushBack(
+              CAST(
+                R.&quot;__FM_PATH&quot;,
+                replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              ),
+              CAST(sf.&quot;D_PARENT_ID&quot; AS Nullable(Int64))
+            )
+          END,
+          &#x27;Array(Nullable(Int64))&#x27;
+        ) AS &quot;__FM_PATH&quot;,
+        CAST((
+          sf.&quot;D_ID&quot;
+        ) AS Nullable(Int64)) AS &quot;__FM_W_ANC_ID&quot;
+      FROM __fm_recurse_walk__w3 AS R
+      JOIN __fm_recurse_steps__w3 AS sf
+        ON R.&quot;__FM_KEY&quot; = sf.&quot;D_ID&quot;
+      WHERE
+        COALESCE(R.&quot;__FM_IS_CYCLE&quot;, FALSE) = FALSE AND R.&quot;__FM_LEVEL&quot; &lt; 10
+    ), __fm_recurse_arrays__w3 AS (
+      SELECT
+        &quot;__FM_S0&quot;,
+        arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(
+              tupleElement(_fm_p, 2),
+              tupleElement(_fm_p, 3),
+              tupleElement(_fm_p, 4),
+              tupleElement(_fm_p, 5),
+              tupleElement(_fm_p, 6),
+              tupleElement(_fm_p, 7),
+              tupleElement(_fm_p, 8),
+              tupleElement(_fm_p, 9),
+              tupleElement(_fm_p, 10),
+              tupleElement(_fm_p, 11),
+              tupleElement(_fm_p, 12),
+              tupleElement(_fm_p, 13),
+              tupleElement(_fm_p, 14),
+              tupleElement(_fm_p, 15),
+              tupleElement(_fm_p, 16),
+              tupleElement(_fm_p, 17),
+              tupleElement(_fm_p, 18),
+              tupleElement(_fm_p, 19),
+              tupleElement(_fm_p, 20),
+              tupleElement(_fm_p, 21),
+              tupleElement(_fm_p, 22),
+              tupleElement(_fm_p, 23)
+            ),
+            groupArray(
+              tuple(
+                tuple(
+                  &quot;LEVEL&quot; AS &quot;level&quot;,
+                  &quot;IS_CYCLE&quot; AS &quot;is_cycle&quot;,
+                  &quot;IS_MAX_LEVEL&quot; AS &quot;is_max_level&quot;,
+                  &quot;ANC_ID&quot; AS &quot;anc_id&quot;
+                ),
+                isNull(&quot;LEVEL&quot;),
+                &quot;LEVEL&quot;,
+                isNull(&quot;__FM_PATH&quot; IS NULL),
+                &quot;__FM_PATH&quot; IS NULL,
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    1
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  1
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    2
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  2
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    3
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  3
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    4
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  4
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    5
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  5
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    6
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  6
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    7
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  7
+                ),
+                isNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    8
+                  )
+                ),
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  8
+                ),
+                isNull(
+                  LENGTH(
+                    CAST(
+                      &quot;__FM_PATH&quot;,
+                      replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    )
+                  )
+                ),
+                LENGTH(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              )
+            )
+          )
+        ) AS &quot;D_ANCESTORS&quot;
+      FROM (
+        SELECT
+          &quot;__FM_S0&quot;,
+          &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+          &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+          &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+          &quot;__FM_W_ANC_ID&quot; AS &quot;ANC_ID&quot;,
+          &quot;__FM_PATH&quot;
+        FROM __fm_recurse_walk__w3
+      ) AS __fm_rows
+      GROUP BY
+        &quot;__FM_S0&quot;
+    )
+    SELECT
+      p.&quot;D_AMOUNT&quot;,
+      p.&quot;D_ID&quot;,
+      p.&quot;NODE_ID&quot;,
+      a.&quot;D_ANCESTORS&quot;
+    FROM step_unnamed_feature_szyrtn__w1 AS p
+    LEFT JOIN __fm_recurse_arrays__w3 AS a
+      ON ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot;)), 0) * 0 = ifNull(cityHash64(toString(a.&quot;__FM_S0&quot;)), 0) * 0
+      AND CAST(p.&quot;UNNAMED_FEATURE_SZYRTN__start&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+  ), CTE_4__w1 AS (
+    SELECT
+      s.&quot;D_ID&quot;,
+      s.&quot;D_AMOUNT&quot;,
+      s.&quot;NODE_ID&quot;,
+      CASE
+        WHEN &quot;D_ANCESTORS&quot; IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN isNull(&quot;D_ANCESTORS&quot;)
+          THEN NULL
+          ELSE arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.anc_id AS Nullable(Int64))) AS Nullable(Tuple(&quot;a&quot; Nullable(Int64)))),
+            arrayFilter(
+              _fm_t -&gt; (CAST(_fm_t.anc_id AS Nullable(Int64)) IS NOT NULL),
+              CAST(
+                &quot;D_ANCESTORS&quot;,
+                replaceRegexpOne(toTypeName(&quot;D_ANCESTORS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          )
+        END
+      END AS &quot;UNNAMED_FEATURE_27TNR8&quot;
+    FROM CTE_3__w1 AS s
+  ), step_unnamed_feature_2skzyt__w1 AS (
+    SELECT
+      CASE
+        WHEN &quot;NODE_ID&quot; IS NULL
+        THEN NULL
+        ELSE CAST(CASE
+          WHEN isNull(&quot;UNNAMED_FEATURE_27TNR8&quot;)
+          THEN NULL
+          ELSE has(
+            arrayMap(
+              _fm_x -&gt; _fm_x.a,
+              CAST(
+                &quot;UNNAMED_FEATURE_27TNR8&quot;,
+                replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_27TNR8&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            ),
+            &quot;NODE_ID&quot;
+          )
+        END AS Nullable(Bool))
+      END AS &quot;UNNAMED_FEATURE_2SKZYT&quot;,
+      &quot;D_AMOUNT&quot;,
+      &quot;NODE_ID&quot;
+    FROM CTE_4__w1
+  ), CTE_6_aggregation__w1 AS (
+    SELECT
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(SUM(toNullable(&quot;D_AMOUNT&quot;)) AS Nullable(Float64)))
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(D_AMOUNT) FILTER (WHERE CONTAINS(D_ANCESTOR_IDS, KEY_TO_SCALAR(NODE_ID))) GROUP BY (NODE_ID). Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(SUM(toNullable(&quot;D_AMOUNT&quot;)) AS Nullable(Float64))
+      END AS &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM step_unnamed_feature_2skzyt__w1
+    WHERE
+      &quot;UNNAMED_FEATURE_2SKZYT&quot;
+    GROUP BY
+      &quot;NODE_ID&quot;
+  ), CTE_6__w1 AS (
+    SELECT
+      &quot;NODE_ID&quot;,
+      &quot;UNNAMED_FEATURE_2R746H&quot;
+    FROM CTE_6_aggregation__w1
+  )
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    &quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;UNNAMED_FEATURE_2R746H&quot;
+  FROM CTE_6__w1
+), step_node_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2bmzdeh2__w0.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_2bmzdeh2__w0
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2R746H&quot; AS &quot;SUBTREE_TOTAL&quot;
+  FROM step_node_id__w0 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;NODE_ID&quot; = base_agg.&quot;NODE_ID&quot;
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;SUBTREE_TOTAL&quot; AS &quot;SUBTREE_TOTAL&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with recursive &quot;_fm_isolated_dsrc_query_2__w7&quot; as (
+  select
+    *,
+    &quot;parent_id&quot; as &quot;final_row__parent_id&quot;
+  from (
+    select
+      cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;,
+      cast(&quot;parent_id&quot; as bigint) as &quot;parent_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, null, &#x27;10e0&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+      (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) as _source_1(&quot;node_id&quot;, &quot;parent_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), keys_unnamed_2wabzrrr_2__w8 as (
+  select
+    &quot;d_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;d_id&quot;
+  ) as t_1
+), &quot;_fm_isolated_dsrc_query__w2&quot; as (
+  select
+    *,
+    named_struct(
+      &#x27;parent_id&#x27;,
+      &quot;parent_id&quot;,
+      &#x27;amount&#x27;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end
+    ) as &quot;final_row&quot;,
+    case
+      when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+      then null
+      else cast(&quot;amount&quot; as double)
+    end as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;,
+      cast(&quot;parent_id&quot; as bigint) as &quot;parent_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, null, &#x27;10e0&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20e0&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;30e0&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;40e0&#x27;),
+      (&#x27;5&#x27;, &#x27;4&#x27;, &#x27;50e0&#x27;)) as _source_2(&quot;node_id&quot;, &quot;parent_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_2
+), keys_unnamed_2bmzdeh2_2__w5 as (
+  select
+    &quot;node_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;node_id&quot;
+  ) as t_2
+), keys_unnamed_2wabzrrr__w6 as (
+  select
+    &quot;d_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;d_id&quot;
+  ) as t_3
+), keys_unnamed_2bmzdeh2__w0 as (
+  select
+    &quot;node_id&quot;
+  from (
+    select
+      unnest(make_array(
+        cast(1 as bigint),
+        cast(2 as bigint),
+        cast(3 as bigint),
+        cast(4 as bigint),
+        cast(5 as bigint)
+      )) as &quot;node_id&quot;
+  ) as t_4
+), step_d_id_2__w8 as (
+  select
+    cast(&quot;d_id&quot; as bigint) as &quot;d_id&quot;
+  from keys_unnamed_2wabzrrr_2__w8 as keys_unnamed_2wabzrrr
+), step_node_id_2__w5 as (
+  select
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;
+  from keys_unnamed_2bmzdeh2_2__w5 as keys_unnamed_2bmzdeh2
+), step_d_id_3__w6 as (
+  select
+    cast(&quot;d_id&quot; as bigint) as &quot;d_id&quot;
+  from keys_unnamed_2wabzrrr__w6
+), step_node_id__w0 as (
+  select
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;
+  from keys_unnamed_2bmzdeh2__w0
+), source_external_with_bindings_2w6dwaz6__w4 as (
+  select
+    source_unnamed_2wabzrrr_1.&quot;d_id&quot; as &quot;d_id&quot;, /*  */
+    &quot;source_dsrc_query&quot;.&quot;final_row__parent_id&quot; as &quot;d_parent_id&quot;
+  from (
+    select
+      &quot;d_id&quot; as &quot;d_id&quot;
+    from step_d_id_2__w8 as step_d_id
+  ) as source_unnamed_2wabzrrr_1
+  left join &quot;_fm_isolated_dsrc_query_2__w7&quot; as &quot;source_dsrc_query&quot;
+    on &quot;source_dsrc_query&quot;.&quot;node_id&quot; = source_unnamed_2wabzrrr_1.&quot;d_id&quot;
+), source_external_with_bindings_ekaygq4h__w1 as (
+  select
+    &quot;source_unnamed_2bmzdeh2&quot;.&quot;node_id&quot; as &quot;node_id&quot;, /*  */
+    source_unnamed_2wabzrrr_2.&quot;d_id&quot; as &quot;d_id&quot;,
+    &quot;source_dsrc_query&quot;.&quot;final_row__amount&quot; as &quot;d_amount&quot;,
+    &quot;source_dsrc_query&quot;.&quot;final_row&quot; as &quot;dsrc&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;node_id&quot; as &quot;node_id&quot;
+      from step_node_id_2__w5 as step_node_id
+    ) as _distinct_keys_1
+  ) as &quot;source_unnamed_2bmzdeh2&quot;
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;d_id&quot; as &quot;d_id&quot;
+      from step_d_id_3__w6 as step_d_id
+    ) as _distinct_keys_2
+  ) as source_unnamed_2wabzrrr_2
+  left join &quot;_fm_isolated_dsrc_query__w2&quot; as &quot;source_dsrc_query&quot;
+    on &quot;source_dsrc_query&quot;.&quot;node_id&quot; = source_unnamed_2wabzrrr_2.&quot;d_id&quot;
+), step_d_id__w4 as (
+  select
+    cast(&quot;d_id&quot; as bigint) as &quot;d_id&quot;,
+    cast(&quot;d_parent_id&quot; as bigint) as &quot;d_parent_id&quot;
+  from source_external_with_bindings_2w6dwaz6__w4
+), step_dsrc__w1 as (
+  select
+    &quot;dsrc&quot; as &quot;dsrc&quot;,
+    cast(&quot;d_amount&quot; as double) as &quot;d_amount&quot;,
+    cast(&quot;d_id&quot; as bigint) as &quot;d_id&quot;,
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;
+  from source_external_with_bindings_ekaygq4h__w1
+), __fm_recurse_steps__w3 as (
+  select
+    &quot;d_id&quot; as &quot;d_id&quot;,
+    &quot;d_parent_id&quot; as &quot;d_parent_id&quot;
+  from step_d_id__w4
+), step_unnamed_feature_szyrtn__w1 as (
+  select
+    named_struct(&#x27;start&#x27;, &quot;d_id&quot;) as &quot;unnamed_feature_szyrtn&quot;,
+    &quot;d_amount&quot;,
+    &quot;d_id&quot;,
+    &quot;node_id&quot;
+  from step_dsrc__w1
+), __fm_recurse_seeds__w3 as (
+  select
+    cast(extract_field(p.&quot;unnamed_feature_szyrtn&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s0&quot;
+  from step_unnamed_feature_szyrtn__w1 as p
+  group by
+    cast(extract_field(p.&quot;unnamed_feature_szyrtn&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint)
+), __fm_recurse_walk__w3 as (
+  select
+    &quot;__fm_s0&quot;,
+    cast(0 as bigint) as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(false as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(&quot;__fm_s0&quot; as bigint) as &quot;__fm_key&quot;,
+    cast(make_array(cast(&quot;__fm_s0&quot; as bigint)) as array&lt;bigint&gt;) as &quot;__fm_path&quot;,
+    cast(null as bigint) as &quot;__fm_w_anc_id&quot;
+  from __fm_recurse_seeds__w3
+  union all
+  select
+    r.&quot;__fm_s0&quot;,
+    r.&quot;__fm_level&quot; + 1 as &quot;__fm_level&quot;,
+    cast(coalesce(
+      case
+        when cast(sf.&quot;d_parent_id&quot; as bigint) is null
+        then null
+        else array_contains(r.&quot;__fm_path&quot;, cast(sf.&quot;d_parent_id&quot; as bigint))
+      end,
+      false
+    ) as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(r.&quot;__fm_level&quot; + 1 &gt;= 10
+    and (cast(sf.&quot;d_parent_id&quot; as bigint) is not null)
+    and not coalesce(
+      case
+        when cast(sf.&quot;d_parent_id&quot; as bigint) is null
+        then null
+        else array_contains(r.&quot;__fm_path&quot;, cast(sf.&quot;d_parent_id&quot; as bigint))
+      end,
+      false
+    ) as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(sf.&quot;d_parent_id&quot; as bigint) as &quot;__fm_key&quot;,
+    cast(array_cat(r.&quot;__fm_path&quot;, make_array(cast(sf.&quot;d_parent_id&quot; as bigint))) as array&lt;bigint&gt;) as &quot;__fm_path&quot;,
+    cast((
+      sf.&quot;d_id&quot;
+    ) as bigint) as &quot;__fm_w_anc_id&quot;
+  from __fm_recurse_walk__w3 as r
+  join __fm_recurse_steps__w3 as sf
+    on r.&quot;__fm_key&quot; = sf.&quot;d_id&quot;
+  where
+    (coalesce(r.&quot;__fm_is_cycle&quot;, false) = false) and r.&quot;__fm_level&quot; &lt; 10
+), __fm_recurse_arrays__w3 as (
+  select
+    &quot;__fm_s0&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;level&quot;,
+            &#x27;k1_0&#x27;,
+            &quot;__fm_path&quot; is null,
+            &#x27;k2_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 1),
+            &#x27;k3_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 2),
+            &#x27;k4_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 3),
+            &#x27;k5_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 4),
+            &#x27;k6_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 5),
+            &#x27;k7_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 6),
+            &#x27;k8_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 7),
+            &#x27;k9_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 8),
+            &#x27;k10_0&#x27;,
+            array_length(&quot;__fm_path&quot;, 1),
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;level&#x27;, &quot;level&quot;, &#x27;is_cycle&#x27;, &quot;is_cycle&quot;, &#x27;is_max_level&#x27;, &quot;is_max_level&quot;, &#x27;anc_id&#x27;, &quot;anc_id&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;d_ancestors&quot;
+  from (
+    select
+      &quot;__fm_s0&quot;,
+      &quot;__fm_level&quot; as &quot;level&quot;,
+      &quot;__fm_is_cycle&quot; as &quot;is_cycle&quot;,
+      &quot;__fm_is_max_level&quot; as &quot;is_max_level&quot;,
+      &quot;__fm_w_anc_id&quot; as &quot;anc_id&quot;,
+      &quot;__fm_path&quot;
+    from __fm_recurse_walk__w3
+  ) as __fm_rows
+  group by
+    &quot;__fm_s0&quot;
+), cte_3__w1 as (
+  select
+    p.&quot;d_amount&quot;,
+    p.&quot;d_id&quot;,
+    p.&quot;node_id&quot;,
+    a.&quot;d_ancestors&quot;
+  from step_unnamed_feature_szyrtn__w1 as p
+  left join __fm_recurse_arrays__w3 as a
+    on (cast(extract_field(p.&quot;unnamed_feature_szyrtn&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s0&quot;)
+), cte_4__w1 as (
+  select
+    s.&quot;d_id&quot;,
+    s.&quot;d_amount&quot;,
+    s.&quot;node_id&quot;,
+    case
+      when &quot;d_ancestors&quot; is null
+      then null
+      else array_transform(
+        array_filter(&quot;d_ancestors&quot;, (_fm_t) -&gt; (cast(_fm_t[&#x27;anc_id&#x27;] as bigint) is not null)),
+        (_fm_t) -&gt; named_struct(&#x27;a&#x27;, cast(_fm_t[&#x27;anc_id&#x27;] as bigint))
+      )
+    end as &quot;unnamed_feature_27tnr8&quot;
+  from cte_3__w1 as s
+), step_unnamed_feature_2skzyt__w1 as (
+  select
+    case
+      when &quot;node_id&quot; is null
+      then null
+      else coalesce(
+        case
+          when &quot;node_id&quot; is null
+          then null
+          else array_contains(unwrap(&quot;unnamed_feature_27tnr8&quot;), &quot;node_id&quot;)
+        end,
+        false
+      )
+    end as &quot;unnamed_feature_2skzyt&quot;,
+    &quot;d_amount&quot;,
+    &quot;node_id&quot;
+  from cte_4__w1
+), cte_6_aggregation__w1 as (
+  select
+    &quot;node_id&quot; as &quot;node_id&quot;,
+    case
+      when isnan(cast(sum(&quot;d_amount&quot;) as double)) or isinf(cast(sum(&quot;d_amount&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(D_AMOUNT) FILTER (WHERE CONTAINS(D_ANCESTOR_IDS, KEY_TO_SCALAR(NODE_ID))) GROUP BY (NODE_ID). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;d_amount&quot;) as double)
+    end as &quot;unnamed_feature_2r746h&quot;
+  from step_unnamed_feature_2skzyt__w1
+  where
+    &quot;unnamed_feature_2skzyt&quot;
+  group by
+    &quot;node_id&quot;
+), cte_6__w1 as (
+  select
+    &quot;node_id&quot;,
+    &quot;unnamed_feature_2r746h&quot;
+  from cte_6_aggregation__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;node_id&quot; as &quot;node_id&quot;,
+    &quot;unnamed_feature_2r746h&quot; as &quot;unnamed_feature_2r746h&quot;
+  from cte_6__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;node_id&quot; as &quot;node_id&quot;,
+    base_agg.&quot;unnamed_feature_2r746h&quot; as &quot;subtree_total&quot;
+  from step_node_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;node_id&quot; = base_agg.&quot;node_id&quot;
+)
+select
+  &quot;node_id&quot; as &quot;node_id&quot;,
+  &quot;subtree_total&quot; as &quot;subtree_total&quot;
+from cte_2__w0
+order by
+  &quot;node_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

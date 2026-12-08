@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filtering strategies (llms/6-data_source_patterns/filtering_strategies.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Data source patterns · <code>llms/6-data_source_patterns/filtering_strategies.slt</code></p><h1>Filtering strategies</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/filtering_strategies.md">https://docs.featuremesh.com/llms/filtering_strategies.md</a>. 2 snippets.</p><ul><li><a href="#help_filtering_bind_missing_null">help_filtering_bind_missing_null</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_filtering_where_excludes">help_filtering_where_excludes</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_filtering_bind_missing_null"><h2>help_filtering_bind_missing_null</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/filtering_strategies.slt#001.help_filtering_bind_missing_null</code>; tags: filtering_strategies, left_join_semantics</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    dim := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        name VARCHAR
+        FROM CSV(
+            customer_id,name
+            1,Alice
+        )
+    ),
+    name := dim[name]
+RETURN
+    customer_id,
+    name
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>NAME <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>Alice</td></tr><tr><td>2</td><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;NAME&quot; AS TEXT) AS &quot;NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;NAME&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__name&quot; AS &quot;NAME&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;NAME&quot;
+FROM step_customer_id__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;NAME&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;NAME&quot; AS VARCHAR) AS &quot;NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;NAME&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__name&quot; AS &quot;NAME&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;NAME&quot;
+FROM step_customer_id__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;name&quot; AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;NAME&quot; AS VARCHAR) AS &quot;NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;NAME&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__name&quot; AS &quot;NAME&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;NAME&quot;
+FROM step_customer_id__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;NAME&quot;) AS &quot;final_row__name&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;NAME&quot; AS Nullable(String)) AS &quot;NAME&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;NAME&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;Alice&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_customer_id__w0 AS (
+  SELECT
+    CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;DIM&quot;.&quot;final_row__name&quot; AS Nullable(String)) AS &quot;NAME&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;NAME&quot;
+FROM step_customer_id__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_query__w1&quot; as (
+  select
+    *,
+    &quot;name&quot; as &quot;final_row__name&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;name&quot; as varchar) as &quot;name&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;Alice&#x27;)) as _source(&quot;customer_id&quot;, &quot;name&quot;)
+  ) as _wrapped
+), step_customer_id_2__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t
+), source_external_with_bindings_4d8s595e__w0 as (
+  select
+    step_customer_id.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_dim_query&quot;.&quot;final_row__name&quot; as &quot;name&quot;
+  from step_customer_id_2__w2 as step_customer_id
+  left join &quot;_fm_isolated_dim_query__w1&quot; as &quot;source_dim_query&quot;
+    on &quot;source_dim_query&quot;.&quot;customer_id&quot; = step_customer_id.&quot;customer_id&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;name&quot;
+from source_external_with_bindings_4d8s595e__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_filtering_where_excludes"><h2>help_filtering_where_excludes</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/filtering_strategies.slt#002.help_filtering_where_excludes</code>; tags: filtering_strategies, where_clause</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    dim := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        reg_date DATE
+        FROM CSV(
+            customer_id,reg_date
+            1,2024-06-01
+        )
+    ),
+    reg_date := dim[reg_date]
+RETURN
+    customer_id,
+    reg_date
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2))
+WHERE reg_date &gt; DATE &#x27;2024-01-01&#x27;
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>REG_DATE <span class=muted>TIMESTAMP</span></th></tr><tr><td>1</td><td>2024-06-01T00:00:00</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;reg_date&quot; AS &quot;final_row__reg_date&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;REG_DATE&quot; AS DATE) AS &quot;REG_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-06-01&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;REG_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_vbkq1j__w0 AS (
+  SELECT
+    CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; AS &quot;REG_DATE&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+  WHERE
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; &gt; CAST(&#x27;2024-01-01&#x27; AS DATE)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;REG_DATE&quot;
+FROM step_unnamed_feature_vbkq1j__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;REG_DATE&quot; AS &quot;final_row__reg_date&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;REG_DATE&quot; AS DATE) AS &quot;REG_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-06-01&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;REG_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_vbkq1j__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; AS &quot;REG_DATE&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot;
+  WHERE
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; &gt; CAST(&#x27;2024-01-01&#x27; AS DATE)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;REG_DATE&quot;
+FROM step_unnamed_feature_vbkq1j__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;reg_date&quot; AS &quot;final_row__reg_date&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;REG_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;REG_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-06-01&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;REG_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_htuczzdt__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_vbkq1j__w0 AS (
+  SELECT
+    CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; AS &quot;REG_DATE&quot;
+  FROM keys_unnamed_htuczzdt__w2
+  JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_htuczzdt__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+  WHERE
+    &quot;DIM&quot;.&quot;final_row__reg_date&quot; &gt; CAST(&#x27;2024-01-01&#x27; AS DATE)
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;REG_DATE&quot;
+FROM step_unnamed_feature_vbkq1j__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;REG_DATE&quot;) AS &quot;final_row__reg_date&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;REG_DATE&quot; AS Nullable(Date32)) AS &quot;REG_DATE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REG_DATE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;2024-06-01&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_unnamed_feature_vbkq1j__w0 AS (
+  SELECT
+    CAST(CAST(&quot;DIM&quot;.&quot;final_row__reg_date&quot; AS Nullable(Date32)) &gt; CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)) AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_VBKQ1J&quot;,
+    CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;DIM&quot;.&quot;final_row__reg_date&quot; AS Nullable(Date32)) AS &quot;REG_DATE&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+  JOIN &quot;_fm_isolated_DIM_QUERY__w1&quot; AS &quot;DIM&quot;
+    ON &quot;DIM&quot;.&quot;CUSTOMER_ID&quot; = CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+  WHERE
+    CAST(&quot;DIM&quot;.&quot;final_row__reg_date&quot; AS Nullable(Date32)) &gt; CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32))
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;REG_DATE&quot;
+FROM step_unnamed_feature_vbkq1j__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_query__w1&quot; as (
+  select
+    *,
+    &quot;reg_date&quot; as &quot;final_row__reg_date&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;reg_date&quot; as date) as &quot;reg_date&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;2024-06-01&#x27;)) as _source(&quot;customer_id&quot;, &quot;reg_date&quot;)
+  ) as _wrapped
+), step_customer_id_2__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t
+), source_external_with_bindings_2wzvnhk5__w0 as (
+  select
+    step_customer_id.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_dim_query&quot;.&quot;final_row__reg_date&quot; as &quot;reg_date&quot;
+  from step_customer_id_2__w2 as step_customer_id
+  left join &quot;_fm_isolated_dim_query__w1&quot; as &quot;source_dim_query&quot;
+    on &quot;source_dim_query&quot;.&quot;customer_id&quot; = step_customer_id.&quot;customer_id&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;reg_date&quot;
+from source_external_with_bindings_2wzvnhk5__w0
+where
+  &quot;reg_date&quot; &gt; cast(&#x27;2024-01-01&#x27; as date)
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

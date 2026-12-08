@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hooks (docs/4-featuremesh/5-precompute/3-hooks.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featuremesh · <code>docs/4-featuremesh/5-precompute/3-hooks.slt</code></p><h1>Hooks</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featuremesh/precompute/hooks">https://docs.featuremesh.com/docs/featuremesh/precompute/hooks</a>. 9 snippets.</p><ul><li><a href="#hook_ref_setup">hook_ref_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#hook_ref_event_hook">hook_ref_event_hook</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#hook_ref_scheduled_hook">hook_ref_scheduled_hook</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#hook_ref_using_shape">hook_ref_using_shape</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#hook_ref_sink_cold">hook_ref_sink_cold</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#hook_ref_at_on_stream">hook_ref_at_on_stream</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#hook_ref_at_without_expire">hook_ref_at_without_expire</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#hook_ref_sink_shared">hook_ref_sink_shared</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#hook_ref_teardown">hook_ref_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="hook_ref_setup"><h2>hook_ref_setup</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#001.hook_ref_setup</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.HOOK_REF UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="hook_ref_event_hook"><h2>hook_ref_event_hook</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#002.hook_ref_event_hook</code>; tags: backend_agnostic; depends on hook_ref_setup</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.HOOK_REF AS
+PERSIST
+    stream := SOURCE_STREAM(&#x27;kafka://broker:9092&#x27; WITH (FORMAT = &#x27;json&#x27;)),
+    payments := EXTERNAL_COLUMNS(
+        payment_id BIGINT,
+        merchant_id BIGINT,
+        amount DOUBLE,
+        event_time TIMESTAMP(3)
+        FROM TABLE(stream[payments])
+    ),
+    payment_id := INPUT(BIGINT),
+    merchant_id := INPUT(BIGINT),
+    amount := INPUT(DOUBLE),
+    event_time := INPUT(TIMESTAMP(3)),
+    pay_row := ROW(
+        event_time AS event_time,
+        payment_id AS payment_id,
+        amount AS amount
+    ),
+    minute_ref := ROW(
+        merchant_id AS merchant_id,
+        DATE_TRUNC(event_time, &#x27;minute&#x27;) AS minute
+    ),
+    minute_close := (DATE_TRUNC(event_time, &#x27;minute&#x27;) + INTERVAL &#x27;70 SECOND&#x27;)::TIMESTAMP(0),
+    pay_ps := PREPARED_STATEMENT(
+        pay_row
+        USING (payment_id, merchant_id, amount, event_time)
+        CAPTURE (minute_ref, minute_close)
+    ),
+    pay_index := SINK(
+        &#x27;redis://redis:6379&#x27;
+        KEY &#x27;pay:{&#x27; || merchant_id::VARCHAR || &#x27;}&#x27;
+        INDEXED ON event_time UNIQUE ON payment_id
+        WITH (
+            FORMAT = &#x27;msgpack&#x27;,
+            MODE = &#x27;append&#x27;,
+            SHAPE = &#x27;sorted_set&#x27;,
+            RETENTION = INTERVAL &#x27;1 DAY&#x27;
+        )
+    ),
+    on_payment := HOOK(
+        RUN pay_ps
+        ON payments AS p
+        WHERE p[amount] &gt; 0
+        USING (p[payment_id], p[merchant_id], p[amount], p[event_time])
+        TO pay_index
+        WITH (
+            START = &#x27;earliest&#x27;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.HOOK_REF.AMOUNT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.EVENT_TIME</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.MERCHANT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.MINUTE_CLOSE</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.MINUTE_REF</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.ON_PAYMENT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAYMENTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAYMENT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_INDEX</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_ROW</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.STREAM</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="hook_ref_scheduled_hook"><h2>hook_ref_scheduled_hook</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#003.hook_ref_scheduled_hook</code>; tags: backend_agnostic; depends on hook_ref_event_hook</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.HOOK_REF AS
+PERSIST
+    mm := INPUT(ROW&lt;merchant_id BIGINT, minute TIMESTAMP(3)&gt;),
+    n_doubled := mm[merchant_id] * 2,
+    minute_ps := PREPARED_STATEMENT(n_doubled USING mm),
+    per_minute := SINK(
+        &#x27;postgresql://fm@postgres:5432/fm&#x27;
+        TABLE &#x27;per_minute&#x27; KEY (MERCHANT_ID, MINUTE)
+        WITH (
+            MODE = &#x27;latest&#x27;,
+            PASSWORD = SECRET(&#x27;env&#x27;, &#x27;PG_PASSWORD&#x27;)
+        )
+    ),
+    minute_queue := SINK(
+        &#x27;postgresql://fm@postgres:5432/fm&#x27;
+        TABLE &#x27;minute_queue&#x27;
+        WITH (
+            PASSWORD = SECRET(&#x27;env&#x27;, &#x27;PG_PASSWORD&#x27;)
+        )
+    ),
+    rollup_minute := HOOK(
+        RUN minute_ps
+        ON pay_ps
+        AT minute_close
+        USING (minute_ref)
+        TO per_minute
+        QUEUE minute_queue
+        WITH (
+            POLICY = &#x27;earliest&#x27;,
+            EVERY = INTERVAL &#x27;10 SECOND&#x27;,
+            EXPIRE = INTERVAL &#x27;23 HOUR&#x27;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.HOOK_REF.MINUTE_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.MINUTE_QUEUE</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.MM</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.N_DOUBLED</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PER_MINUTE</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="hook_ref_using_shape"><h2>hook_ref_using_shape</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#004.hook_ref_using_shape</code>; depends on hook_ref_event_hook</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.HOOK_REF.BAD AS HOOK(RUN FM.TUTORIALS.HOOK_REF.PAY_PS ON FM.TUTORIALS.HOOK_REF.PAYMENTS AS p USING (p[payment_id], p[merchant_id]), p[amount], p[event_time]);</pre>
+<h3>Expected error</h3><pre>ERROR UE/HOOK-USING-SHAPE FM.TUTORIALS.HOOK_REF.BAD: USING is (_, _), _, _; FM.TUTORIALS.HOOK_REF.PAY_PS takes (_, _, _, _) (its USING, binders removed, one value per input).</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/HOOK-USING-SHAPE</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/HOOK-USING-SHAPE</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/HOOK-USING-SHAPE</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/HOOK-USING-SHAPE</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/HOOK-USING-SHAPE</td></tr></table>
+</section>
+<section class=snippet id="hook_ref_sink_cold"><h2>hook_ref_sink_cold</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#005.hook_ref_sink_cold</code>; tags: pip_tier2; depends on hook_ref_event_hook</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.HOOK_REF.BAD AS HOOK(RUN FM.TUTORIALS.HOOK_REF.PAY_PS ON FM.TUTORIALS.HOOK_REF.PAYMENTS AS p USING (p[payment_id], p[merchant_id], p[amount], p[event_time]) TO SINK(&#x27;file:///tmp/fm_hook_ref&#x27;));</pre>
+<h3>Expected error</h3><pre>ERROR UE/HOOK-SINK-COLD FM.TUTORIALS.HOOK_REF.BAD: a hook writes hot sinks only (redis://, postgresql://, mysql://), read back by serving; file:// is a logger&#x27;s.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/HOOK-SINK-COLD</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/HOOK-SINK-COLD</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/HOOK-SINK-COLD</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/HOOK-SINK-COLD</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/HOOK-SINK-COLD</td></tr></table>
+</section>
+<section class=snippet id="hook_ref_at_on_stream"><h2>hook_ref_at_on_stream</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#006.hook_ref_at_on_stream</code>; depends on hook_ref_scheduled_hook</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.HOOK_REF.BAD AS HOOK(RUN FM.TUTORIALS.HOOK_REF.MINUTE_PS ON FM.TUTORIALS.HOOK_REF.PAYMENTS AS p AT p[event_time] USING (p[merchant_id]) QUEUE FM.TUTORIALS.HOOK_REF.MINUTE_QUEUE WITH (EXPIRE = INTERVAL &#x27;1 HOUR&#x27;));</pre>
+<h3>Expected error</h3><pre>ERROR UE/HOOK-AT-ON-STREAM FM.TUTORIALS.HOOK_REF.BAD: AT schedules a run after the writes of the statement the hook is ON; a hook ON a stream&#x27;s record has none to come after.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/HOOK-AT-ON-STREAM</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/HOOK-AT-ON-STREAM</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/HOOK-AT-ON-STREAM</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/HOOK-AT-ON-STREAM</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/HOOK-AT-ON-STREAM</td></tr></table>
+</section>
+<section class=snippet id="hook_ref_at_without_expire"><h2>hook_ref_at_without_expire</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#007.hook_ref_at_without_expire</code>; depends on hook_ref_scheduled_hook</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.HOOK_REF.BAD AS HOOK(RUN FM.TUTORIALS.HOOK_REF.MINUTE_PS ON FM.TUTORIALS.HOOK_REF.PAY_PS AT FM.TUTORIALS.HOOK_REF.MINUTE_CLOSE USING (FM.TUTORIALS.HOOK_REF.MINUTE_REF) QUEUE SINK(&#x27;postgresql://fm@postgres:5432/fm&#x27; TABLE &#x27;bad_queue&#x27;));</pre>
+<h3>Expected error</h3><pre>ERROR UE/HOOK-AT-WITHOUT-EXPIRE FM.TUTORIALS.HOOK_REF.BAD: a scheduled hook says how late an entry may still run, WITH (EXPIRE = INTERVAL ...): at most the index&#x27;s RETENTION minus the window the run reads.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/HOOK-AT-WITHOUT-EXPIRE</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/HOOK-AT-WITHOUT-EXPIRE</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/HOOK-AT-WITHOUT-EXPIRE</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/HOOK-AT-WITHOUT-EXPIRE</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/HOOK-AT-WITHOUT-EXPIRE</td></tr></table>
+</section>
+<section class=snippet id="hook_ref_sink_shared"><h2>hook_ref_sink_shared</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#008.hook_ref_sink_shared</code>; depends on hook_ref_scheduled_hook</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.HOOK_REF.BAD AS HOOK(RUN FM.TUTORIALS.HOOK_REF.MINUTE_PS ON FM.TUTORIALS.HOOK_REF.PAY_PS AT FM.TUTORIALS.HOOK_REF.MINUTE_CLOSE USING (FM.TUTORIALS.HOOK_REF.MINUTE_REF) TO FM.TUTORIALS.HOOK_REF.PER_MINUTE QUEUE SINK(&#x27;postgresql://fm@postgres:5432/fm&#x27; TABLE &#x27;other_queue&#x27; WITH (PASSWORD = SECRET(&#x27;env&#x27;, &#x27;PG_PASSWORD&#x27;))) WITH (EXPIRE = INTERVAL &#x27;1 HOUR&#x27;));</pre>
+<h3>Expected error</h3><pre>ERROR UE/SINK-SHARED FM.TUTORIALS.HOOK_REF.BAD: FM.TUTORIALS.HOOK_REF.PER_MINUTE is written by FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE already; a sink has one writer.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/SINK-SHARED</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/SINK-SHARED</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/SINK-SHARED</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/SINK-SHARED</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/SINK-SHARED</td></tr></table>
+</section>
+<section class=snippet id="hook_ref_teardown"><h2>hook_ref_teardown</h2>
+<p class=muted>Id <code>docs/4-featuremesh/5-precompute/3-hooks.slt#009.hook_ref_teardown</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.HOOK_REF UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+</body>
+</html>

@@ -1,0 +1,1068 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indexes (docs/3-featureql/3-array_of_rows/4-indexes.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/3-array_of_rows/4-indexes.slt</code></p><h1>Indexes</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/array_of_rows/indexes">https://docs.featuremesh.com/docs/featureql/array_of_rows/indexes</a>. 3 snippets.</p><ul><li><a href="#indexes_transform">indexes_transform</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#indexes_unique">indexes_unique</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#indexes_multi">indexes_multi</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="indexes_transform"><h2>indexes_transform</h2>
+<p class=muted>Id <code>docs/3-featureql/3-array_of_rows/4-indexes.slt#001.indexes_transform</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    base := ARRAY(
+        ROW(&#x27;col1a&#x27; AS col1, &#x27;col2a&#x27; AS col2),
+        ROW(&#x27;col1b&#x27; AS col1, &#x27;col2b&#x27; AS col2),
+        ROW(&#x27;col1c&#x27; AS col1, &#x27;col2b&#x27; AS col2)
+    ),
+    base_filtered_one := TRANSFORM(
+        base
+        USING (RETURN *
+        WHERE col2 = &#x27;col2b&#x27;
+        LIMIT 1)
+    ),
+    base_filtered_many := TRANSFORM(
+        base
+        USING (RETURN *
+        WHERE col2 = &#x27;col2b&#x27;)
+    )
+RETURN
+    base_filtered_one,
+    base_filtered_many
+;</pre>
+<h3>Expected result</h3><table><tr><th>BASE_FILTERED_ONE <span class=muted>Q</span></th><th>BASE_FILTERED_MANY <span class=muted>Q</span></th></tr><tr><td>[{col1: col1b, col2: col2b}]</td><td>[{col1: col1b, col2: col2b}, {col1: col1c, col2: col2b}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+      {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+      {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+    ) AS &quot;BASE&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;BASE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_FILTER(&quot;BASE&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;col2&quot; AS TEXT) = &#x27;col2b&#x27;),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;BASE_FILTERED_ONE&quot;
+  FROM step_base__w0 AS s
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;BASE_FILTERED_ONE&quot;,
+    LIST_FILTER(&quot;BASE&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;col2&quot; AS TEXT) = &#x27;col2b&#x27;) AS &quot;BASE_FILTERED_MANY&quot;
+  FROM CTE_1__w0 AS s
+)
+SELECT
+  &quot;BASE_FILTERED_ONE&quot; AS &quot;BASE_FILTERED_ONE&quot;,
+  &quot;BASE_FILTERED_MANY&quot; AS &quot;BASE_FILTERED_MANY&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+    ] AS JSONB[]) AS &quot;BASE&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;BASE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;col1&#x27;, CAST(_fm_t -&gt;&gt; &#x27;col1&#x27; AS VARCHAR), &#x27;col2&#x27;, CAST(_fm_t -&gt;&gt; &#x27;col2&#x27; AS VARCHAR))
+        FROM UNNEST(&quot;BASE&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+        WHERE
+          CAST(_fm_t -&gt;&gt; &#x27;col2&#x27; AS VARCHAR) = &#x27;col2b&#x27;
+        ORDER BY
+          _fm_o)
+      )[1:CAST(1 AS BIGINT)]
+    END AS &quot;BASE_FILTERED_ONE&quot;
+  FROM step_base__w0 AS s
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;BASE_FILTERED_ONE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, CAST(_fm_t -&gt;&gt; &#x27;col1&#x27; AS VARCHAR), &#x27;col2&#x27;, CAST(_fm_t -&gt;&gt; &#x27;col2&#x27; AS VARCHAR))
+      FROM UNNEST(&quot;BASE&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        CAST(_fm_t -&gt;&gt; &#x27;col2&#x27; AS VARCHAR) = &#x27;col2b&#x27;
+      ORDER BY
+        _fm_o)
+    END AS &quot;BASE_FILTERED_MANY&quot;
+  FROM CTE_1__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;BASE_FILTERED_ONE&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;col1&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col1&#x27;), &#x27;col2&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col2&#x27;))
+      END
+    FROM UNNEST(&quot;BASE_FILTERED_ONE&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;BASE_FILTERED_ONE&quot;,
+  CASE
+    WHEN &quot;BASE_FILTERED_MANY&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;col1&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col1&#x27;), &#x27;col2&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col2&#x27;))
+      END
+    FROM UNNEST(&quot;BASE_FILTERED_MANY&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;BASE_FILTERED_MANY&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(&#x27;col1a&#x27;, &#x27;col2a&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1b&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1c&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR))] AS ARRAY(ROW(col1 VARCHAR, col2 VARCHAR))) AS &quot;BASE&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;BASE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE SLICE(
+        TRANSFORM(
+          FILTER(&quot;BASE&quot;, _fm_t -&gt; CAST(_fm_t.col2 AS VARCHAR) = &#x27;col2b&#x27;),
+          _fm_t -&gt; CAST(ROW(CAST(_fm_t.col1 AS VARCHAR), CAST(_fm_t.col2 AS VARCHAR)) AS ROW(col1 VARCHAR, col2 VARCHAR))
+        ),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;BASE_FILTERED_ONE&quot;
+  FROM step_base__w0 AS s
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;BASE_FILTERED_ONE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(&quot;BASE&quot;, _fm_t -&gt; CAST(_fm_t.col2 AS VARCHAR) = &#x27;col2b&#x27;),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.col1 AS VARCHAR), CAST(_fm_t.col2 AS VARCHAR)) AS ROW(col1 VARCHAR, col2 VARCHAR))
+      )
+    END AS &quot;BASE_FILTERED_MANY&quot;
+  FROM CTE_1__w0 AS s
+)
+SELECT
+  &quot;BASE_FILTERED_ONE&quot; AS &quot;BASE_FILTERED_ONE&quot;,
+  &quot;BASE_FILTERED_MANY&quot; AS &quot;BASE_FILTERED_MANY&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(CAST([
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1a&#x27;],
+          [&#x27;col2a&#x27;]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1b&#x27;],
+          [&#x27;col2b&#x27;]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1c&#x27;],
+          [&#x27;col2b&#x27;]
+        ),
+        1
+      )
+    ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String))))) AS Array(Nullable(Tuple(col1 Nullable(String), col2 Nullable(String))))) AS &quot;BASE&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;BASE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;BASE&quot;)
+        THEN NULL
+        ELSE arraySlice(
+          arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.col1 AS Nullable(String)), CAST(_fm_t.col2 AS Nullable(String))) AS Nullable(Tuple(&quot;col1&quot; Nullable(String), &quot;col2&quot; Nullable(String)))),
+            arrayFilter(
+              _fm_t -&gt; CAST(_fm_t.col2 AS Nullable(String)) = &#x27;col2b&#x27;,
+              CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            )
+          ),
+          1,
+          CAST(1 AS Nullable(Int64))
+        )
+      END
+    END AS &quot;BASE_FILTERED_ONE&quot;
+  FROM step_base__w0 AS s
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;BASE_FILTERED_ONE&quot;,
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;BASE&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.col1 AS Nullable(String)), CAST(_fm_t.col2 AS Nullable(String))) AS Nullable(Tuple(&quot;col1&quot; Nullable(String), &quot;col2&quot; Nullable(String)))),
+          arrayFilter(
+            _fm_t -&gt; CAST(_fm_t.col2 AS Nullable(String)) = &#x27;col2b&#x27;,
+            CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+          )
+        )
+      END
+    END AS &quot;BASE_FILTERED_MANY&quot;
+  FROM CTE_1__w0 AS s
+)
+SELECT
+  &quot;BASE_FILTERED_ONE&quot; AS &quot;BASE_FILTERED_ONE&quot;,
+  &quot;BASE_FILTERED_MANY&quot; AS &quot;BASE_FILTERED_MANY&quot;
+FROM CTE_2__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_base__w0 as (
+  select
+    make_array(
+      named_struct(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+      named_struct(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+      named_struct(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+    ) as &quot;base&quot;
+), cte_1__w0 as (
+  select
+    s.&quot;base&quot;,
+    case
+      when &quot;base&quot; is null
+      then null
+      else array_slice(
+        array_transform(
+          array_filter(&quot;base&quot;, (_fm_t) -&gt; cast(_fm_t[&#x27;col2&#x27;] as varchar) = &#x27;col2b&#x27;),
+          (_fm_t) -&gt; named_struct(&#x27;col1&#x27;, cast(_fm_t[&#x27;col1&#x27;] as varchar), &#x27;col2&#x27;, cast(_fm_t[&#x27;col2&#x27;] as varchar))
+        ),
+        cast(1 as int),
+        cast(cast(1 as bigint) as int)
+      )
+    end as &quot;base_filtered_one&quot;
+  from step_base__w0 as s
+), cte_2__w0 as (
+  select
+    s.&quot;base_filtered_one&quot;,
+    case
+      when &quot;base&quot; is null
+      then null
+      else array_transform(
+        array_filter(&quot;base&quot;, (_fm_t) -&gt; cast(_fm_t[&#x27;col2&#x27;] as varchar) = &#x27;col2b&#x27;),
+        (_fm_t) -&gt; named_struct(&#x27;col1&#x27;, cast(_fm_t[&#x27;col1&#x27;] as varchar), &#x27;col2&#x27;, cast(_fm_t[&#x27;col2&#x27;] as varchar))
+      )
+    end as &quot;base_filtered_many&quot;
+  from cte_1__w0 as s
+)
+select
+  &quot;base_filtered_one&quot; as &quot;base_filtered_one&quot;,
+  &quot;base_filtered_many&quot; as &quot;base_filtered_many&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="indexes_unique"><h2>indexes_unique</h2>
+<p class=muted>Id <code>docs/3-featureql/3-array_of_rows/4-indexes.slt#002.indexes_unique</code>; tags: index_lookup</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    base := ARRAY(
+        ROW(&#x27;col1a&#x27; AS col1, &#x27;col2a&#x27; AS col2),
+        ROW(&#x27;col1b&#x27; AS col1, &#x27;col2b&#x27; AS col2),
+        ROW(&#x27;col1c&#x27; AS col1, &#x27;col2b&#x27; AS col2)
+    ),
+    -- Creation of a unique index on col1
+    base_index_u := INDEX_UNIQUE(base BY col1)
+RETURN
+    -- Key does not exist
+    value_u0 := ELEMENT_AT_KEY(base_index_u, &#x27;col1d&#x27;),
+    -- Key exists
+    value_u1 := ELEMENT_AT_KEY(base_index_u, &#x27;col1a&#x27;)
+;</pre>
+<h3>Expected result</h3><table><tr><th>VALUE_U0 <span class=muted>DOUBLE</span></th><th>VALUE_U1 <span class=muted>DOUBLE</span></th></tr><tr><td>NULL</td><td>{col1: col1a, col2: col2a}</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE ELEMENT_AT_KEY(), INDEX_UNIQUE()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_base_index_u__w0 AS (
+  SELECT
+    (
+      SELECT
+        MAP(
+          LIST_SORT(ARRAY_AGG(key), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          LIST_TRANSFORM(LIST_SORT(ARRAY_AGG({&#x27;k0&#x27;: key, &#x27;v&#x27;: val})), LAMBDA _fm_e : _fm_e.v)
+        )
+      FROM (
+        SELECT
+          key,
+          MAX(idx) AS val
+        FROM (
+          SELECT
+            LIST_ELEMENT(
+              LIST_VALUE(
+                {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+              ),
+              idx
+            ).&quot;col1&quot; AS key,
+            idx AS idx
+          FROM GENERATE_SERIES(
+            1,
+            LENGTH(
+              LIST_VALUE(
+                {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+              )
+            )
+          ) AS g(idx)
+          WHERE
+            (LIST_ELEMENT(
+              LIST_VALUE(
+                {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+                {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+              ),
+              idx
+            ).&quot;col1&quot; IS NOT NULL)
+        )
+        GROUP BY
+          key
+      )
+    ) AS &quot;BASE_INDEX_U&quot;
+), step_value_u0__w0 AS (
+  SELECT
+    LIST_ELEMENT(&quot;_FM_SHARED_1&quot;, &quot;BASE_INDEX_U&quot;[&#x27;col1d&#x27;]) AS &quot;VALUE_U0&quot;,
+    LIST_ELEMENT(&quot;_FM_SHARED_1&quot;, &quot;BASE_INDEX_U&quot;[&#x27;col1a&#x27;]) AS &quot;VALUE_U1&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_VALUE(
+        {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+        {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+        {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+      ) AS &quot;_FM_SHARED_1&quot;
+    FROM step_base_index_u__w0
+  ) AS step_base_index_u__w0
+)
+SELECT
+  &quot;VALUE_U0&quot; AS &quot;VALUE_U0&quot;,
+  &quot;VALUE_U1&quot; AS &quot;VALUE_U1&quot;
+FROM step_value_u0__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_base_index_u__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ] AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_x -&gt;&gt; &#x27;col1&#x27;
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;BASE_INDEX_U&quot;
+), step_value_u0__w0 AS MATERIALIZED (
+  SELECT
+    (
+      CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ] AS JSONB[])
+    )[(
+      SELECT
+        MAX(_fm_t._fm_o)
+      FROM UNNEST(&quot;BASE_INDEX_U&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+      WHERE
+        _fm_t._fm_k = &#x27;col1d&#x27;
+    )] AS &quot;VALUE_U0&quot;,
+    (
+      CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ] AS JSONB[])
+    )[(
+      SELECT
+        MAX(_fm_t._fm_o)
+      FROM UNNEST(&quot;BASE_INDEX_U&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+      WHERE
+        _fm_t._fm_k = &#x27;col1a&#x27;
+    )] AS &quot;VALUE_U1&quot;
+  FROM step_base_index_u__w0
+)
+SELECT
+  CASE
+    WHEN &quot;VALUE_U0&quot; IS NULL OR JSONB_TYPEOF(&quot;VALUE_U0&quot;) = &#x27;null&#x27;
+    THEN NULL
+    ELSE JSON_BUILD_OBJECT(
+      &#x27;col1&#x27;,
+      JSONB_EXTRACT_PATH(&quot;VALUE_U0&quot;, &#x27;col1&#x27;),
+      &#x27;col2&#x27;,
+      JSONB_EXTRACT_PATH(&quot;VALUE_U0&quot;, &#x27;col2&#x27;)
+    )
+  END AS &quot;VALUE_U0&quot;,
+  CASE
+    WHEN &quot;VALUE_U1&quot; IS NULL OR JSONB_TYPEOF(&quot;VALUE_U1&quot;) = &#x27;null&#x27;
+    THEN NULL
+    ELSE JSON_BUILD_OBJECT(
+      &#x27;col1&#x27;,
+      JSONB_EXTRACT_PATH(&quot;VALUE_U1&quot;, &#x27;col1&#x27;),
+      &#x27;col2&#x27;,
+      JSONB_EXTRACT_PATH(&quot;VALUE_U1&quot;, &#x27;col2&#x27;)
+    )
+  END AS &quot;VALUE_U1&quot;
+FROM step_value_u0__w0</pre>
+<p>Trino:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(&#x27;col1a&#x27;, &#x27;col2a&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1b&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1c&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR))] AS ARRAY(ROW(col1 VARCHAR, col2 VARCHAR))) AS &quot;BASE&quot;
+), step_base_index_u__w0 AS (
+  SELECT
+    CASE
+      WHEN CARDINALITY(&quot;BASE&quot;) &gt; 0
+      THEN TRANSFORM_VALUES(
+        MULTIMAP_FROM_ENTRIES(
+          TRANSFORM(
+            FILTER(
+              SEQUENCE(1, CARDINALITY(&quot;BASE&quot;)),
+              _fm_idx -&gt; (ELEMENT_AT(&quot;BASE&quot;, _fm_idx).col1 IS NOT NULL)
+            ),
+            _fm_idx -&gt; ROW(ELEMENT_AT(&quot;BASE&quot;, _fm_idx).col1, _fm_idx)
+          )
+        ),
+        (_fm_k, _fm_v) -&gt; ARRAY_MAX(_fm_v)
+      )
+    END AS &quot;BASE_INDEX_U&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_value_u0__w0 AS (
+  SELECT
+    TRY(ELEMENT_AT(&quot;BASE&quot;, ELEMENT_AT(&quot;BASE_INDEX_U&quot;, &#x27;col1d&#x27;))) AS &quot;VALUE_U0&quot;,
+    TRY(ELEMENT_AT(&quot;BASE&quot;, ELEMENT_AT(&quot;BASE_INDEX_U&quot;, &#x27;col1a&#x27;))) AS &quot;VALUE_U1&quot;
+  FROM step_base_index_u__w0
+)
+SELECT
+  &quot;VALUE_U0&quot; AS &quot;VALUE_U0&quot;,
+  &quot;VALUE_U1&quot; AS &quot;VALUE_U1&quot;
+FROM step_value_u0__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_base_index_u__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; _fm_x.col1,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1a&#x27;],
+            [&#x27;col2a&#x27;]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1b&#x27;],
+            [&#x27;col2b&#x27;]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1c&#x27;],
+            [&#x27;col2b&#x27;]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String))))) AS Array(Nullable(Tuple(col1 Nullable(String), col2 Nullable(String)))))
+    ) AS &quot;BASE_INDEX_U&quot;
+), step_value_u0__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;) OR isNull(&quot;BASE_INDEX_U&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;_FM_SHARED_1&quot;,
+          replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        CASE
+          WHEN empty(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;BASE_INDEX_U&quot;,
+                      replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    _fm_i
+                  ) = &#x27;col1d&#x27;,
+                  0
+                ),
+                arrayEnumerate(
+                  CAST(
+                    &quot;BASE_INDEX_U&quot;,
+                    replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              )
+            )
+          )
+          THEN NULL
+          ELSE arrayMax(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;BASE_INDEX_U&quot;,
+                      replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    _fm_i
+                  ) = &#x27;col1d&#x27;,
+                  0
+                ),
+                arrayEnumerate(
+                  CAST(
+                    &quot;BASE_INDEX_U&quot;,
+                    replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              )
+            )
+          )
+        END
+      )
+    END AS &quot;VALUE_U0&quot;,
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;) OR isNull(&quot;BASE_INDEX_U&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;_FM_SHARED_1&quot;,
+          replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        CASE
+          WHEN empty(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;BASE_INDEX_U&quot;,
+                      replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    _fm_i
+                  ) = &#x27;col1a&#x27;,
+                  0
+                ),
+                arrayEnumerate(
+                  CAST(
+                    &quot;BASE_INDEX_U&quot;,
+                    replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              )
+            )
+          )
+          THEN NULL
+          ELSE arrayMax(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(
+                      &quot;BASE_INDEX_U&quot;,
+                      replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                    ),
+                    _fm_i
+                  ) = &#x27;col1a&#x27;,
+                  0
+                ),
+                arrayEnumerate(
+                  CAST(
+                    &quot;BASE_INDEX_U&quot;,
+                    replaceRegexpOne(toTypeName(&quot;BASE_INDEX_U&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              )
+            )
+          )
+        END
+      )
+    END AS &quot;VALUE_U1&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1a&#x27;],
+            [&#x27;col2a&#x27;]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1b&#x27;],
+            [&#x27;col2b&#x27;]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+            [&#x27;col1c&#x27;],
+            [&#x27;col2b&#x27;]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String))))) AS Array(Nullable(Tuple(col1 Nullable(String), col2 Nullable(String))))) AS &quot;_FM_SHARED_1&quot;
+    FROM step_base_index_u__w0
+  ) AS step_base_index_u__w0
+)
+SELECT
+  &quot;VALUE_U0&quot; AS &quot;VALUE_U0&quot;,
+  &quot;VALUE_U1&quot; AS &quot;VALUE_U1&quot;
+FROM step_value_u0__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_base_index_u__w0 as (
+  select
+    index_unique(
+      make_array(
+        named_struct(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ),
+      &#x27;col1&#x27;
+    ) as &quot;base_index_u&quot;
+), step_value_u0__w0 as (
+  select
+    element_at_key(&quot;base_index_u&quot;, arrow_cast(cast(&#x27;col1d&#x27; as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;) as &quot;value_u0&quot;,
+    element_at_key(&quot;base_index_u&quot;, arrow_cast(cast(&#x27;col1a&#x27; as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;) as &quot;value_u1&quot;
+  from (
+    select
+      *,
+      make_array(
+        named_struct(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ) as &quot;_fm_shared_1&quot;
+    from step_base_index_u__w0
+  ) as step_base_index_u__w0
+)
+select
+  &quot;value_u0&quot; as &quot;value_u0&quot;,
+  &quot;value_u1&quot; as &quot;value_u1&quot;
+from step_value_u0__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="indexes_multi"><h2>indexes_multi</h2>
+<p class=muted>Id <code>docs/3-featureql/3-array_of_rows/4-indexes.slt#003.indexes_multi</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    base := ARRAY(
+        ROW(&#x27;col1a&#x27; AS col1, &#x27;col2a&#x27; AS col2),
+        ROW(&#x27;col1b&#x27; AS col1, &#x27;col2b&#x27; AS col2),
+        ROW(&#x27;col1c&#x27; AS col1, &#x27;col2b&#x27; AS col2)
+    ),
+    -- Creation of a multi index on col2
+    base_index_m := INDEX_MULTI(base BY col2)
+RETURN
+    -- Key does not exist
+    value_m0 := ELEMENTS_AT_KEY(base_index_m, &#x27;col2d&#x27;),
+    -- Key exists
+    value_m1 := ELEMENTS_AT_KEY(base_index_m, &#x27;col2b&#x27;)
+;</pre>
+<h3>Expected result</h3><table><tr><th>VALUE_M0 <span class=muted>Q</span></th><th>VALUE_M1 <span class=muted>Q</span></th></tr><tr><td>[]</td><td>[{col1: col1b, col2: col2b}, {col1: col1c, col2: col2b}]</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE ELEMENTS_AT_KEY(), INDEX_MULTI()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;col1&#x27;: &#x27;col1a&#x27;, &#x27;col2&#x27;: &#x27;col2a&#x27;},
+      {&#x27;col1&#x27;: &#x27;col1b&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;},
+      {&#x27;col1&#x27;: &#x27;col1c&#x27;, &#x27;col2&#x27;: &#x27;col2b&#x27;}
+    ) AS &quot;BASE&quot;
+), step_base_index_m__w0 AS (
+  SELECT
+    (
+      SELECT
+        MAP(
+          LIST_SORT(ARRAY_AGG(key), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          LIST_TRANSFORM(LIST_SORT(ARRAY_AGG({&#x27;k0&#x27;: key, &#x27;v&#x27;: val})), LAMBDA _fm_e : _fm_e.v)
+        )
+      FROM (
+        SELECT
+          key,
+          LIST_SORT(ARRAY_AGG(idx), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;) AS val
+        FROM (
+          SELECT
+            LIST_ELEMENT(&quot;BASE&quot;, idx).&quot;col2&quot; AS key,
+            idx AS idx
+          FROM GENERATE_SERIES(1, LENGTH(&quot;BASE&quot;)) AS g(idx)
+          WHERE
+            (LIST_ELEMENT(&quot;BASE&quot;, idx).&quot;col2&quot; IS NOT NULL)
+        )
+        GROUP BY
+          key
+      )
+    ) AS &quot;BASE_INDEX_M&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_value_m0__w0 AS (
+  SELECT
+    LIST_TRANSFORM(COALESCE(&quot;BASE_INDEX_M&quot;[&#x27;col2d&#x27;], []), LAMBDA _fm_x : LIST_ELEMENT(&quot;BASE&quot;, _fm_x)) AS &quot;VALUE_M0&quot;,
+    LIST_TRANSFORM(COALESCE(&quot;BASE_INDEX_M&quot;[&#x27;col2b&#x27;], []), LAMBDA _fm_x : LIST_ELEMENT(&quot;BASE&quot;, _fm_x)) AS &quot;VALUE_M1&quot;
+  FROM step_base_index_m__w0
+)
+SELECT
+  &quot;VALUE_M0&quot; AS &quot;VALUE_M0&quot;,
+  &quot;VALUE_M1&quot; AS &quot;VALUE_M1&quot;
+FROM step_value_m0__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+      JSONB_BUILD_OBJECT(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+    ] AS JSONB[]) AS &quot;BASE&quot;
+), step_base_index_m__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_x -&gt;&gt; &#x27;col2&#x27;
+      FROM UNNEST(&quot;BASE&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;BASE_INDEX_M&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_value_m0__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;BASE_INDEX_M&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = &#x27;col2d&#x27;
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      ) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        (
+          &quot;BASE&quot;
+        )[_fm_x]
+      FROM UNNEST(COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;BASE_INDEX_M&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = &#x27;col2d&#x27;
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      )) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;VALUE_M0&quot;,
+    CASE
+      WHEN COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;BASE_INDEX_M&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = &#x27;col2b&#x27;
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      ) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        (
+          &quot;BASE&quot;
+        )[_fm_x]
+      FROM UNNEST(COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;BASE_INDEX_M&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = &#x27;col2b&#x27;
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      )) WITH ORDINALITY AS _t2(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;VALUE_M1&quot;
+  FROM step_base_index_m__w0
+)
+SELECT
+  CASE
+    WHEN &quot;VALUE_M0&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;col1&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col1&#x27;), &#x27;col2&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col2&#x27;))
+      END
+    FROM UNNEST(&quot;VALUE_M0&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;VALUE_M0&quot;,
+  CASE
+    WHEN &quot;VALUE_M1&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;col1&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col1&#x27;), &#x27;col2&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;col2&#x27;))
+      END
+    FROM UNNEST(&quot;VALUE_M1&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;VALUE_M1&quot;
+FROM step_value_m0__w0</pre>
+<p>Trino:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(&#x27;col1a&#x27;, &#x27;col2a&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1b&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR)), CAST(ROW(&#x27;col1c&#x27;, &#x27;col2b&#x27;) AS ROW(col1 VARCHAR, col2 VARCHAR))] AS ARRAY(ROW(col1 VARCHAR, col2 VARCHAR))) AS &quot;BASE&quot;
+), step_base_index_m__w0 AS (
+  SELECT
+    CASE
+      WHEN CARDINALITY(&quot;BASE&quot;) &gt; 0
+      THEN MULTIMAP_FROM_ENTRIES(
+        TRANSFORM(
+          FILTER(
+            SEQUENCE(1, CARDINALITY(&quot;BASE&quot;)),
+            _fm_idx -&gt; (ELEMENT_AT(&quot;BASE&quot;, _fm_idx).col2 IS NOT NULL)
+          ),
+          _fm_idx -&gt; ROW(ELEMENT_AT(&quot;BASE&quot;, _fm_idx).col2, _fm_idx)
+        )
+      )
+    END AS &quot;BASE_INDEX_M&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_value_m0__w0 AS (
+  SELECT
+    TRY(
+      TRANSFORM(
+        COALESCE(ELEMENT_AT(&quot;BASE_INDEX_M&quot;, &#x27;col2d&#x27;), ARRAY[]),
+        _fm_x -&gt; ELEMENT_AT(&quot;BASE&quot;, _fm_x)
+      )
+    ) AS &quot;VALUE_M0&quot;,
+    TRY(
+      TRANSFORM(
+        COALESCE(ELEMENT_AT(&quot;BASE_INDEX_M&quot;, &#x27;col2b&#x27;), ARRAY[]),
+        _fm_x -&gt; ELEMENT_AT(&quot;BASE&quot;, _fm_x)
+      )
+    ) AS &quot;VALUE_M1&quot;
+  FROM step_base_index_m__w0
+)
+SELECT
+  &quot;VALUE_M0&quot; AS &quot;VALUE_M0&quot;,
+  &quot;VALUE_M1&quot; AS &quot;VALUE_M1&quot;
+FROM step_value_m0__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(CAST([
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1a&#x27;],
+          [&#x27;col2a&#x27;]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1b&#x27;],
+          [&#x27;col2b&#x27;]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;col1&quot;, _fm_tuple_1 AS &quot;col2&quot;),
+          [&#x27;col1c&#x27;],
+          [&#x27;col2b&#x27;]
+        ),
+        1
+      )
+    ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String))))) AS Array(Nullable(Tuple(col1 Nullable(String), col2 Nullable(String))))) AS &quot;BASE&quot;
+), step_base_index_m__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;BASE&quot;)
+      THEN NULL
+      ELSE arrayMap(
+        _fm_x -&gt; _fm_x.col2,
+        CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+      )
+    END AS &quot;BASE_INDEX_M&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_value_m0__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; arrayElementOrNull(
+        CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+        _fm_x
+      ),
+      COALESCE(
+        arrayMap(
+          _fm_i -&gt; toInt64(_fm_i),
+          arrayFilter(
+            _fm_i -&gt; ifNull(
+              arrayElementOrNull(
+                CAST(
+                  &quot;BASE_INDEX_M&quot;,
+                  replaceRegexpOne(toTypeName(&quot;BASE_INDEX_M&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                _fm_i
+              ) = &#x27;col2d&#x27;,
+              0
+            ),
+            arrayEnumerate(
+              CAST(
+                &quot;BASE_INDEX_M&quot;,
+                replaceRegexpOne(toTypeName(&quot;BASE_INDEX_M&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          )
+        ),
+        CAST([] AS Array(Nullable(Int64)))
+      )
+    ) AS &quot;VALUE_M0&quot;,
+    arrayMap(
+      _fm_x -&gt; arrayElementOrNull(
+        CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+        _fm_x
+      ),
+      COALESCE(
+        arrayMap(
+          _fm_i -&gt; toInt64(_fm_i),
+          arrayFilter(
+            _fm_i -&gt; ifNull(
+              arrayElementOrNull(
+                CAST(
+                  &quot;BASE_INDEX_M&quot;,
+                  replaceRegexpOne(toTypeName(&quot;BASE_INDEX_M&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                _fm_i
+              ) = &#x27;col2b&#x27;,
+              0
+            ),
+            arrayEnumerate(
+              CAST(
+                &quot;BASE_INDEX_M&quot;,
+                replaceRegexpOne(toTypeName(&quot;BASE_INDEX_M&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          )
+        ),
+        CAST([] AS Array(Nullable(Int64)))
+      )
+    ) AS &quot;VALUE_M1&quot;
+  FROM step_base_index_m__w0
+)
+SELECT
+  &quot;VALUE_M0&quot; AS &quot;VALUE_M0&quot;,
+  &quot;VALUE_M1&quot; AS &quot;VALUE_M1&quot;
+FROM step_value_m0__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_base_index_m__w0 as (
+  select
+    index_multi(
+      make_array(
+        named_struct(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ),
+      &#x27;col2&#x27;
+    ) as &quot;base_index_m&quot;
+), step_value_m0__w0 as (
+  select
+    coalesce(
+      elements_at_key(&quot;base_index_m&quot;, arrow_cast(cast(&#x27;col2d&#x27; as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;),
+      make_array()
+    ) as &quot;value_m0&quot;,
+    coalesce(
+      elements_at_key(&quot;base_index_m&quot;, arrow_cast(cast(&#x27;col2b&#x27; as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;),
+      make_array()
+    ) as &quot;value_m1&quot;
+  from (
+    select
+      *,
+      make_array(
+        named_struct(&#x27;col1&#x27;, &#x27;col1a&#x27;, &#x27;col2&#x27;, &#x27;col2a&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1b&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;),
+        named_struct(&#x27;col1&#x27;, &#x27;col1c&#x27;, &#x27;col2&#x27;, &#x27;col2b&#x27;)
+      ) as &quot;_fm_shared_1&quot;
+    from step_base_index_m__w0
+  ) as step_base_index_m__w0
+)
+select
+  &quot;value_m0&quot; as &quot;value_m0&quot;,
+  &quot;value_m1&quot; as &quot;value_m1&quot;
+from step_value_m0__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

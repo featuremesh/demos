@@ -1,0 +1,22 @@
+use crate::prelude::*;
+
+pub(crate) async fn e03_two_level(r: &Reads) -> Value {
+    let lo = r.ts() - days(30);
+    let mut per_card: HashMap<Option<i64>, i64> = HashMap::new();
+    for row in
+        r.pg.query("user_cards", &[&r.req.raw.user_id, &lo, &r.req.ts])
+            .await
+    {
+        *per_card.entry(row.get(0)).or_default() += 1;
+    }
+    if per_card.is_empty() {
+        // the outer TRANSFORM still aggregates: COUNT() is 0, MAX and AVG are NULL
+        return json!({ "cards_30d": { "n_cards": 0, "max_per_card": null, "avg_per_card": null } });
+    }
+    let n = per_card.len();
+    json!({ "cards_30d": {
+        "n_cards": n,
+        "max_per_card": per_card.values().max(),
+        "avg_per_card": per_card.values().sum::<i64>() as f64 / n as f64,
+    }})
+}

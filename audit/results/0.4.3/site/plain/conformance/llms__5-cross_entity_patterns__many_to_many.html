@@ -1,0 +1,2109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Many to many (llms/5-cross_entity_patterns/many_to_many.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/many_to_many.slt</code></p><h1>Many to many</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/many_to_many.md">https://docs.featuremesh.com/llms/many_to_many.md</a>. 2 snippets.</p><ul><li><a href="#help_many_to_many_bridge">help_many_to_many_bridge</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_many_to_many_gpa">help_many_to_many_gpa</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_many_to_many_bridge"><h2>help_many_to_many_bridge</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/many_to_many.slt#001.help_many_to_many_bridge</code>; tags: many_to_many, bridge_table, weighted_allocation, related_aggregation</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    accounts := ENTITY(),
+    ownerships := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    account_id := INPUT(BIGINT#accounts),
+    ownership_id := INPUT(BIGINT#ownerships),
+    dim_accounts := INLINE_COLUMNS(
+        account_id BIGINT#accounts BIND TO account_id,
+        balance DOUBLE
+        FROM CSV(
+            account_id,balance
+            500,1000e0
+            501,200e0
+            502,3000e0
+        )
+    ),
+    bridge := INLINE_COLUMNS(
+        ownership_id BIGINT#ownerships BIND TO ownership_id,
+        owner_customer_id BIGINT#customers,
+        owned_account_id BIGINT#accounts,
+        ownership DOUBLE
+        FROM CSV(
+            ownership_id,owner_customer_id,owned_account_id,ownership
+            1,10,500,0.5
+            2,11,500,0.5
+            3,10,501,1.0
+            4,10,502,0.25
+            5,12,502,0.75
+        )
+    ),
+    -- bring the account balance onto each bridge row (OWNERSHIPS grain)
+    bridge_acct_balance := bridge[owned_account_id].RELATED(
+        dim_accounts[balance]
+    ),
+    bridge_weighted := bridge_acct_balance * bridge[ownership],
+    -- roll the weighted contributions up to the customer grain
+    allocated_balance := customer_id.RELATED(
+        SUM(bridge_weighted) GROUP BY (bridge[owner_customer_id])
+    )
+RETURN
+    customer_id,
+    allocated_balance
+FOR
+    customer_id := BIND_VALUES(ARRAY(10, 11, 12)),
+    NESTED ownership_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>ALLOCATED_BALANCE <span class=muted>DATE</span></th></tr><tr><td>10</td><td>1450</td></tr><tr><td>11</td><td>500</td></tr><tr><td>12</td><td>2250</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;balance&quot; - &quot;balance&quot; = 0 THEN &quot;balance&quot; END AS &quot;final_row__balance&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE) - CAST(&quot;BALANCE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;500&#x27;, &#x27;1000e0&#x27;),
+      (&#x27;501&#x27;, &#x27;200e0&#x27;),
+      (&#x27;502&#x27;, &#x27;3000e0&#x27;)) AS _source_2(&quot;ACCOUNT_ID&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;owned_account_id&quot; AS &quot;final_row__owned_account_id&quot;,
+    CASE WHEN &quot;ownership&quot; - &quot;ownership&quot; = 0 THEN &quot;ownership&quot; END AS &quot;final_row__ownership&quot;,
+    &quot;owner_customer_id&quot; AS &quot;final_row__owner_customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;,
+      CAST(&quot;OWNER_CUSTOMER_ID&quot; AS BIGINT) AS &quot;OWNER_CUSTOMER_ID&quot;,
+      CAST(&quot;OWNED_ACCOUNT_ID&quot; AS BIGINT) AS &quot;OWNED_ACCOUNT_ID&quot;,
+      CASE
+        WHEN CAST(&quot;OWNERSHIP&quot; AS DOUBLE) - CAST(&quot;OWNERSHIP&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;OWNERSHIP&quot; AS DOUBLE)
+      END AS &quot;OWNERSHIP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;2&#x27;, &#x27;11&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;3&#x27;, &#x27;10&#x27;, &#x27;501&#x27;, &#x27;1.0&#x27;),
+      (&#x27;4&#x27;, &#x27;10&#x27;, &#x27;502&#x27;, &#x27;0.25&#x27;),
+      (&#x27;5&#x27;, &#x27;12&#x27;, &#x27;502&#x27;, &#x27;0.75&#x27;)) AS _source_1(&quot;OWNERSHIP_ID&quot;, &quot;OWNER_CUSTOMER_ID&quot;, &quot;OWNED_ACCOUNT_ID&quot;, &quot;OWNERSHIP&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2awct8m2__w5 AS (
+  SELECT
+    &quot;OWNERSHIP_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;OWNERSHIP_ID&quot;)
+), keys_unnamed_ycwgmkc2__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_4_aggregation__w1 AS (
+  SELECT
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot; AS &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(
+          CASE
+            WHEN NOT ISFINITE(
+              CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+            )
+            THEN ERROR(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+          END
+        ) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(BRIDGE_WEIGHTED) GROUP BY (BRIDGE[owner_customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(
+        CASE
+          WHEN NOT ISFINITE(
+            CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+          )
+          THEN ERROR(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+        END
+      ) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;
+    FROM keys_unnamed_2awct8m2__w5
+  ) AS &quot;source_UNNAMED_2AWCT8M2&quot;
+  LEFT JOIN &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS &quot;BRIDGE&quot;
+    ON &quot;BRIDGE&quot;.&quot;OWNERSHIP_ID&quot; = &quot;source_UNNAMED_2AWCT8M2&quot;.&quot;OWNERSHIP_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS &quot;DIM_ACCOUNTS&quot;
+    ON &quot;DIM_ACCOUNTS&quot;.&quot;ACCOUNT_ID&quot; = &quot;BRIDGE&quot;.&quot;final_row__owned_account_id&quot;
+  GROUP BY
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM CTE_4_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TVMJ4&quot; AS &quot;ALLOCATED_BALANCE&quot;
+  FROM keys_unnamed_ycwgmkc2__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2EE7AQ&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;ALLOCATED_BALANCE&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;BALANCE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;BALANCE&quot;
+    END AS &quot;final_row__balance&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;500&#x27;, &#x27;1000e0&#x27;),
+      (&#x27;501&#x27;, &#x27;200e0&#x27;),
+      (&#x27;502&#x27;, &#x27;3000e0&#x27;)) AS _source_2(&quot;ACCOUNT_ID&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;OWNED_ACCOUNT_ID&quot; AS &quot;final_row__owned_account_id&quot;,
+    CASE
+      WHEN &quot;OWNERSHIP&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;OWNERSHIP&quot;
+    END AS &quot;final_row__ownership&quot;,
+    &quot;OWNER_CUSTOMER_ID&quot; AS &quot;final_row__owner_customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;,
+      CAST(&quot;OWNER_CUSTOMER_ID&quot; AS BIGINT) AS &quot;OWNER_CUSTOMER_ID&quot;,
+      CAST(&quot;OWNED_ACCOUNT_ID&quot; AS BIGINT) AS &quot;OWNED_ACCOUNT_ID&quot;,
+      CASE
+        WHEN CAST(&quot;OWNERSHIP&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;OWNERSHIP&quot; AS DOUBLE PRECISION)
+      END AS &quot;OWNERSHIP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;2&#x27;, &#x27;11&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;3&#x27;, &#x27;10&#x27;, &#x27;501&#x27;, &#x27;1.0&#x27;),
+      (&#x27;4&#x27;, &#x27;10&#x27;, &#x27;502&#x27;, &#x27;0.25&#x27;),
+      (&#x27;5&#x27;, &#x27;12&#x27;, &#x27;502&#x27;, &#x27;0.75&#x27;)) AS _source_1(&quot;OWNERSHIP_ID&quot;, &quot;OWNER_CUSTOMER_ID&quot;, &quot;OWNED_ACCOUNT_ID&quot;, &quot;OWNERSHIP&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2awct8m2__w5 AS (
+  SELECT
+    CAST(t_2.&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_2(&quot;OWNERSHIP_ID&quot;)
+), keys_unnamed_ycwgmkc2__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_ownership_id_2__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;OWNERSHIP_ID&quot;
+  FROM keys_unnamed_2awct8m2__w5
+), CTE_4_aggregation__w1 AS (
+  SELECT
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot; AS &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    CASE
+      WHEN CAST(SUM(
+        CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      ) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(BRIDGE_WEIGHTED) GROUP BY (BRIDGE[owner_customer_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(
+        CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      ) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;OWNERSHIP_ID&quot;
+    FROM step_ownership_id_2__w5 AS step_ownership_id
+  ) AS &quot;source_UNNAMED_2AWCT8M2&quot;
+  LEFT JOIN &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS &quot;BRIDGE&quot;
+    ON &quot;BRIDGE&quot;.&quot;OWNERSHIP_ID&quot; = &quot;source_UNNAMED_2AWCT8M2&quot;.&quot;OWNERSHIP_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS &quot;DIM_ACCOUNTS&quot;
+    ON &quot;DIM_ACCOUNTS&quot;.&quot;ACCOUNT_ID&quot; = &quot;BRIDGE&quot;.&quot;final_row__owned_account_id&quot;
+  GROUP BY
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM CTE_4_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TVMJ4&quot; AS &quot;ALLOCATED_BALANCE&quot;
+  FROM keys_unnamed_ycwgmkc2__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2EE7AQ&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;ALLOCATED_BALANCE&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;balance&quot;) OR IS_INFINITE(&quot;balance&quot;) THEN NULL ELSE &quot;balance&quot; END AS &quot;final_row__balance&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ACCOUNT_ID&quot; AS BIGINT) AS &quot;ACCOUNT_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;BALANCE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;BALANCE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;500&#x27;, &#x27;1000e0&#x27;),
+      (&#x27;501&#x27;, &#x27;200e0&#x27;),
+      (&#x27;502&#x27;, &#x27;3000e0&#x27;)) AS _source_2(&quot;ACCOUNT_ID&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;owned_account_id&quot; AS &quot;final_row__owned_account_id&quot;,
+    CASE
+      WHEN IS_NAN(&quot;ownership&quot;) OR IS_INFINITE(&quot;ownership&quot;)
+      THEN NULL
+      ELSE &quot;ownership&quot;
+    END AS &quot;final_row__ownership&quot;,
+    &quot;owner_customer_id&quot; AS &quot;final_row__owner_customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;,
+      CAST(&quot;OWNER_CUSTOMER_ID&quot; AS BIGINT) AS &quot;OWNER_CUSTOMER_ID&quot;,
+      CAST(&quot;OWNED_ACCOUNT_ID&quot; AS BIGINT) AS &quot;OWNED_ACCOUNT_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;OWNERSHIP&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;OWNERSHIP&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;OWNERSHIP&quot; AS DOUBLE)
+      END AS &quot;OWNERSHIP&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;2&#x27;, &#x27;11&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;3&#x27;, &#x27;10&#x27;, &#x27;501&#x27;, &#x27;1.0&#x27;),
+      (&#x27;4&#x27;, &#x27;10&#x27;, &#x27;502&#x27;, &#x27;0.25&#x27;),
+      (&#x27;5&#x27;, &#x27;12&#x27;, &#x27;502&#x27;, &#x27;0.75&#x27;)) AS _source_1(&quot;OWNERSHIP_ID&quot;, &quot;OWNER_CUSTOMER_ID&quot;, &quot;OWNED_ACCOUNT_ID&quot;, &quot;OWNERSHIP&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2awct8m2__w5 AS (
+  SELECT
+    &quot;OWNERSHIP_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;OWNERSHIP_ID&quot;)
+), keys_unnamed_ycwgmkc2__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_4_aggregation__w1 AS (
+  SELECT
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot; AS &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(SUM(
+          CASE
+            WHEN NOT IS_FINITE(
+              CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+            )
+            THEN FAIL(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+          END
+        ) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(BRIDGE_WEIGHTED) GROUP BY (BRIDGE[owner_customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(
+        CASE
+          WHEN NOT IS_FINITE(
+            CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+          )
+          THEN FAIL(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS DOUBLE) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS DOUBLE) AS DOUBLE)
+        END
+      ) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;OWNERSHIP_ID&quot; AS BIGINT) AS &quot;OWNERSHIP_ID&quot;
+    FROM keys_unnamed_2awct8m2__w5
+  ) AS &quot;source_UNNAMED_2AWCT8M2&quot;
+  LEFT JOIN &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS &quot;BRIDGE&quot;
+    ON &quot;BRIDGE&quot;.&quot;OWNERSHIP_ID&quot; = &quot;source_UNNAMED_2AWCT8M2&quot;.&quot;OWNERSHIP_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS &quot;DIM_ACCOUNTS&quot;
+    ON &quot;DIM_ACCOUNTS&quot;.&quot;ACCOUNT_ID&quot; = &quot;BRIDGE&quot;.&quot;final_row__owned_account_id&quot;
+  GROUP BY
+    &quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM CTE_4_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TVMJ4&quot; AS &quot;ALLOCATED_BALANCE&quot;
+  FROM keys_unnamed_ycwgmkc2__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2EE7AQ&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;ALLOCATED_BALANCE&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__balance&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;ACCOUNT_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;BALANCE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;BALANCE&quot; AS Nullable(Float64))
+      END AS &quot;BALANCE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ACCOUNT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;BALANCE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;500&#x27;, &#x27;1000e0&#x27;), tuple(&#x27;501&#x27;, &#x27;200e0&#x27;), tuple(&#x27;502&#x27;, &#x27;3000e0&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;OWNED_ACCOUNT_ID&quot;) AS &quot;final_row__owned_account_id&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;OWNERSHIP&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;OWNERSHIP&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__ownership&quot;,
+    toNullable(&quot;OWNER_CUSTOMER_ID&quot;) AS &quot;final_row__owner_customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;OWNERSHIP_ID&quot; AS Nullable(Int64)) AS &quot;OWNERSHIP_ID&quot;,
+      CAST(_source_1.&quot;OWNER_CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;OWNER_CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;OWNED_ACCOUNT_ID&quot; AS Nullable(Int64)) AS &quot;OWNED_ACCOUNT_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_1.&quot;OWNERSHIP&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_1.&quot;OWNERSHIP&quot; AS Nullable(Float64))
+      END AS &quot;OWNERSHIP&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;OWNERSHIP_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;OWNER_CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;OWNED_ACCOUNT_ID&quot;,
+        tupleElement(_fm_t, 4) AS &quot;OWNERSHIP&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;10&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;11&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;10&#x27;, &#x27;501&#x27;, &#x27;1.0&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;10&#x27;, &#x27;502&#x27;, &#x27;0.25&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;12&#x27;, &#x27;502&#x27;, &#x27;0.75&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_2awct8m2__w5 AS (
+  SELECT
+    &quot;OWNERSHIP_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;OWNERSHIP_ID&quot;
+  ) AS t
+), keys_unnamed_ycwgmkc2__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_4_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(
+          toNullable(
+            CASE
+              WHEN NOT isFinite(
+                CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS Nullable(Float64)) AS Nullable(Float64))
+              )
+              THEN CASE
+                WHEN throwIf(
+                  3,
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+              END
+              ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS Nullable(Float64)) AS Nullable(Float64))
+            END
+          )
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(BRIDGE_WEIGHTED) GROUP BY (BRIDGE[owner_customer_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(
+        toNullable(
+          CASE
+            WHEN NOT isFinite(
+              CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS Nullable(Float64)) AS Nullable(Float64))
+            )
+            THEN CASE
+              WHEN throwIf(
+                2,
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(CAST(&quot;DIM_ACCOUNTS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) * CAST(&quot;BRIDGE&quot;.&quot;final_row__ownership&quot; AS Nullable(Float64)) AS Nullable(Float64))
+          END
+        )
+      ) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2awct8m2__w5.&quot;OWNERSHIP_ID&quot; AS Nullable(Int64)) AS &quot;OWNERSHIP_ID&quot;
+    FROM keys_unnamed_2awct8m2__w5
+  ) AS &quot;source_UNNAMED_2AWCT8M2&quot;
+  LEFT JOIN &quot;_fm_isolated_BRIDGE_QUERY__w2&quot; AS &quot;BRIDGE&quot;
+    ON &quot;BRIDGE&quot;.&quot;OWNERSHIP_ID&quot; = &quot;source_UNNAMED_2AWCT8M2&quot;.&quot;OWNERSHIP_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_ACCOUNTS_QUERY__w4&quot; AS &quot;DIM_ACCOUNTS&quot;
+    ON &quot;DIM_ACCOUNTS&quot;.&quot;ACCOUNT_ID&quot; = CAST(&quot;BRIDGE&quot;.&quot;final_row__owned_account_id&quot; AS Nullable(Int64))
+  GROUP BY
+    CAST(&quot;BRIDGE&quot;.&quot;final_row__owner_customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2EE7AQ&quot;,
+    &quot;UNNAMED_FEATURE_2TVMJ4&quot;
+  FROM CTE_4_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2TVMJ4&quot; AS &quot;ALLOCATED_BALANCE&quot;
+  FROM keys_unnamed_ycwgmkc2__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ycwgmkc2__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_2EE7AQ&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;ALLOCATED_BALANCE&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_accounts_query__w4&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+      then null
+      else cast(&quot;balance&quot; as double)
+    end as &quot;final_row__balance&quot;
+  from (
+    select
+      cast(&quot;account_id&quot; as bigint) as &quot;account_id&quot;,
+      case
+        when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+        then null
+        else cast(&quot;balance&quot; as double)
+      end as &quot;balance&quot;
+    from (values
+      (&#x27;500&#x27;, &#x27;1000e0&#x27;),
+      (&#x27;501&#x27;, &#x27;200e0&#x27;),
+      (&#x27;502&#x27;, &#x27;3000e0&#x27;)) as _source_1(&quot;account_id&quot;, &quot;balance&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_bridge_query__w2&quot; as (
+  select
+    *,
+    &quot;owned_account_id&quot; as &quot;final_row__owned_account_id&quot;,
+    case
+      when isnan(cast(&quot;ownership&quot; as double)) or isinf(cast(&quot;ownership&quot; as double))
+      then null
+      else cast(&quot;ownership&quot; as double)
+    end as &quot;final_row__ownership&quot;,
+    &quot;owner_customer_id&quot; as &quot;final_row__owner_customer_id&quot;
+  from (
+    select
+      cast(&quot;ownership_id&quot; as bigint) as &quot;ownership_id&quot;,
+      cast(&quot;owner_customer_id&quot; as bigint) as &quot;owner_customer_id&quot;,
+      cast(&quot;owned_account_id&quot; as bigint) as &quot;owned_account_id&quot;,
+      case
+        when isnan(cast(&quot;ownership&quot; as double)) or isinf(cast(&quot;ownership&quot; as double))
+        then null
+        else cast(&quot;ownership&quot; as double)
+      end as &quot;ownership&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;2&#x27;, &#x27;11&#x27;, &#x27;500&#x27;, &#x27;0.5&#x27;),
+      (&#x27;3&#x27;, &#x27;10&#x27;, &#x27;501&#x27;, &#x27;1.0&#x27;),
+      (&#x27;4&#x27;, &#x27;10&#x27;, &#x27;502&#x27;, &#x27;0.25&#x27;),
+      (&#x27;5&#x27;, &#x27;12&#x27;, &#x27;502&#x27;, &#x27;0.75&#x27;)) as _source_2(&quot;ownership_id&quot;, &quot;owner_customer_id&quot;, &quot;owned_account_id&quot;, &quot;ownership&quot;)
+  ) as _wrapped_2
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_2aqsjepx__w1 as (
+  select
+    &quot;source_bridge_query&quot;.&quot;final_row__owned_account_id&quot; as &quot;unnamed_feature_e8mdxs&quot;,
+    &quot;source_bridge_query&quot;.&quot;final_row__ownership&quot; as &quot;unnamed_feature_2x98gf&quot;,
+    &quot;source_bridge_query&quot;.&quot;final_row__owner_customer_id&quot; as &quot;unnamed_feature_2ee7aq&quot;
+  from (
+    select distinct
+      cast(&quot;ownership_id&quot; as bigint) as &quot;ownership_id&quot;
+    from (
+      select
+        unnest(
+          make_array(
+            cast(1 as bigint),
+            cast(2 as bigint),
+            cast(3 as bigint),
+            cast(4 as bigint),
+            cast(5 as bigint)
+          )
+        ) as &quot;ownership_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_2awct8m2&quot;
+  left join &quot;_fm_isolated_bridge_query__w2&quot; as &quot;source_bridge_query&quot;
+    on &quot;source_bridge_query&quot;.&quot;ownership_id&quot; = &quot;source_unnamed_2awct8m2&quot;.&quot;ownership_id&quot;
+), source_external_with_bindings_tyusnm5q__w3 as (
+  select
+    &quot;source_dim_accounts_query&quot;.&quot;final_row__balance&quot; as &quot;unnamed_feature_2wmph1&quot;, /*  */
+    &quot;source_sql_overwrite&quot;.&quot;unnamed_feature_2ee7aq&quot; as &quot;unnamed_feature_2ee7aq&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;unnamed_feature_2x98gf&quot; as &quot;unnamed_feature_2x98gf&quot;
+  from (
+    select
+      &quot;unnamed_feature_2ee7aq&quot; as &quot;unnamed_feature_2ee7aq&quot;,
+      cast(&quot;unnamed_feature_2x98gf&quot; as double) as &quot;unnamed_feature_2x98gf&quot;,
+      &quot;unnamed_feature_e8mdxs&quot; as &quot;account_id&quot;
+    from source_external_with_bindings_2aqsjepx__w1
+  ) as &quot;source_sql_overwrite&quot;
+  left join &quot;_fm_isolated_dim_accounts_query__w4&quot; as &quot;source_dim_accounts_query&quot;
+    on &quot;source_dim_accounts_query&quot;.&quot;account_id&quot; = &quot;source_sql_overwrite&quot;.&quot;account_id&quot;
+), cte_2_2__w1 as (
+  select
+    &quot;unnamed_feature_2ee7aq&quot;,
+    &quot;unnamed_feature_2x98gf&quot;,
+    cast(&quot;unnamed_feature_2wmph1&quot; as double) as &quot;bridge_acct_balance&quot;
+  from source_external_with_bindings_tyusnm5q__w3
+), step_bridge_weighted__w1 as (
+  select
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BRIDGE_WEIGHTED. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end as &quot;bridge_weighted&quot;,
+    &quot;unnamed_feature_2ee7aq&quot;
+  from (
+    select
+      *,
+      cast(&quot;bridge_acct_balance&quot; * &quot;unnamed_feature_2x98gf&quot; as double) as &quot;_fm_shared_1&quot;
+    from cte_2_2__w1 as cte_2
+  ) as cte_2
+), cte_4_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_2ee7aq&quot;,
+    case
+      when isnan(cast(sum(&quot;bridge_weighted&quot;) as double))
+      or isinf(cast(sum(&quot;bridge_weighted&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(BRIDGE_WEIGHTED) GROUP BY (BRIDGE[owner_customer_id]). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;bridge_weighted&quot;) as double)
+    end as &quot;unnamed_feature_2tvmj4&quot;
+  from step_bridge_weighted__w1
+  group by
+    &quot;unnamed_feature_2ee7aq&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_2ee7aq&quot;,
+    &quot;unnamed_feature_2tvmj4&quot;
+  from cte_4_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_2tvmj4&quot; as &quot;allocated_balance&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_2ee7aq&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;allocated_balance&quot;
+from cte_2__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_many_to_many_gpa"><h2>help_many_to_many_gpa</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/many_to_many.slt#002.help_many_to_many_gpa</code>; tags: many_to_many, junction_table, enrollment_pattern, extend</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    students := ENTITY(),
+    enrollments := ENTITY(),
+    student_id := INPUT(BIGINT#students),
+    enrollment_id := INPUT(BIGINT#enrollments),
+    student_obt := EXTERNAL_COLUMNS(
+        student_id BIGINT#students BIND TO student_id,
+        enrollment_ids ARRAY(BIGINT#enrollments)
+        FROM SQL(
+            SELECT student_id, ARRAY_AGG(enrollment_id) AS enrollment_ids
+            FROM (VALUES (1, 10), (1, 11), (2, 12)) AS t(student_id, enrollment_id)
+            GROUP BY (student_id)
+        )
+    ),
+    enroll_data := INLINE_COLUMNS(
+        enrollment_id BIGINT#enrollments BIND TO enrollment_id,
+        course_id BIGINT,
+        grade DOUBLE
+        FROM CSV(
+            enrollment_id,course_id,grade
+            10,100,90
+            11,101,80
+            12,100,70
+        )
+    ),
+    enriched := EXTEND(
+        ZIP(student_obt[enrollment_ids] AS enrollment_id)
+        WITH enroll_data[grade] AS grade,
+        enroll_data[course_id] AS course_id
+        VIA enrollment_id BIND TO enrollment_id
+    ),
+    gpa := enriched.TRANSFORM(RETURN AVG(grade)).UNWRAP_ONE()
+RETURN
+    student_id,
+    gpa
+FOR
+    student_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED enrollment_id := BIND_VALUES(ARRAY(10, 11, 12))
+;</pre>
+<h3>Expected result</h3><table><tr><th>STUDENT_ID <span class=muted>BIGINT</span></th><th>GPA <span class=muted>DATE</span></th></tr><tr><td>1</td><td>85</td></tr><tr><td>2</td><td>70</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;grade&quot; - &quot;grade&quot; = 0 THEN &quot;grade&quot; END AS &quot;final_row__grade&quot;,
+    &quot;course_id&quot; AS &quot;final_row__course_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENROLLMENT_ID&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+      CAST(&quot;COURSE_ID&quot; AS BIGINT) AS &quot;COURSE_ID&quot;,
+      CASE
+        WHEN CAST(&quot;GRADE&quot; AS DOUBLE) - CAST(&quot;GRADE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;GRADE&quot; AS DOUBLE)
+      END AS &quot;GRADE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;100&#x27;, &#x27;90&#x27;),
+      (&#x27;11&#x27;, &#x27;101&#x27;, &#x27;80&#x27;),
+      (&#x27;12&#x27;, &#x27;100&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ENROLLMENT_ID&quot;, &quot;COURSE_ID&quot;, &quot;GRADE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source_1.STUDENT_ID AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    _source_1.ENROLLMENT_IDS AS &quot;ENROLLMENT_IDS&quot;
+  FROM (
+    SELECT
+      student_id,
+      ARRAY_AGG(enrollment_id) AS enrollment_ids
+    FROM (VALUES
+      (1, 10),
+      (1, 11),
+      (2, 12)) AS t(student_id, enrollment_id)
+    GROUP BY
+      student_id
+  ) AS _source_1
+), keys_unnamed_yw5c6393__w3 AS (
+  SELECT
+    &quot;STUDENT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;STUDENT_ID&quot;)
+), step_unnamed_feature_2j9r68__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(1, ARRAY_LENGTH(CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS BIGINT[]))),
+        LAMBDA _fm_i : ROW(LIST_ELEMENT(CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS BIGINT[]), _fm_i))
+      ) AS STRUCT(&quot;enrollment_id&quot; BIGINT)[])
+    END AS &quot;UNNAMED_FEATURE_2J9R68&quot;,
+    CAST(keys_unnamed_yw5c6393__w3.&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;
+  FROM keys_unnamed_yw5c6393__w3
+  LEFT JOIN &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS &quot;STUDENT_OBT&quot;
+    ON &quot;STUDENT_OBT&quot;.&quot;STUDENT_ID&quot; = CAST(keys_unnamed_yw5c6393__w3.&quot;STUDENT_ID&quot; AS BIGINT)
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2J9R68&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_F6863C2F,
+    &quot;STUDENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2J9R68&quot;
+  FROM step_unnamed_feature_2j9r68__w0
+), source_external_with_bindings_2f3pd5bg__w2 AS (
+  SELECT
+    &quot;ENROLL_DATA&quot;.&quot;final_row__grade&quot; AS &quot;UNNAMED_FEATURE_CSQE9K&quot;, /*  */
+    &quot;ENROLL_DATA&quot;.&quot;final_row__course_id&quot; AS &quot;UNNAMED_FEATURE_926HFM&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;UNIQUE_ID_F6863C2F&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;STUDENT_ID&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ENROLLMENT_ID&quot;
+  FROM (
+    SELECT
+      UNIQUE_ID_F6863C2F AS &quot;UNIQUE_ID_F6863C2F&quot;,
+      ordinality_num AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+      &quot;STUDENT_ID&quot;,
+      LIST_EXTRACT(&quot;UNNAMED_FEATURE_2J9R68&quot;, ordinality_num).&quot;enrollment_id&quot; AS &quot;ENROLLMENT_ID&quot;
+    FROM (
+      SELECT
+        *,
+        UNNEST(GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_2J9R68&quot;), 0))) AS ordinality_num
+      FROM base2__w5
+    ) AS base2__w5
+  ) AS &quot;source_SQL_OVERWRITE&quot;
+  LEFT JOIN &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS &quot;ENROLL_DATA&quot;
+    ON &quot;ENROLL_DATA&quot;.&quot;ENROLLMENT_ID&quot; = &quot;source_SQL_OVERWRITE&quot;.&quot;ENROLLMENT_ID&quot;
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    CAST(&quot;UNIQUE_ID_F6863C2F&quot; AS BIGINT) AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_F6863C2F&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    &quot;STUDENT_ID&quot;,
+    CAST(&quot;ENROLLMENT_ID&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_CSQE9K&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_CSQE9K&quot;,
+    &quot;UNNAMED_FEATURE_926HFM&quot;
+  FROM source_external_with_bindings_2f3pd5bg__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_F6863C2F&quot;,
+    ANY_VALUE(&quot;STUDENT_ID&quot;) AS &quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_F6863C2F&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(LIST_TRANSFORM(
+          LIST_SORT(
+            ARRAY_AGG(
+              {&#x27;k0&#x27;: &quot;ORDINALITY_NUMBER_F6863C2F&quot;, &#x27;v&#x27;: ROW(&quot;ENROLLMENT_ID&quot;, &quot;UNNAMED_FEATURE_CSQE9K&quot;, &quot;UNNAMED_FEATURE_926HFM&quot;)}
+            ) FILTER(WHERE
+              &quot;ORDINALITY_NUMBER_F6863C2F&quot; &gt; 0)
+          ),
+          LAMBDA _fm_e : _fm_e.v
+        ) AS STRUCT(
+          &quot;enrollment_id&quot; BIGINT,
+          &quot;feature_or_field_733g2a4p&quot; DOUBLE,
+          &quot;feature_or_field_qbdm6x6z&quot; BIGINT
+        )[]),
+        CAST([] AS STRUCT(
+          &quot;enrollment_id&quot; BIGINT,
+          &quot;feature_or_field_733g2a4p&quot; DOUBLE,
+          &quot;feature_or_field_qbdm6x6z&quot; BIGINT
+        )[])
+      )
+    END AS &quot;EXTEND_2RGR31KN&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_F6863C2F&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      &quot;EXTEND_2RGR31KN&quot;,
+      LAMBDA _fm_x : ROW(
+        _fm_x.&quot;enrollment_id&quot;,
+        _fm_x.&quot;feature_or_field_733g2a4p&quot;,
+        _fm_x.&quot;feature_or_field_qbdm6x6z&quot;
+      )
+    ) AS STRUCT(&quot;enrollment_id&quot; BIGINT, &quot;grade&quot; DOUBLE, &quot;course_id&quot; BIGINT)[]) AS &quot;ENRICHED&quot;,
+    &quot;STUDENT_ID&quot;
+  FROM CTE_3__w0
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;ENRICHED&quot; IS NULL
+      THEN NULL
+      ELSE CAST(LIST_EXTRACT(
+        LIST_TRANSFORM(
+          [
+            CAST(LIST_AVG(
+              LIST_TRANSFORM(
+                &quot;ENRICHED&quot;,
+                LAMBDA _fm_t : CASE
+                  WHEN NOT ISFINITE(CAST(_fm_t.&quot;grade&quot; AS DOUBLE))
+                  THEN ERROR(
+                    &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+                  )
+                  ELSE CAST(_fm_t.&quot;grade&quot; AS DOUBLE)
+                END
+              )
+            ) AS DOUBLE)
+          ],
+          LAMBDA _fm_s1 : CASE
+            WHEN NOT ISFINITE(_fm_s1)
+            THEN ERROR(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE _fm_s1
+          END
+        ),
+        1
+      ) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM step_enriched__w0 AS s
+)
+SELECT
+  &quot;STUDENT_ID&quot;,
+  CASE
+    WHEN NOT ISFINITE(&quot;UNNAMED_FEATURE_2TVRZM&quot;)
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GPA. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  END AS &quot;GPA&quot;
+FROM CTE_5__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;GRADE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;GRADE&quot;
+    END AS &quot;final_row__grade&quot;,
+    &quot;COURSE_ID&quot; AS &quot;final_row__course_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENROLLMENT_ID&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+      CAST(&quot;COURSE_ID&quot; AS BIGINT) AS &quot;COURSE_ID&quot;,
+      CASE
+        WHEN CAST(&quot;GRADE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;GRADE&quot; AS DOUBLE PRECISION)
+      END AS &quot;GRADE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;100&#x27;, &#x27;90&#x27;),
+      (&#x27;11&#x27;, &#x27;101&#x27;, &#x27;80&#x27;),
+      (&#x27;12&#x27;, &#x27;100&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ENROLLMENT_ID&quot;, &quot;COURSE_ID&quot;, &quot;GRADE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ENROLLMENT_IDS&quot; AS &quot;final_row__enrollment_ids&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.STUDENT_ID AS BIGINT) AS &quot;STUDENT_ID&quot;,
+      _source_1.ENROLLMENT_IDS AS &quot;ENROLLMENT_IDS&quot;
+    FROM (
+      SELECT
+        student_id,
+        ARRAY_AGG(enrollment_id) AS enrollment_ids
+      FROM (VALUES
+        (1, 10),
+        (1, 11),
+        (2, 12)) AS t_2(student_id, enrollment_id)
+      GROUP BY
+        student_id
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_yw5c6393__w3 AS (
+  SELECT
+    CAST(t_1.&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;STUDENT_ID&quot;)
+), step_student_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_yw5c6393__w3.&quot;STUDENT_ID&quot;,
+    CAST(&quot;STUDENT_OBT&quot;.&quot;final_row__enrollment_ids&quot; AS BIGINT[]) AS &quot;UNNAMED_FEATURE_QT1YHR&quot;
+  FROM keys_unnamed_yw5c6393__w3
+  LEFT JOIN &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS &quot;STUDENT_OBT&quot;
+    ON &quot;STUDENT_OBT&quot;.&quot;STUDENT_ID&quot; = keys_unnamed_yw5c6393__w3.&quot;STUDENT_ID&quot;
+), step_unnamed_feature_2j9r68__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_QT1YHR&quot; IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;enrollment_id&#x27;, &quot;UNNAMED_FEATURE_QT1YHR&quot;[i])
+      FROM GENERATE_SERIES(1, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_QT1YHR&quot;, 1), 0)) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;UNNAMED_FEATURE_2J9R68&quot;,
+    &quot;STUDENT_ID&quot;
+  FROM step_student_id__w0
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2J9R68&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_F6863C2F,
+    &quot;STUDENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2J9R68&quot;
+  FROM step_unnamed_feature_2j9r68__w0
+), source_external_with_bindings_2f3pd5bg__w2 AS (
+  SELECT
+    &quot;ENROLL_DATA&quot;.&quot;final_row__grade&quot; AS &quot;UNNAMED_FEATURE_CSQE9K&quot;, /*  */
+    &quot;ENROLL_DATA&quot;.&quot;final_row__course_id&quot; AS &quot;UNNAMED_FEATURE_926HFM&quot;,
+    t2.&quot;unique_id_f6863c2f&quot; AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    t2.&quot;ordinality_number_f6863c2f&quot; AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    t2.&quot;STUDENT_ID&quot;,
+    t2.&quot;ENROLLMENT_ID&quot;
+  FROM (
+    SELECT
+      UNIQUE_ID_F6863C2F,
+      ordinality_num AS ORDINALITY_NUMBER_F6863C2F,
+      &quot;STUDENT_ID&quot;,
+      CAST(&quot;UNNAMED_FEATURE_2J9R68&quot;[ordinality_num] -&gt;&gt; &#x27;enrollment_id&#x27; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;
+    FROM base2__w5
+    LEFT JOIN GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_2J9R68&quot;, 1), 0)) AS t(ordinality_num)
+      ON TRUE
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS &quot;ENROLL_DATA&quot;
+    ON &quot;ENROLL_DATA&quot;.&quot;ENROLLMENT_ID&quot; = t2.&quot;ENROLLMENT_ID&quot;
+), CTE_3_base_other_key__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;UNIQUE_ID_F6863C2F&quot; AS BIGINT) AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_F6863C2F&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    CAST(&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    &quot;ENROLLMENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_CSQE9K&quot; AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_CSQE9K&quot;,
+    &quot;UNNAMED_FEATURE_926HFM&quot;
+  FROM source_external_with_bindings_2f3pd5bg__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_F6863C2F&quot;,
+    MIN(&quot;STUDENT_ID&quot;) AS &quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_F6863C2F&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          JSONB_BUILD_OBJECT(
+            &#x27;enrollment_id&#x27;,
+            &quot;ENROLLMENT_ID&quot;,
+            &#x27;feature_or_field_733g2a4p&#x27;,
+            &quot;UNNAMED_FEATURE_CSQE9K&quot;,
+            &#x27;feature_or_field_qbdm6x6z&#x27;,
+            &quot;UNNAMED_FEATURE_926HFM&quot;
+          ) ORDER BY &quot;ORDINALITY_NUMBER_F6863C2F&quot;
+        ) FILTER(WHERE
+          &quot;ORDINALITY_NUMBER_F6863C2F&quot; &gt; 0) AS JSONB[]),
+        CAST(ARRAY[] AS JSONB[])
+      )
+    END AS &quot;EXTEND_2RGR31KN&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_F6863C2F&quot;
+), step_enriched__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CASE
+      WHEN &quot;EXTEND_2RGR31KN&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;enrollment_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;enrollment_id&#x27; AS BIGINT),
+          &#x27;grade&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;feature_or_field_733g2a4p&#x27; AS DOUBLE PRECISION),
+          &#x27;course_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;feature_or_field_qbdm6x6z&#x27; AS BIGINT)
+        )
+      FROM UNNEST(&quot;EXTEND_2RGR31KN&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS JSONB[]) AS &quot;ENRICHED&quot;,
+    &quot;STUDENT_ID&quot;
+  FROM CTE_3__w0
+), CTE_5__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;ENRICHED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY[
+        JSONB_BUILD_OBJECT(
+          &#x27;field_1&#x27;,
+          (
+            SELECT
+              CAST(CASE
+                WHEN CAST(AVG(
+                  CASE
+                    WHEN CAST(_fm_t -&gt;&gt; &#x27;grade&#x27; AS DOUBLE PRECISION) IN (
+                      CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                      CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                      CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                    )
+                    THEN CAST(CAST(CAST(NULLIF(
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;,
+                      CAST(RANDOM() AS TEXT)
+                    ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                    ELSE CAST(_fm_t -&gt;&gt; &#x27;grade&#x27; AS DOUBLE PRECISION)
+                  END
+                ) AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(AVG(
+                  CASE
+                    WHEN CAST(_fm_t -&gt;&gt; &#x27;grade&#x27; AS DOUBLE PRECISION) IN (
+                      CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                      CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                      CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                    )
+                    THEN CAST(CAST(CAST(NULLIF(
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;,
+                      CAST(RANDOM() AS TEXT)
+                    ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                    ELSE CAST(_fm_t -&gt;&gt; &#x27;grade&#x27; AS DOUBLE PRECISION)
+                  END
+                ) AS DOUBLE PRECISION)
+              END AS DOUBLE PRECISION)
+            FROM UNNEST(&quot;ENRICHED&quot;) AS _t1(_fm_t)
+          )
+        )
+      ]
+    END AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM step_enriched__w0 AS s
+)
+SELECT
+  &quot;STUDENT_ID&quot;,
+  CASE
+    WHEN &quot;_FM_SHARED_1&quot; IN (
+      CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+      CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+      CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+    )
+    THEN CAST(CAST(CAST(NULLIF(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GPA. Please check your data or adapt the definition.&#x27;,
+      CAST(RANDOM() AS TEXT)
+    ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+    ELSE &quot;_FM_SHARED_1&quot;
+  END AS &quot;GPA&quot;
+FROM (
+  SELECT
+    *,
+    CAST(&quot;UNNAMED_FEATURE_2TVRZM&quot;[CASE WHEN 1 &lt; 0 THEN CARDINALITY(&quot;UNNAMED_FEATURE_2TVRZM&quot;) + 1 + 1 ELSE 1 END] -&gt;&gt; &#x27;field_1&#x27; AS DOUBLE PRECISION) AS &quot;_FM_SHARED_1&quot;
+  FROM CTE_5__w0
+) AS CTE_5__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ENROLL_DATA_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;grade&quot;) OR IS_INFINITE(&quot;grade&quot;) THEN NULL ELSE &quot;grade&quot; END AS &quot;final_row__grade&quot;,
+    &quot;course_id&quot; AS &quot;final_row__course_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENROLLMENT_ID&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+      CAST(&quot;COURSE_ID&quot; AS BIGINT) AS &quot;COURSE_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;GRADE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;GRADE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;GRADE&quot; AS DOUBLE)
+      END AS &quot;GRADE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;100&#x27;, &#x27;90&#x27;),
+      (&#x27;11&#x27;, &#x27;101&#x27;, &#x27;80&#x27;),
+      (&#x27;12&#x27;, &#x27;100&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ENROLLMENT_ID&quot;, &quot;COURSE_ID&quot;, &quot;GRADE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS (
+  SELECT
+    CAST(_source_1.STUDENT_ID AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    _source_1.ENROLLMENT_IDS AS &quot;ENROLLMENT_IDS&quot;
+  FROM (
+    SELECT
+      student_id,
+      ARRAY_AGG(enrollment_id) AS enrollment_ids
+    FROM (VALUES
+      (1, 10),
+      (1, 11),
+      (2, 12)) AS t(student_id, enrollment_id)
+    GROUP BY
+      student_id
+  ) AS _source_1
+), keys_unnamed_yw5c6393__w5 AS (
+  SELECT
+    &quot;STUDENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;STUDENT_ID&quot;)
+), step_unnamed_feature_2j9r68__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS ARRAY(BIGINT))) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, CARDINALITY(CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS ARRAY(BIGINT)))),
+          _fm_i -&gt; ROW(ELEMENT_AT(CAST(&quot;STUDENT_OBT&quot;.&quot;ENROLLMENT_IDS&quot; AS ARRAY(BIGINT)), _fm_i))
+        )
+      ) AS ARRAY(ROW(enrollment_id BIGINT)))
+    END AS &quot;UNNAMED_FEATURE_2J9R68&quot;,
+    CAST(keys_unnamed_yw5c6393__w5.&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;
+  FROM keys_unnamed_yw5c6393__w5
+  LEFT JOIN &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS &quot;STUDENT_OBT&quot;
+    ON &quot;STUDENT_OBT&quot;.&quot;STUDENT_ID&quot; = CAST(keys_unnamed_yw5c6393__w5.&quot;STUDENT_ID&quot; AS BIGINT)
+), base2__w7 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2J9R68&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_F6863C2F,
+    &quot;STUDENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2J9R68&quot;
+  FROM step_unnamed_feature_2j9r68__w0
+), source_external_with_bindings_2f3pd5bg__w2 AS (
+  SELECT
+    &quot;ENROLL_DATA&quot;.&quot;final_row__grade&quot; AS &quot;UNNAMED_FEATURE_CSQE9K&quot;, /*  */
+    &quot;ENROLL_DATA&quot;.&quot;final_row__course_id&quot; AS &quot;UNNAMED_FEATURE_926HFM&quot;,
+    t2.&quot;UNIQUE_ID_F6863C2F&quot;,
+    t2.&quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    t2.&quot;STUDENT_ID&quot;,
+    t2.&quot;ENROLLMENT_ID&quot;
+  FROM (
+    SELECT
+      UNIQUE_ID_F6863C2F,
+      ordinality_num AS ORDINALITY_NUMBER_F6863C2F,
+      &quot;STUDENT_ID&quot;,
+      IF(ordinality_num &gt; 0, ELEMENT_AT(&quot;UNNAMED_FEATURE_2J9R68&quot;, ordinality_num), NULL).&quot;enrollment_id&quot; AS &quot;ENROLLMENT_ID&quot;
+    FROM base2__w7
+    LEFT JOIN UNNEST(SEQUENCE(0, COALESCE(CARDINALITY(&quot;UNNAMED_FEATURE_2J9R68&quot;), 0))) AS t(ordinality_num)
+      ON TRUE
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_ENROLL_DATA_QUERY__w6&quot; AS &quot;ENROLL_DATA&quot;
+    ON &quot;ENROLL_DATA&quot;.&quot;ENROLLMENT_ID&quot; = t2.&quot;ENROLLMENT_ID&quot;
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    CAST(&quot;UNIQUE_ID_F6863C2F&quot; AS BIGINT) AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_F6863C2F&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    CAST(&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    CAST(&quot;ENROLLMENT_ID&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_CSQE9K&quot; AS DOUBLE) AS &quot;UNNAMED_FEATURE_CSQE9K&quot;,
+    &quot;UNNAMED_FEATURE_926HFM&quot;
+  FROM source_external_with_bindings_2f3pd5bg__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_F6863C2F&quot;,
+    ARBITRARY(&quot;STUDENT_ID&quot;) AS &quot;STUDENT_ID&quot;,
+    IF(
+      &quot;UNIQUE_ID_F6863C2F&quot; &lt; 0,
+      NULL,
+      COALESCE(
+        CAST(ARRAY_AGG(
+          ROW(&quot;ENROLLMENT_ID&quot;, &quot;UNNAMED_FEATURE_CSQE9K&quot;, &quot;UNNAMED_FEATURE_926HFM&quot;) ORDER BY &quot;ORDINALITY_NUMBER_F6863C2F&quot;
+        ) FILTER(WHERE
+          &quot;ORDINALITY_NUMBER_F6863C2F&quot; &gt; 0) AS ARRAY(
+          ROW(
+            enrollment_id BIGINT,
+            feature_or_field_733g2a4p DOUBLE,
+            feature_or_field_qbdm6x6z BIGINT
+          )
+        )),
+        CAST(ARRAY[] AS ARRAY(
+          ROW(
+            enrollment_id BIGINT,
+            feature_or_field_733g2a4p DOUBLE,
+            feature_or_field_qbdm6x6z BIGINT
+          )
+        ))
+      )
+    ) AS &quot;EXTEND_2RGR31KN&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_F6863C2F&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      &quot;EXTEND_2RGR31KN&quot;,
+      _fm_x -&gt; ROW(
+        _fm_x.&quot;enrollment_id&quot;,
+        _fm_x.&quot;feature_or_field_733g2a4p&quot;,
+        _fm_x.&quot;feature_or_field_qbdm6x6z&quot;
+      )
+    ) AS ARRAY(ROW(enrollment_id BIGINT, grade DOUBLE, course_id BIGINT))) AS &quot;ENRICHED&quot;,
+    &quot;STUDENT_ID&quot;
+  FROM CTE_3__w0
+), CTE_SOURCE_UNNAMED_FEATURE_2TVRZM__w0 AS (
+  SELECT
+    _source_keys_1.&quot;STUDENT_ID&quot;,
+    t.enrollment_id AS &quot;enrollment_id&quot;,
+    t.grade AS &quot;grade&quot;,
+    t.course_id AS &quot;course_id&quot;,
+    t._xord AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      &quot;STUDENT_ID&quot;,
+      ARBITRARY(&quot;ENRICHED&quot;) AS &quot;ENRICHED&quot;
+    FROM step_enriched__w0
+    GROUP BY
+      &quot;STUDENT_ID&quot;
+  ) AS _source_keys_1
+  JOIN UNNEST(_source_keys_1.&quot;ENRICHED&quot;) WITH ORDINALITY AS t(enrollment_id, grade, course_id, _xord)
+    ON TRUE
+), CTE_SOURCE_UNNAMED_FEATURE_2TVRZM_EMPTY__w0 AS (
+  SELECT
+    _source_keys_2.&quot;STUDENT_ID&quot;,
+    t.enrollment_id AS &quot;enrollment_id&quot;,
+    t.grade AS &quot;grade&quot;,
+    t.course_id AS &quot;course_id&quot;,
+    t._xord AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      &quot;STUDENT_ID&quot;,
+      ARBITRARY(&quot;ENRICHED&quot;) AS &quot;ENRICHED&quot;
+    FROM step_enriched__w0
+    GROUP BY
+      &quot;STUDENT_ID&quot;
+  ) AS _source_keys_2
+  JOIN UNNEST(_source_keys_2.&quot;ENRICHED&quot;) WITH ORDINALITY AS t(enrollment_id, grade, course_id, _xord)
+    ON TRUE
+  WHERE
+    1 = 0
+), step_course_id__w3 AS (
+  SELECT
+    CAST(&quot;course_id&quot; AS BIGINT) AS &quot;COURSE_ID&quot;,
+    CAST(&quot;enrollment_id&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;grade&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;grade&quot; AS DOUBLE)
+    END AS &quot;GRADE&quot;,
+    CAST(&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    CAST(&quot;_xord&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM CTE_SOURCE_UNNAMED_FEATURE_2TVRZM__w0
+), step_course_id_2__w4 AS (
+  SELECT
+    CAST(&quot;course_id&quot; AS BIGINT) AS &quot;COURSE_ID&quot;,
+    CAST(&quot;enrollment_id&quot; AS BIGINT) AS &quot;ENROLLMENT_ID&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;grade&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;grade&quot; AS DOUBLE)
+    END AS &quot;GRADE&quot;,
+    CAST(&quot;STUDENT_ID&quot; AS BIGINT) AS &quot;STUDENT_ID&quot;,
+    CAST(&quot;_xord&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM CTE_SOURCE_UNNAMED_FEATURE_2TVRZM_EMPTY__w0
+), CTE_2_aggregation__w3 AS (
+  SELECT
+    &quot;STUDENT_ID&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT IS_FINITE(CAST(AVG(&quot;GRADE&quot;) AS DOUBLE))
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(AVG(&quot;GRADE&quot;) AS DOUBLE)
+      END,
+      CAST(MIN(&quot;_XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2y3tyr2s DOUBLE, feature_or_field_u23w7dgc BIGINT)) AS &quot;AGGREGATE_M38P657X&quot;
+  FROM step_course_id__w3
+  GROUP BY
+    &quot;STUDENT_ID&quot;
+), CTE_2_aggregation_2__w4 AS (
+  SELECT
+    CAST(ROW(
+      CASE
+        WHEN NOT IS_FINITE(CAST(AVG(&quot;GRADE&quot;) AS DOUBLE))
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(AVG(&quot;GRADE&quot;) AS DOUBLE)
+      END,
+      CAST(MIN(&quot;_XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2y3tyr2s DOUBLE, feature_or_field_u23w7dgc BIGINT)) AS &quot;AGGREGATE_M38P657X&quot;
+  FROM step_course_id_2__w4 AS step_course_id
+), CTE_5_transformation__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_M38P657X&quot;.&quot;feature_or_field_2y3tyr2s&quot; AS DOUBLE) AS &quot;field_1&quot;,
+    &quot;STUDENT_ID&quot;,
+    CAST(&quot;AGGREGATE_M38P657X&quot;.&quot;feature_or_field_u23w7dgc&quot; AS BIGINT) AS &quot;_XORD_FIRST&quot;
+  FROM CTE_2_aggregation__w3
+), CTE_5_transformation_empty__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_M38P657X&quot;.&quot;feature_or_field_2y3tyr2s&quot; AS DOUBLE) AS &quot;field_1&quot;,
+    CAST(&quot;AGGREGATE_M38P657X&quot;.&quot;feature_or_field_u23w7dgc&quot; AS BIGINT) AS &quot;_XORD_FIRST&quot;
+  FROM CTE_2_aggregation_2__w4 AS CTE_2_aggregation
+), CTE_5_packing__w0 AS (
+  SELECT
+    &quot;STUDENT_ID&quot;,
+    SLICE(
+      ARRAY_AGG(CAST(ROW(&quot;field_1&quot;) AS ROW(field_1 DOUBLE)) ORDER BY &quot;_XORD_FIRST&quot; ASC),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM CTE_5_transformation__w0
+  GROUP BY
+    &quot;STUDENT_ID&quot;
+), CTE_5_packing_empty__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(CAST(ROW(&quot;field_1&quot;) AS ROW(field_1 DOUBLE)) ORDER BY &quot;_XORD_FIRST&quot; ASC),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM CTE_5_transformation_empty__w0
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;STUDENT_ID&quot;,
+    CASE
+      WHEN s.&quot;ENRICHED&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        p.&quot;UNNAMED_FEATURE_2TVRZM&quot;,
+        (
+          SELECT
+            &quot;UNNAMED_FEATURE_2TVRZM&quot;
+          FROM CTE_5_packing_empty__w0
+        ),
+        ARRAY[]
+      )
+    END AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM step_enriched__w0 AS s
+  LEFT JOIN CTE_5_packing__w0 AS p
+    ON p.&quot;STUDENT_ID&quot; IS NOT DISTINCT FROM s.&quot;STUDENT_ID&quot;
+)
+SELECT
+  &quot;STUDENT_ID&quot;,
+  CASE
+    WHEN NOT IS_FINITE(ELEMENT_AT(&quot;UNNAMED_FEATURE_2TVRZM&quot;, 1).field_1)
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GPA. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE ELEMENT_AT(&quot;UNNAMED_FEATURE_2TVRZM&quot;, 1).field_1
+  END AS &quot;GPA&quot;
+FROM CTE_5__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;GRADE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;GRADE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__grade&quot;,
+    toNullable(&quot;COURSE_ID&quot;) AS &quot;final_row__course_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ENROLLMENT_ID&quot; AS Nullable(Int64)) AS &quot;ENROLLMENT_ID&quot;,
+      CAST(_source_2.&quot;COURSE_ID&quot; AS Nullable(Int64)) AS &quot;COURSE_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;GRADE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;GRADE&quot; AS Nullable(Float64))
+      END AS &quot;GRADE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENROLLMENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;COURSE_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;GRADE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;10&#x27;, &#x27;100&#x27;, &#x27;90&#x27;), tuple(&#x27;11&#x27;, &#x27;101&#x27;, &#x27;80&#x27;), tuple(&#x27;12&#x27;, &#x27;100&#x27;, &#x27;70&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;ENROLLMENT_IDS&quot;)
+          THEN CAST(NULL, &#x27;Variant(Array(Nullable(Int64)))&#x27;)
+          ELSE CAST(
+            CAST(&quot;ENROLLMENT_IDS&quot;, &#x27;Array(Nullable(Int64))&#x27;),
+            &#x27;Variant(Array(Nullable(Int64)))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`enrollment_ids` Variant(Array(Nullable(Int64)))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.student_id AS Nullable(Int64)) AS &quot;STUDENT_ID&quot;,
+      _source_1.enrollment_ids AS &quot;ENROLLMENT_IDS&quot;
+    FROM (
+      SELECT
+        student_id,
+        arrayMap(_fm_p -&gt; tupleElement(_fm_p, 1), groupArray(tuple(enrollment_id))) AS enrollment_ids
+      FROM (
+        SELECT
+          1 AS student_id,
+          10 AS enrollment_id
+        UNION ALL
+        SELECT
+          1,
+          11
+        UNION ALL
+        SELECT
+          2,
+          12
+      ) AS t_2
+      GROUP BY
+        student_id
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_unnamed_feature_2j9r68__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST((
+            CAST(
+              &quot;STUDENT_OBT&quot;.&quot;final_row&quot;,
+              &#x27;Nullable(Tuple(`enrollment_ids` Variant(Array(Nullable(Int64)))))&#x27;
+            )
+          ).&quot;enrollment_ids&quot; AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            LENGTH(
+              CAST((
+                CAST(
+                  &quot;STUDENT_OBT&quot;.&quot;final_row&quot;,
+                  &#x27;Nullable(Tuple(`enrollment_ids` Variant(Array(Nullable(Int64)))))&#x27;
+                )
+              ).&quot;enrollment_ids&quot; AS Array(Nullable(Int64)))
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(enrollment_id Nullable(Int64))))) AS &quot;UNNAMED_FEATURE_2J9R68&quot;,
+    CAST(t_1.&quot;STUDENT_ID&quot; AS Nullable(Int64)) AS &quot;STUDENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;STUDENT_ID&quot;
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_STUDENT_OBT_QUERY__w1&quot; AS &quot;STUDENT_OBT&quot;
+    ON &quot;STUDENT_OBT&quot;.&quot;STUDENT_ID&quot; = CAST(t_1.&quot;STUDENT_ID&quot; AS Nullable(Int64))
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2J9R68&quot; IS NULL THEN -1 ELSE 1 END * CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS UNIQUE_ID_F6863C2F,
+    &quot;STUDENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2J9R68&quot;
+  FROM step_unnamed_feature_2j9r68__w0
+), source_external_with_bindings_2f3pd5bg__w2 AS (
+  SELECT
+    &quot;ENROLL_DATA&quot;.&quot;final_row__grade&quot; AS &quot;UNNAMED_FEATURE_CSQE9K&quot;, /*  */
+    &quot;ENROLL_DATA&quot;.&quot;final_row__course_id&quot; AS &quot;UNNAMED_FEATURE_926HFM&quot;,
+    t2.&quot;UNIQUE_ID_F6863C2F&quot; AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    t2.&quot;ORDINALITY_NUMBER_F6863C2F&quot; AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    t2.&quot;STUDENT_ID&quot; AS &quot;STUDENT_ID&quot;,
+    t2.&quot;ENROLLMENT_ID&quot; AS &quot;ENROLLMENT_ID&quot;
+  FROM (
+    SELECT
+      UNIQUE_ID_F6863C2F,
+      ordinality_num AS ORDINALITY_NUMBER_F6863C2F,
+      &quot;STUDENT_ID&quot;,
+      CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_2J9R68&quot;)
+        THEN NULL
+        ELSE arrayElementOrNull(
+          CAST(
+            &quot;UNNAMED_FEATURE_2J9R68&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2J9R68&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          ),
+          ordinality_num
+        )
+      END.&quot;enrollment_id&quot; AS &quot;ENROLLMENT_ID&quot;
+    FROM base2__w5
+    LEFT ARRAY JOIN range(
+      0,
+      COALESCE(
+        LENGTH(
+          CAST(
+            &quot;UNNAMED_FEATURE_2J9R68&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2J9R68&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          )
+        ),
+        0
+      ) + 1
+    ) AS ordinality_num
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_ENROLL_DATA_QUERY__w4&quot; AS &quot;ENROLL_DATA&quot;
+    ON &quot;ENROLL_DATA&quot;.&quot;ENROLLMENT_ID&quot; = t2.&quot;ENROLLMENT_ID&quot;
+), step_enrollment_id__w2 AS (
+  SELECT
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;ENROLLMENT_ID&quot; AS Nullable(Int64)) AS &quot;ENROLLMENT_ID&quot;,
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;ORDINALITY_NUMBER_F6863C2F&quot; AS Nullable(Int64)) AS &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;STUDENT_ID&quot; AS Nullable(Int64)) AS &quot;STUDENT_ID&quot;,
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;UNIQUE_ID_F6863C2F&quot; AS Nullable(Int64)) AS &quot;UNIQUE_ID_F6863C2F&quot;,
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;UNNAMED_FEATURE_926HFM&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_926HFM&quot;,
+    CAST(source_external_with_bindings_2f3pd5bg__w2.&quot;UNNAMED_FEATURE_CSQE9K&quot; AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_CSQE9K&quot;
+  FROM source_external_with_bindings_2f3pd5bg__w2
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_F6863C2F&quot;,
+    &quot;ORDINALITY_NUMBER_F6863C2F&quot;,
+    &quot;STUDENT_ID&quot;,
+    &quot;ENROLLMENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_CSQE9K&quot;,
+    &quot;UNNAMED_FEATURE_926HFM&quot;
+  FROM step_enrollment_id__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_F6863C2F&quot;,
+    any(CTE_3_base_other_key__w0.&quot;STUDENT_ID&quot;) AS &quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_F6863C2F&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+            groupArrayIf(
+              tuple(
+                tuple(&quot;ENROLLMENT_ID&quot;, &quot;UNNAMED_FEATURE_CSQE9K&quot;, &quot;UNNAMED_FEATURE_926HFM&quot;),
+                isNull(&quot;ORDINALITY_NUMBER_F6863C2F&quot;),
+                &quot;ORDINALITY_NUMBER_F6863C2F&quot;
+              ),
+              &quot;ORDINALITY_NUMBER_F6863C2F&quot; &gt; 0
+            )
+          )
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64), Nullable(Int64))))) AS Array(
+          Nullable(Tuple(
+            enrollment_id Nullable(Int64),
+            feature_or_field_733g2a4p Nullable(Float64),
+            feature_or_field_qbdm6x6z Nullable(Int64)
+          ))
+        )),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64), Nullable(Int64))))) AS Array(
+          Nullable(Tuple(
+            enrollment_id Nullable(Int64),
+            feature_or_field_733g2a4p Nullable(Float64),
+            feature_or_field_qbdm6x6z Nullable(Int64)
+          ))
+        ))
+      )
+    END AS &quot;EXTEND_2RGR31KN&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_F6863C2F&quot;
+), step_enriched__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;EXTEND_2RGR31KN&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; CAST(
+          tuple(
+            _fm_x.&quot;enrollment_id&quot;,
+            _fm_x.&quot;feature_or_field_733g2a4p&quot;,
+            _fm_x.&quot;feature_or_field_qbdm6x6z&quot;
+          ),
+          concat(
+            &#x27;Tuple(&#x27;,
+            &#x27;`enrollment_id` &#x27;,
+            toTypeName(_fm_x.&quot;enrollment_id&quot;),
+            &#x27;, `feature_or_field_733g2a4p` &#x27;,
+            toTypeName(_fm_x.&quot;feature_or_field_733g2a4p&quot;),
+            &#x27;, `feature_or_field_qbdm6x6z` &#x27;,
+            toTypeName(_fm_x.&quot;feature_or_field_qbdm6x6z&quot;),
+            &#x27;)&#x27;
+          )
+        ),
+        CAST(
+          &quot;EXTEND_2RGR31KN&quot;,
+          replaceRegexpOne(toTypeName(&quot;EXTEND_2RGR31KN&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64), Nullable(Int64))))) AS Array(
+        Nullable(Tuple(
+          enrollment_id Nullable(Int64),
+          grade Nullable(Float64),
+          course_id Nullable(Int64)
+        ))
+      ))
+    END AS &quot;ENRICHED&quot;,
+    &quot;STUDENT_ID&quot;
+  FROM CTE_3__w0
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;STUDENT_ID&quot;,
+    CASE
+      WHEN &quot;ENRICHED&quot; IS NULL
+      THEN NULL
+      ELSE [
+        tuple(
+          CAST(CASE
+            WHEN NOT isFinite(CAST(&quot;_fm_r0&quot; AS Nullable(Float64)))
+            THEN CASE
+              WHEN throwIf(
+                2,
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(&quot;_fm_r0&quot; AS Nullable(Float64))
+          END AS Nullable(Float64)) AS &quot;field_1&quot;
+        )
+      ]
+    END AS &quot;UNNAMED_FEATURE_2TVRZM&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN isNull(&quot;ENRICHED&quot;)
+        THEN NULL
+        ELSE arrayReduce(
+          &#x27;avgOrNull&#x27;,
+          arrayMap(
+            _fm_t -&gt; toNullable(
+              tupleElement(
+                (
+                  throwIf(
+                    COALESCE(NOT isFinite(CAST(_fm_t.grade AS Nullable(Float64))), FALSE),
+                    &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+                  ),
+                  CAST(_fm_t.grade AS Nullable(Float64))
+                ),
+                2
+              )
+            ),
+            CAST(&quot;ENRICHED&quot;, replaceRegexpOne(toTypeName(&quot;ENRICHED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+          )
+        )
+      END AS &quot;_fm_r0&quot;
+    FROM step_enriched__w0
+  ) AS s
+)
+SELECT
+  &quot;STUDENT_ID&quot;,
+  CASE
+    WHEN NOT isFinite(
+      CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_2TVRZM&quot;)
+        THEN NULL
+        ELSE arrayElementOrNull(
+          CAST(
+            &quot;UNNAMED_FEATURE_2TVRZM&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2TVRZM&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          ),
+          1
+        )
+      END.field_1
+    )
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GPA. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_2TVRZM&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;UNNAMED_FEATURE_2TVRZM&quot;,
+          replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2TVRZM&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        1
+      )
+    END.field_1
+  END AS &quot;GPA&quot;
+FROM CTE_5__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_enroll_data_query__w4&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;grade&quot; as double)) or isinf(cast(&quot;grade&quot; as double))
+      then null
+      else cast(&quot;grade&quot; as double)
+    end as &quot;final_row__grade&quot;,
+    &quot;course_id&quot; as &quot;final_row__course_id&quot;
+  from (
+    select
+      cast(&quot;enrollment_id&quot; as bigint) as &quot;enrollment_id&quot;,
+      cast(&quot;course_id&quot; as bigint) as &quot;course_id&quot;,
+      case
+        when isnan(cast(&quot;grade&quot; as double)) or isinf(cast(&quot;grade&quot; as double))
+        then null
+        else cast(&quot;grade&quot; as double)
+      end as &quot;grade&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;100&#x27;, &#x27;90&#x27;),
+      (&#x27;11&#x27;, &#x27;101&#x27;, &#x27;80&#x27;),
+      (&#x27;12&#x27;, &#x27;100&#x27;, &#x27;70&#x27;)) as _source_1(&quot;enrollment_id&quot;, &quot;course_id&quot;, &quot;grade&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_student_obt_query__w1&quot; as (
+  select
+    cast(_source_2.student_id as bigint) as &quot;student_id&quot;,
+    _source_2.enrollment_ids as &quot;enrollment_ids&quot;
+  from (
+    select
+      student_id,
+      array_agg(enrollment_id) as enrollment_ids
+    from (values
+      (1, 10),
+      (1, 11),
+      (2, 12)) as t_2(student_id, enrollment_id)
+    group by
+      student_id
+  ) as _source_2
+), step_student_id_2__w3 as (
+  select
+    cast(&quot;student_id&quot; as bigint) as &quot;student_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;student_id&quot;
+  ) as t_1
+), source_external_with_bindings_rbtaxg2j__w0 as (
+  select
+    step_student_id.&quot;student_id&quot; as &quot;student_id&quot;, /*  */
+    &quot;source_student_obt_query&quot;.&quot;enrollment_ids&quot; as &quot;unnamed_feature_qt1yhr&quot;
+  from step_student_id_2__w3 as step_student_id
+  left join &quot;_fm_isolated_student_obt_query__w1&quot; as &quot;source_student_obt_query&quot;
+    on &quot;source_student_obt_query&quot;.&quot;student_id&quot; = step_student_id.&quot;student_id&quot;
+), step_student_id__w0 as (
+  select
+    &quot;student_id&quot;,
+    cast(&quot;unnamed_feature_qt1yhr&quot; as array&lt;bigint&gt;) as &quot;unnamed_feature_qt1yhr&quot;
+  from source_external_with_bindings_rbtaxg2j__w0
+), step_unnamed_feature_2j9r68__w0 as (
+  select
+    zip_merge(array_to_structs(&quot;unnamed_feature_qt1yhr&quot;, &#x27;enrollment_id&#x27;)) as &quot;unnamed_feature_2j9r68&quot;,
+    &quot;student_id&quot;
+  from step_student_id__w0
+), base2__w5 as (
+  select
+    case when &quot;unnamed_feature_2j9r68&quot; is null then -1 else 1 end * row_number() over () as unique_id_f6863c2f,
+    &quot;student_id&quot;,
+    &quot;unnamed_feature_2j9r68&quot;
+  from step_unnamed_feature_2j9r68__w0
+), source_external_with_bindings_2f3pd5bg__w2 as (
+  select
+    &quot;source_enroll_data_query&quot;.&quot;final_row__grade&quot; as &quot;unnamed_feature_csqe9k&quot;, /*  */
+    &quot;source_enroll_data_query&quot;.&quot;final_row__course_id&quot; as &quot;unnamed_feature_926hfm&quot;,
+    t2.&quot;unique_id_f6863c2f&quot; as &quot;unique_id_f6863c2f&quot;,
+    t2.&quot;ordinality_number_f6863c2f&quot; as &quot;ordinality_number_f6863c2f&quot;,
+    t2.&quot;student_id&quot; as &quot;student_id&quot;,
+    t2.&quot;enrollment_id&quot; as &quot;enrollment_id&quot;
+  from (
+    select
+      unique_id_f6863c2f,
+      ordinality_num as ordinality_number_f6863c2f,
+      &quot;student_id&quot;,
+      extract_field(_fm_element, named_struct(&#x27;enrollment_id&#x27;, &#x27;_&#x27;)) as &quot;enrollment_id&quot;
+    from (
+      select
+        unique_id_f6863c2f,
+        &quot;student_id&quot;,
+        unnest(
+          case
+            when array_length(&quot;unnamed_feature_2j9r68&quot;, 1) &gt; 0
+            then &quot;unnamed_feature_2j9r68&quot;
+            else make_array(null)
+          end
+        ) as _fm_element,
+        unnest(
+          case
+            when array_length(&quot;unnamed_feature_2j9r68&quot;, 1) &gt; 0
+            then generate_series(1, cast(array_length(&quot;unnamed_feature_2j9r68&quot;, 1) as int))
+            else make_array(0)
+          end
+        ) as ordinality_num
+      from base2__w5
+    ) as _u
+  ) as t2
+  left join &quot;_fm_isolated_enroll_data_query__w4&quot; as &quot;source_enroll_data_query&quot;
+    on &quot;source_enroll_data_query&quot;.&quot;enrollment_id&quot; = t2.&quot;enrollment_id&quot;
+), cte_3_base_other_key__w0 as (
+  select
+    cast(&quot;unique_id_f6863c2f&quot; as bigint) as &quot;unique_id_f6863c2f&quot;,
+    cast(&quot;ordinality_number_f6863c2f&quot; as bigint) as &quot;ordinality_number_f6863c2f&quot;,
+    &quot;student_id&quot;,
+    cast(&quot;enrollment_id&quot; as bigint) as &quot;enrollment_id&quot;,
+    cast(&quot;unnamed_feature_csqe9k&quot; as double) as &quot;unnamed_feature_csqe9k&quot;,
+    &quot;unnamed_feature_926hfm&quot;
+  from source_external_with_bindings_2f3pd5bg__w2
+), cte_3__w0 as (
+  select
+    &quot;unique_id_f6863c2f&quot;,
+    first_value(&quot;student_id&quot;) ignore nulls as &quot;student_id&quot;,
+    case
+      when &quot;unique_id_f6863c2f&quot; &lt; 0
+      then null
+      else coalesce(
+        extract_field(
+          array_sort(
+            array_agg(
+              named_struct(
+                &#x27;k0_0&#x27;,
+                &quot;ordinality_number_f6863c2f&quot;,
+                &#x27;v_0&#x27;,
+                case
+                  when &quot;ordinality_number_f6863c2f&quot; &gt; 0
+                  then named_struct(
+                    &#x27;enrollment_id&#x27;,
+                    &quot;enrollment_id&quot;,
+                    &#x27;feature_or_field_733g2a4p&#x27;,
+                    &quot;unnamed_feature_csqe9k&quot;,
+                    &#x27;feature_or_field_qbdm6x6z&#x27;,
+                    &quot;unnamed_feature_926hfm&quot;
+                  )
+                  else null
+                end
+              )
+            ) filter(where
+              (case
+                when &quot;ordinality_number_f6863c2f&quot; &gt; 0
+                then named_struct(
+                  &#x27;enrollment_id&#x27;,
+                  &quot;enrollment_id&quot;,
+                  &#x27;feature_or_field_733g2a4p&#x27;,
+                  &quot;unnamed_feature_csqe9k&quot;,
+                  &#x27;feature_or_field_qbdm6x6z&#x27;,
+                  &quot;unnamed_feature_926hfm&quot;
+                )
+                else null
+              end is not null)),
+            &#x27;ASC&#x27;,
+            &#x27;NULLS LAST&#x27;
+          ),
+          named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+        ),
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;enrollment_id&#x27;,
+              cast(null as bigint),
+              &#x27;feature_or_field_733g2a4p&#x27;,
+              cast(null as double),
+              &#x27;feature_or_field_qbdm6x6z&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;extend_2rgr31kn&quot;
+  from cte_3_base_other_key__w0
+  group by
+    &quot;unique_id_f6863c2f&quot;
+), step_enriched__w0 as (
+  select
+    extract_field(
+      &quot;extend_2rgr31kn&quot;,
+      named_struct(&#x27;enrollment_id&#x27;, &#x27;_&#x27;, &#x27;feature_or_field_733g2a4p&#x27;, &#x27;_&#x27;, &#x27;feature_or_field_qbdm6x6z&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;enrollment_id&#x27;, &#x27;_&#x27;, &#x27;grade&#x27;, &#x27;_&#x27;, &#x27;course_id&#x27;, &#x27;_&#x27;)
+    ) as &quot;enriched&quot;,
+    &quot;student_id&quot;
+  from cte_3__w0
+), cte_5__w0 as (
+  select
+    s.&quot;student_id&quot;,
+    case
+      when &quot;enriched&quot; is null
+      then null
+      else make_array(
+        named_struct(
+          &#x27;field_1&#x27;,
+          named_struct(
+            &#x27;feature_or_field_2y3tyr2s&#x27;,
+            case
+              when isnan(
+                cast(case when &quot;_fm_r1&quot; = 0 then null else cast(&quot;_fm_r0&quot; as double) / &quot;_fm_r1&quot; end as double)
+              )
+              or isinf(
+                cast(case when &quot;_fm_r1&quot; = 0 then null else cast(&quot;_fm_r0&quot; as double) / &quot;_fm_r1&quot; end as double)
+              )
+              then cast(featuremesh_raise(
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AGGREGATE_M38P657X[FEATURE_OR_FIELD_2Y3TYR2S]. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(case when &quot;_fm_r1&quot; = 0 then null else cast(&quot;_fm_r0&quot; as double) / &quot;_fm_r1&quot; end as double)
+            end,
+            &#x27;feature_or_field_u23w7dgc&#x27;,
+            cast(null as bigint)
+          )[&#x27;feature_or_field_2y3tyr2s&#x27;]
+        )
+      )
+    end as &quot;unnamed_feature_2tvrzm&quot;
+  from (
+    select
+      *,
+      array_sum(
+        array_transform(
+          &quot;enriched&quot;,
+          (_fm_t) -&gt; cast(case
+            when isnan(cast(_fm_t[&#x27;grade&#x27;] as double)) or isinf(cast(_fm_t[&#x27;grade&#x27;] as double))
+            then cast(featuremesh_raise(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+            ) as double)
+            else cast(_fm_t[&#x27;grade&#x27;] as double)
+          end as double)
+        )
+      ) as &quot;_fm_r0&quot;,
+      array_length(
+        array_filter(
+          &quot;enriched&quot;,
+          (_fm_t) -&gt; (cast(case
+            when isnan(cast(_fm_t[&#x27;grade&#x27;] as double)) or isinf(cast(_fm_t[&#x27;grade&#x27;] as double))
+            then cast(featuremesh_raise(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GRADE. Please check your data or adapt the definition.&#x27;
+            ) as double)
+            else cast(_fm_t[&#x27;grade&#x27;] as double)
+          end as double) is not null)
+        ),
+        1
+      ) as &quot;_fm_r1&quot;
+    from step_enriched__w0
+  ) as s
+)
+select
+  &quot;student_id&quot;,
+  case
+    when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GPA. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else &quot;_fm_shared_1&quot;
+  end as &quot;gpa&quot;
+from (
+  select
+    *,
+    array_element(&quot;unnamed_feature_2tvrzm&quot;, cast(1 as int))[&#x27;field_1&#x27;] as &quot;_fm_shared_1&quot;
+  from cte_5__w0
+) as cte_5__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

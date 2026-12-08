@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recursive (llms/13-sql2fql/recursive.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql2fql · <code>llms/13-sql2fql/recursive.slt</code></p><h1>Recursive</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/recursive.md">https://docs.featuremesh.com/llms/recursive.md</a>. 1 snippets.</p><ul><li><a href="#sql2fql_card_recursive">sql2fql_card_recursive</a>: DuckDB pass, PostgreSQL pass, Trino refused as expected, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="sql2fql_card_recursive"><h2>sql2fql_card_recursive</h2>
+<p class=muted>Id <code>llms/13-sql2fql/recursive.slt#001.sql2fql_card_recursive</code>; tags: sql2fql_recursive, sql2fql_card</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    nodes := ENTITY(),
+    node_id := INPUT(BIGINT#nodes),
+    src := INLINE_COLUMNS(
+        node_id BIGINT#nodes BIND TO node_id,
+        parent_id BIGINT
+        FROM CSV(
+            node_id,parent_id
+            1,NULL
+            2,1
+            3,2
+        )
+    ),
+    parent_id := src[parent_id],
+    walk := ROW(node_id AS start).RECURSE(
+        RETURN node_id := step[node_id]
+        VIA start BIND TO node_id
+        FOLLOW parent_id
+        MAX_LEVEL 8
+    ),
+    root_id := KEY_TO_SCALAR(
+        COALESCE(
+            walk.TRANSFORM(
+                RETURN node_id
+                ORDER BY level DESC
+                LIMIT 1
+            ).UNWRAP_ONE(),
+            node_id
+        )
+    )
+RETURN
+    node_id,
+    root_id
+FOR
+    node_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY node_id
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>NODE_ID <span class=muted>BIGINT</span></th><th>ROOT_ID <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>1</td></tr><tr><td>2</td><td>1</td></tr><tr><td>3</td><td>1</td></tr></table><h4>Alternative 1: on Trino, MySQL <code class=muted>==== trino OR mysql</code> <span class=muted>(here: Trino)</span></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td><td>alternative 1</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_87wxsdyu__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;NODE_ID&quot;)
+), step_node_id__w0 AS (
+  SELECT
+    CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_87wxsdyu__w0
+), step_unnamed_feature_28czbt__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;UNNAMED_FEATURE_28CZBT__start&quot;,
+    &quot;NODE_ID&quot;
+  FROM step_node_id__w0
+), CTE_3__w0 AS (
+  SELECT
+    (
+      WITH RECURSIVE __recurse_cte__w1 AS (
+        SELECT
+          0 AS level,
+          FALSE AS is_cycle,
+          FALSE AS is_max_level,
+          &quot;UNNAMED_FEATURE_28CZBT__start&quot; AS __traversal_key,
+          [&quot;UNNAMED_FEATURE_28CZBT__start&quot;] AS __path,
+          CAST(NULL AS BIGINT) AS &quot;NODE_ID&quot;
+        UNION ALL
+        SELECT
+          R.level + 1 AS level,
+          COALESCE(ARRAY_CONTAINS(R.__path, sf.&quot;PARENT_ID&quot;), FALSE) AS is_cycle,
+          (
+            R.level + 1 &gt;= 8
+          )
+          AND (
+            (sf.&quot;PARENT_ID&quot; IS NOT NULL)
+          )
+          AND NOT COALESCE(ARRAY_CONTAINS(R.__path, sf.&quot;PARENT_ID&quot;), FALSE) AS is_max_level,
+          sf.&quot;PARENT_ID&quot; AS __traversal_key,
+          LIST_APPEND(R.__path, sf.&quot;PARENT_ID&quot;) AS __path,
+          CAST(sf.&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+        FROM __recurse_cte__w1 AS R
+        JOIN (
+          WITH source_external_with_bindings_2n9tsqnt__w2 AS (
+            WITH &quot;_fm_isolated_SRC_QUERY__w3&quot; AS (
+              SELECT
+                *,
+                &quot;parent_id&quot; AS &quot;final_row__parent_id&quot;
+              FROM (
+                SELECT
+                  CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+                  CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;
+                FROM (VALUES
+                  (&#x27;1&#x27;, NULL),
+                  (&#x27;2&#x27;, &#x27;1&#x27;),
+                  (&#x27;3&#x27;, &#x27;2&#x27;)) AS _source(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;)
+              ) AS _wrapped
+            )
+            SELECT
+              &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+              &quot;source_SRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;PARENT_ID&quot;
+            FROM (
+              
+              WITH keys_unnamed_87wxsdyu_2__w4 AS (
+                SELECT
+                  &quot;NODE_ID&quot;
+                FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;NODE_ID&quot;)
+              ), step_node_id_2__w4 AS (
+                SELECT
+                  CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+                FROM keys_unnamed_87wxsdyu_2__w4 AS keys_unnamed_87wxsdyu
+              )
+              SELECT
+                &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+              FROM step_node_id_2__w4 AS step_node_id
+            ) AS &quot;source_UNNAMED_87WXSDYU&quot;
+            LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w3&quot; AS &quot;source_SRC_QUERY&quot;
+              ON &quot;source_SRC_QUERY&quot;.&quot;NODE_ID&quot; = &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot;
+          ), step_node_id_3__w2 AS (
+            SELECT
+              CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+              CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;
+            FROM source_external_with_bindings_2n9tsqnt__w2
+          )
+          SELECT
+            &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+            &quot;PARENT_ID&quot; AS &quot;PARENT_ID&quot;
+          FROM step_node_id_3__w2 AS step_node_id
+        ) AS sf
+          ON R.__traversal_key = sf.&quot;NODE_ID&quot;
+        WHERE
+          COALESCE(R.is_cycle, FALSE) = FALSE AND R.level &lt; 8
+      )
+      SELECT
+        LIST_TRANSFORM(
+          LIST_SORT(
+            ARRAY_AGG(
+              {&#x27;k0&#x27;: level, &#x27;k1&#x27;: __path, &#x27;v&#x27;: {&#x27;level&#x27;: level, &#x27;is_cycle&#x27;: is_cycle, &#x27;is_max_level&#x27;: is_max_level, &#x27;node_id&#x27;: &quot;NODE_ID&quot;}}
+            )
+          ),
+          LAMBDA _fm_e : _fm_e.v
+        )
+      FROM __recurse_cte__w1
+    ) AS &quot;WALK&quot;,
+    &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+  FROM step_unnamed_feature_28czbt__w0
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;NODE_ID&quot;,
+    CASE
+      WHEN &quot;WALK&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_TRANSFORM(
+          LIST_SELECT(
+            &quot;WALK&quot;,
+            LIST_TRANSFORM(
+              LIST_SORT(
+                LIST_TRANSFORM(
+                  &quot;WALK&quot;,
+                  LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: (CAST(_fm_t.&quot;level&quot; AS BIGINT) IS NOT NULL), &#x27;k1&#x27;: CAST(_fm_t.&quot;level&quot; AS BIGINT), &#x27;k2&#x27;: -_fm_i, &#x27;p&#x27;: _fm_i}
+                ),
+                &#x27;DESC&#x27;
+              ),
+              LAMBDA _fm_e : _fm_e.p
+            )
+          ),
+          LAMBDA _fm_t : {&#x27;node_id&#x27;: CAST(_fm_t.&quot;node_id&quot; AS BIGINT)}
+        ),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;UNNAMED_FEATURE_WY68HF&quot;
+  FROM CTE_3__w0 AS s
+), step_root_id__w0 AS (
+  SELECT
+    COALESCE(LIST_ELEMENT(&quot;UNNAMED_FEATURE_WY68HF&quot;, 1).&quot;node_id&quot;, &quot;NODE_ID&quot;) AS &quot;ROOT_ID&quot;,
+    &quot;NODE_ID&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;ROOT_ID&quot; AS &quot;ROOT_ID&quot;
+FROM step_root_id__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_87wxsdyu__w0 AS (
+  SELECT
+    CAST(t_1.&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;NODE_ID&quot;)
+), step_node_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_87wxsdyu__w0
+), step_unnamed_feature_28czbt__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;UNNAMED_FEATURE_28CZBT__start&quot;,
+    &quot;NODE_ID&quot;
+  FROM step_node_id__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS BIGINT) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_28czbt__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS BIGINT)
+  ), __fm_recurse_steps__w1 AS (
+    WITH source_external_with_bindings_2n9tsqnt__w2 AS (
+      WITH &quot;_fm_isolated_SRC_QUERY__w3&quot; AS (
+        SELECT
+          *,
+          &quot;PARENT_ID&quot; AS &quot;final_row__parent_id&quot;
+        FROM (
+          SELECT
+            CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+            CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;
+          FROM (VALUES
+            (&#x27;1&#x27;, NULL),
+            (&#x27;2&#x27;, &#x27;1&#x27;),
+            (&#x27;3&#x27;, &#x27;2&#x27;)) AS _source(&quot;NODE_ID&quot;, &quot;PARENT_ID&quot;)
+        ) AS _wrapped
+      )
+      SELECT
+        &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+        &quot;source_SRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;PARENT_ID&quot;
+      FROM (
+        
+        WITH keys_unnamed_87wxsdyu_2__w4 AS (
+          SELECT
+            CAST(t_2.&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+          FROM (VALUES
+            (CAST(1 AS BIGINT)),
+            (CAST(2 AS BIGINT)),
+            (CAST(3 AS BIGINT))) AS t_2(&quot;NODE_ID&quot;)
+        ), step_node_id_2__w4 AS NOT MATERIALIZED (
+          SELECT
+            CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;
+          FROM keys_unnamed_87wxsdyu_2__w4 AS keys_unnamed_87wxsdyu
+        )
+        SELECT
+          &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+        FROM step_node_id_2__w4 AS step_node_id
+      ) AS &quot;source_UNNAMED_87WXSDYU&quot;
+      LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w3&quot; AS &quot;source_SRC_QUERY&quot;
+        ON &quot;source_SRC_QUERY&quot;.&quot;NODE_ID&quot; = &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot;
+    ), step_node_id_3__w2 AS NOT MATERIALIZED (
+      SELECT
+        CAST(&quot;NODE_ID&quot; AS BIGINT) AS &quot;NODE_ID&quot;,
+        CAST(&quot;PARENT_ID&quot; AS BIGINT) AS &quot;PARENT_ID&quot;
+      FROM source_external_with_bindings_2n9tsqnt__w2
+    )
+    SELECT
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+      &quot;PARENT_ID&quot; AS &quot;PARENT_ID&quot;
+    FROM step_node_id_3__w2 AS step_node_id
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS BIGINT) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS BIGINT) AS &quot;__FM_KEY&quot;,
+      CAST(ARRAY[CAST(&quot;__FM_S0&quot; AS BIGINT)] AS BIGINT[]) AS &quot;__FM_PATH&quot;,
+      CAST(NULL AS BIGINT) AS &quot;__FM_W_NODE_ID&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      R.&quot;__FM_S0&quot;,
+      R.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(COALESCE(
+        CASE
+          WHEN CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) IS NULL
+          THEN NULL
+          ELSE COALESCE(CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) = ANY(
+            R.&quot;__FM_PATH&quot;
+          ), FALSE)
+        END,
+        FALSE
+      ) AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(R.&quot;__FM_LEVEL&quot; + 1 &gt;= 8
+      AND (CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) IS NOT NULL)
+      AND NOT COALESCE(
+        CASE
+          WHEN CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) IS NULL
+          THEN NULL
+          ELSE COALESCE(CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) = ANY(
+            R.&quot;__FM_PATH&quot;
+          ), FALSE)
+        END,
+        FALSE
+      ) AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(sf.&quot;PARENT_ID&quot; AS BIGINT) AS &quot;__FM_KEY&quot;,
+      CAST(ARRAY_CAT(R.&quot;__FM_PATH&quot;, ARRAY[CAST(sf.&quot;PARENT_ID&quot; AS BIGINT)]) AS BIGINT[]) AS &quot;__FM_PATH&quot;,
+      CAST((
+        sf.&quot;NODE_ID&quot;
+      ) AS BIGINT) AS &quot;__FM_W_NODE_ID&quot;
+    FROM __fm_recurse_walk__w1 AS R
+    JOIN __fm_recurse_steps__w1 AS sf
+      ON R.&quot;__FM_KEY&quot; = sf.&quot;NODE_ID&quot;
+    WHERE
+      COALESCE(R.&quot;__FM_IS_CYCLE&quot;, FALSE) = FALSE AND R.&quot;__FM_LEVEL&quot; &lt; 8
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      ARRAY_AGG(
+        JSONB_BUILD_OBJECT(&#x27;level&#x27;, &quot;LEVEL&quot;, &#x27;is_cycle&#x27;, &quot;IS_CYCLE&quot;, &#x27;is_max_level&#x27;, &quot;IS_MAX_LEVEL&quot;, &#x27;node_id&#x27;, &quot;NODE_ID&quot;) ORDER BY &quot;LEVEL&quot; ASC, &quot;__FM_PATH&quot; ASC
+      ) AS &quot;WALK&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_NODE_ID&quot; AS &quot;NODE_ID&quot;,
+        &quot;__FM_PATH&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    p.&quot;NODE_ID&quot;,
+    a.&quot;WALK&quot;
+  FROM step_unnamed_feature_28czbt__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+), CTE_4__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;NODE_ID&quot;,
+    CASE
+      WHEN &quot;WALK&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;node_id&#x27;, CAST(CAST(_fm_t -&gt;&gt; &#x27;node_id&#x27; AS BIGINT) AS BIGINT))
+        FROM UNNEST(&quot;WALK&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+        ORDER BY
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;level&#x27; AS BIGINT) AS BIGINT) DESC NULLS LAST,
+          _fm_o)
+      )[1:CAST(1 AS BIGINT)]
+    END AS &quot;UNNAMED_FEATURE_WY68HF&quot;
+  FROM CTE_3__w0 AS s
+), step_root_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(
+      CAST((
+        &quot;UNNAMED_FEATURE_WY68HF&quot;
+      )[CASE
+        WHEN (
+          1
+        ) &lt; 0
+        THEN (
+          CARDINALITY(&quot;UNNAMED_FEATURE_WY68HF&quot;)
+        ) + (
+          1
+        ) + 1
+        ELSE 1
+      END] -&gt;&gt; &#x27;node_id&#x27; AS BIGINT),
+      &quot;NODE_ID&quot;
+    ) AS &quot;ROOT_ID&quot;,
+    &quot;NODE_ID&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;ROOT_ID&quot; AS &quot;ROOT_ID&quot;
+FROM step_root_id__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_87wxsdyu__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;NODE_ID&quot;
+  ) AS t
+), step_node_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_87wxsdyu__w0.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;
+  FROM keys_unnamed_87wxsdyu__w0
+), step_unnamed_feature_28czbt__w0 AS (
+  SELECT
+    &quot;NODE_ID&quot; AS &quot;UNNAMED_FEATURE_28CZBT__start&quot;,
+    &quot;NODE_ID&quot;
+  FROM step_node_id__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS Nullable(Int64)) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_28czbt__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS Nullable(Int64))
+  ), __fm_recurse_steps__w1 AS (
+    WITH source_external_with_bindings_2n9tsqnt__w2 AS (
+      WITH &quot;_fm_isolated_SRC_QUERY__w3&quot; AS (
+        SELECT
+          *,
+          toNullable(&quot;PARENT_ID&quot;) AS &quot;final_row__parent_id&quot;
+        FROM (
+          SELECT
+            CAST(_source.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;,
+            CAST(_source.&quot;PARENT_ID&quot; AS Nullable(Int64)) AS &quot;PARENT_ID&quot;
+          FROM (
+            SELECT
+              tupleElement(_fm_t, 1) AS &quot;NODE_ID&quot;,
+              tupleElement(_fm_t, 2) AS &quot;PARENT_ID&quot;
+            FROM (
+              SELECT
+                arrayJoin([tuple(&#x27;1&#x27;, NULL), tuple(&#x27;2&#x27;, &#x27;1&#x27;), tuple(&#x27;3&#x27;, &#x27;2&#x27;)]) AS _fm_t
+            )
+          ) AS _source
+        ) AS _wrapped
+      )
+      SELECT
+        &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot; AS &quot;NODE_ID&quot;, /*  */
+        &quot;source_SRC_QUERY&quot;.&quot;final_row__parent_id&quot; AS &quot;PARENT_ID&quot;
+      FROM (
+        
+        WITH keys_unnamed_87wxsdyu_2__w4 AS (
+          SELECT
+            &quot;NODE_ID&quot;
+          FROM (
+            SELECT
+              arrayJoin(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ) AS &quot;NODE_ID&quot;
+          ) AS t
+        ), step_node_id_2__w4 AS (
+          SELECT
+            CAST(keys_unnamed_87wxsdyu.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;
+          FROM keys_unnamed_87wxsdyu_2__w4 AS keys_unnamed_87wxsdyu
+        )
+        SELECT
+          &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;
+        FROM step_node_id_2__w4 AS step_node_id
+      ) AS &quot;source_UNNAMED_87WXSDYU&quot;
+      LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w3&quot; AS &quot;source_SRC_QUERY&quot;
+        ON &quot;source_SRC_QUERY&quot;.&quot;NODE_ID&quot; = &quot;source_UNNAMED_87WXSDYU&quot;.&quot;NODE_ID&quot;
+    ), step_node_id_3__w2 AS (
+      SELECT
+        CAST(source_external_with_bindings_2n9tsqnt__w2.&quot;NODE_ID&quot; AS Nullable(Int64)) AS &quot;NODE_ID&quot;,
+        CAST(source_external_with_bindings_2n9tsqnt__w2.&quot;PARENT_ID&quot; AS Nullable(Int64)) AS &quot;PARENT_ID&quot;
+      FROM source_external_with_bindings_2n9tsqnt__w2
+    )
+    SELECT
+      &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+      &quot;PARENT_ID&quot; AS &quot;PARENT_ID&quot;
+    FROM step_node_id_3__w2 AS step_node_id
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS Nullable(Int64)) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS Nullable(Int64)) AS &quot;__FM_KEY&quot;,
+      CAST([CAST(&quot;__FM_S0&quot; AS Nullable(Int64))], &#x27;Array(Nullable(Int64))&#x27;) AS &quot;__FM_PATH&quot;,
+      CAST(NULL AS Nullable(Int64)) AS &quot;__FM_W_NODE_ID&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      R.&quot;__FM_S0&quot;,
+      R.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(COALESCE(
+        CASE
+          WHEN isNull(R.&quot;__FM_PATH&quot;)
+          THEN NULL
+          ELSE has(
+            CAST(
+              R.&quot;__FM_PATH&quot;,
+              replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            CAST(sf.&quot;PARENT_ID&quot; AS Nullable(Int64))
+          )
+        END,
+        FALSE
+      ) AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(R.&quot;__FM_LEVEL&quot; + 1 &gt;= 8
+      AND (CAST(sf.&quot;PARENT_ID&quot; AS Nullable(Int64)) IS NOT NULL)
+      AND NOT COALESCE(
+        CASE
+          WHEN isNull(R.&quot;__FM_PATH&quot;)
+          THEN NULL
+          ELSE has(
+            CAST(
+              R.&quot;__FM_PATH&quot;,
+              replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            CAST(sf.&quot;PARENT_ID&quot; AS Nullable(Int64))
+          )
+        END,
+        FALSE
+      ) AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(sf.&quot;PARENT_ID&quot; AS Nullable(Int64)) AS &quot;__FM_KEY&quot;,
+      CAST(
+        CASE
+          WHEN isNull(R.&quot;__FM_PATH&quot;)
+          THEN NULL
+          ELSE arrayPushBack(
+            CAST(
+              R.&quot;__FM_PATH&quot;,
+              replaceRegexpOne(toTypeName(R.&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            CAST(sf.&quot;PARENT_ID&quot; AS Nullable(Int64))
+          )
+        END,
+        &#x27;Array(Nullable(Int64))&#x27;
+      ) AS &quot;__FM_PATH&quot;,
+      CAST((
+        sf.&quot;NODE_ID&quot;
+      ) AS Nullable(Int64)) AS &quot;__FM_W_NODE_ID&quot;
+    FROM __fm_recurse_walk__w1 AS R
+    JOIN __fm_recurse_steps__w1 AS sf
+      ON R.&quot;__FM_KEY&quot; = sf.&quot;NODE_ID&quot;
+    WHERE
+      COALESCE(R.&quot;__FM_IS_CYCLE&quot;, FALSE) = FALSE AND R.&quot;__FM_LEVEL&quot; &lt; 8
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7),
+            tupleElement(_fm_p, 8),
+            tupleElement(_fm_p, 9),
+            tupleElement(_fm_p, 10),
+            tupleElement(_fm_p, 11),
+            tupleElement(_fm_p, 12),
+            tupleElement(_fm_p, 13),
+            tupleElement(_fm_p, 14),
+            tupleElement(_fm_p, 15),
+            tupleElement(_fm_p, 16),
+            tupleElement(_fm_p, 17),
+            tupleElement(_fm_p, 18),
+            tupleElement(_fm_p, 19),
+            tupleElement(_fm_p, 20),
+            tupleElement(_fm_p, 21),
+            tupleElement(_fm_p, 22),
+            tupleElement(_fm_p, 23)
+          ),
+          groupArray(
+            tuple(
+              tuple(
+                &quot;LEVEL&quot; AS &quot;level&quot;,
+                &quot;IS_CYCLE&quot; AS &quot;is_cycle&quot;,
+                &quot;IS_MAX_LEVEL&quot; AS &quot;is_max_level&quot;,
+                &quot;NODE_ID&quot; AS &quot;node_id&quot;
+              ),
+              isNull(&quot;LEVEL&quot;),
+              &quot;LEVEL&quot;,
+              isNull(&quot;__FM_PATH&quot; IS NULL),
+              &quot;__FM_PATH&quot; IS NULL,
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  1
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                1
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  2
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                2
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  3
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                3
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  4
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                4
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  5
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                5
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  6
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                6
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  7
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                7
+              ),
+              isNull(
+                arrayElementOrNull(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  ),
+                  8
+                )
+              ),
+              arrayElementOrNull(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                ),
+                8
+              ),
+              isNull(
+                LENGTH(
+                  CAST(
+                    &quot;__FM_PATH&quot;,
+                    replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              ),
+              LENGTH(
+                CAST(
+                  &quot;__FM_PATH&quot;,
+                  replaceRegexpOne(toTypeName(&quot;__FM_PATH&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              )
+            )
+          )
+        )
+      ) AS &quot;WALK&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_NODE_ID&quot; AS &quot;NODE_ID&quot;,
+        &quot;__FM_PATH&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    p.&quot;NODE_ID&quot;,
+    a.&quot;WALK&quot;
+  FROM step_unnamed_feature_28czbt__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot;)), 0) * 0 = ifNull(cityHash64(toString(a.&quot;__FM_S0&quot;)), 0) * 0
+    AND CAST(p.&quot;UNNAMED_FEATURE_28CZBT__start&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;NODE_ID&quot;,
+    CASE
+      WHEN &quot;WALK&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;WALK&quot;)
+        THEN NULL
+        ELSE arraySlice(
+          arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.node_id AS Nullable(Int64))) AS Nullable(Tuple(&quot;node_id&quot; Nullable(Int64)))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.level AS Nullable(Int64)) IS NULL,
+                indexOf(
+                  arrayReverseSort(
+                    arrayDistinct(
+                      arrayMap(
+                        _fm_d -&gt; CAST(_fm_d.level AS Nullable(Int64)),
+                        CAST(&quot;WALK&quot;, replaceRegexpOne(toTypeName(&quot;WALK&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                      )
+                    )
+                  ),
+                  CAST(_fm_t.level AS Nullable(Int64))
+                ),
+                _fm_i
+              ),
+              CAST(&quot;WALK&quot;, replaceRegexpOne(toTypeName(&quot;WALK&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+              arrayEnumerate(CAST(&quot;WALK&quot;, replaceRegexpOne(toTypeName(&quot;WALK&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+            )
+          ),
+          1,
+          CAST(1 AS Nullable(Int64))
+        )
+      END
+    END AS &quot;UNNAMED_FEATURE_WY68HF&quot;
+  FROM CTE_3__w0 AS s
+), step_root_id__w0 AS (
+  SELECT
+    COALESCE(
+      CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_WY68HF&quot;)
+        THEN NULL
+        ELSE arrayElementOrNull(
+          CAST(
+            &quot;UNNAMED_FEATURE_WY68HF&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_WY68HF&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          ),
+          1
+        )
+      END.node_id,
+      &quot;NODE_ID&quot;
+    ) AS &quot;ROOT_ID&quot;,
+    &quot;NODE_ID&quot;
+  FROM CTE_4__w0
+)
+SELECT
+  &quot;NODE_ID&quot; AS &quot;NODE_ID&quot;,
+  &quot;ROOT_ID&quot; AS &quot;ROOT_ID&quot;
+FROM step_root_id__w0
+ORDER BY
+  &quot;NODE_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with recursive &quot;_fm_isolated_src_query__w4&quot; as (
+  select
+    *,
+    &quot;parent_id&quot; as &quot;final_row__parent_id&quot;
+  from (
+    select
+      cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;,
+      cast(&quot;parent_id&quot; as bigint) as &quot;parent_id&quot;
+    from (values
+      (&#x27;1&#x27;, null),
+      (&#x27;2&#x27;, &#x27;1&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;)) as _source(&quot;node_id&quot;, &quot;parent_id&quot;)
+  ) as _wrapped
+), keys_unnamed_87wxsdyu_2__w5 as (
+  select
+    &quot;node_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;node_id&quot;
+  ) as t_1
+), keys_unnamed_87wxsdyu__w0 as (
+  select
+    &quot;node_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;node_id&quot;
+  ) as t_2
+), step_node_id_2__w5 as (
+  select
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;
+  from keys_unnamed_87wxsdyu_2__w5 as keys_unnamed_87wxsdyu
+), step_node_id__w0 as (
+  select
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;
+  from keys_unnamed_87wxsdyu__w0
+), source_external_with_bindings_2n9tsqnt__w3 as (
+  select
+    &quot;source_unnamed_87wxsdyu&quot;.&quot;node_id&quot; as &quot;node_id&quot;, /*  */
+    &quot;source_src_query&quot;.&quot;final_row__parent_id&quot; as &quot;parent_id&quot;
+  from (
+    select
+      &quot;node_id&quot; as &quot;node_id&quot;
+    from step_node_id_2__w5 as step_node_id
+  ) as &quot;source_unnamed_87wxsdyu&quot;
+  left join &quot;_fm_isolated_src_query__w4&quot; as &quot;source_src_query&quot;
+    on &quot;source_src_query&quot;.&quot;node_id&quot; = &quot;source_unnamed_87wxsdyu&quot;.&quot;node_id&quot;
+), step_unnamed_feature_28czbt__w0 as (
+  select
+    named_struct(&#x27;start&#x27;, &quot;node_id&quot;) as &quot;unnamed_feature_28czbt&quot;,
+    &quot;node_id&quot;
+  from step_node_id__w0
+), step_node_id_3__w3 as (
+  select
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;,
+    cast(&quot;parent_id&quot; as bigint) as &quot;parent_id&quot;
+  from source_external_with_bindings_2n9tsqnt__w3
+), __fm_recurse_seeds__w1 as (
+  select
+    cast(extract_field(p.&quot;unnamed_feature_28czbt&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s0&quot;
+  from step_unnamed_feature_28czbt__w0 as p
+  group by
+    cast(extract_field(p.&quot;unnamed_feature_28czbt&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint)
+), __fm_recurse_steps__w1 as (
+  select
+    &quot;node_id&quot; as &quot;node_id&quot;,
+    &quot;parent_id&quot; as &quot;parent_id&quot;
+  from step_node_id_3__w3 as step_node_id
+), __fm_recurse_walk__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    cast(0 as bigint) as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(false as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(&quot;__fm_s0&quot; as bigint) as &quot;__fm_key&quot;,
+    cast(make_array(cast(&quot;__fm_s0&quot; as bigint)) as array&lt;bigint&gt;) as &quot;__fm_path&quot;,
+    cast(null as bigint) as &quot;__fm_w_node_id&quot;
+  from __fm_recurse_seeds__w1
+  union all
+  select
+    r.&quot;__fm_s0&quot;,
+    r.&quot;__fm_level&quot; + 1 as &quot;__fm_level&quot;,
+    cast(coalesce(
+      case
+        when cast(sf.&quot;parent_id&quot; as bigint) is null
+        then null
+        else array_contains(r.&quot;__fm_path&quot;, cast(sf.&quot;parent_id&quot; as bigint))
+      end,
+      false
+    ) as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(r.&quot;__fm_level&quot; + 1 &gt;= 8
+    and (cast(sf.&quot;parent_id&quot; as bigint) is not null)
+    and not coalesce(
+      case
+        when cast(sf.&quot;parent_id&quot; as bigint) is null
+        then null
+        else array_contains(r.&quot;__fm_path&quot;, cast(sf.&quot;parent_id&quot; as bigint))
+      end,
+      false
+    ) as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(sf.&quot;parent_id&quot; as bigint) as &quot;__fm_key&quot;,
+    cast(array_cat(r.&quot;__fm_path&quot;, make_array(cast(sf.&quot;parent_id&quot; as bigint))) as array&lt;bigint&gt;) as &quot;__fm_path&quot;,
+    cast((
+      sf.&quot;node_id&quot;
+    ) as bigint) as &quot;__fm_w_node_id&quot;
+  from __fm_recurse_walk__w1 as r
+  join __fm_recurse_steps__w1 as sf
+    on r.&quot;__fm_key&quot; = sf.&quot;node_id&quot;
+  where
+    (coalesce(r.&quot;__fm_is_cycle&quot;, false) = false) and r.&quot;__fm_level&quot; &lt; 8
+), __fm_recurse_arrays__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;level&quot;,
+            &#x27;k1_0&#x27;,
+            &quot;__fm_path&quot; is null,
+            &#x27;k2_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 1),
+            &#x27;k3_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 2),
+            &#x27;k4_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 3),
+            &#x27;k5_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 4),
+            &#x27;k6_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 5),
+            &#x27;k7_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 6),
+            &#x27;k8_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 7),
+            &#x27;k9_0&#x27;,
+            array_element(&quot;__fm_path&quot;, 8),
+            &#x27;k10_0&#x27;,
+            array_length(&quot;__fm_path&quot;, 1),
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;level&#x27;, &quot;level&quot;, &#x27;is_cycle&#x27;, &quot;is_cycle&quot;, &#x27;is_max_level&#x27;, &quot;is_max_level&quot;, &#x27;node_id&#x27;, &quot;node_id&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;walk&quot;
+  from (
+    select
+      &quot;__fm_s0&quot;,
+      &quot;__fm_level&quot; as &quot;level&quot;,
+      &quot;__fm_is_cycle&quot; as &quot;is_cycle&quot;,
+      &quot;__fm_is_max_level&quot; as &quot;is_max_level&quot;,
+      &quot;__fm_w_node_id&quot; as &quot;node_id&quot;,
+      &quot;__fm_path&quot;
+    from __fm_recurse_walk__w1
+  ) as __fm_rows
+  group by
+    &quot;__fm_s0&quot;
+), cte_3__w0 as (
+  select
+    p.&quot;node_id&quot;,
+    a.&quot;walk&quot;
+  from step_unnamed_feature_28czbt__w0 as p
+  left join __fm_recurse_arrays__w1 as a
+    on (cast(extract_field(p.&quot;unnamed_feature_28czbt&quot;, named_struct(&#x27;start&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s0&quot;)
+), cte_source_unnamed_feature_wy68hf__w0 as (
+  select
+    &quot;xouter_node_id&quot; as &quot;xouter_node_id&quot;,
+    &quot;st&quot;[&#x27;level&#x27;] as &quot;level&quot;,
+    &quot;st&quot;[&#x27;is_cycle&#x27;] as &quot;is_cycle&quot;,
+    &quot;st&quot;[&#x27;is_max_level&#x27;] as &quot;is_max_level&quot;,
+    &quot;st&quot;[&#x27;node_id&#x27;] as &quot;node_id&quot;,
+    row_number() over () as &quot;_xord&quot;
+  from (
+    select
+      _source_keys.&quot;node_id&quot; as &quot;xouter_node_id&quot;,
+      unnest(_source_keys.&quot;walk&quot;) as &quot;st&quot;
+    from (
+      select
+        &quot;node_id&quot; as &quot;node_id&quot;,
+        first_value(&quot;walk&quot;) ignore nulls as &quot;walk&quot;
+      from cte_3__w0
+      group by
+        &quot;node_id&quot;
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w2 as (
+  select
+    t2.&quot;xouter_node_id&quot; as &quot;xouter_node_id&quot;,
+    t2.&quot;level&quot; as &quot;level&quot;,
+    t2.&quot;is_cycle&quot; as &quot;is_cycle&quot;,
+    t2.&quot;is_max_level&quot; as &quot;is_max_level&quot;,
+    t2.&quot;node_id&quot; as &quot;node_id&quot;,
+    t2.&quot;_xord&quot; as &quot;_xord&quot;
+  from (
+    select
+      &quot;xouter_node_id&quot;,
+      &quot;level&quot;,
+      &quot;is_cycle&quot;,
+      &quot;is_max_level&quot;,
+      &quot;node_id&quot;,
+      &quot;_xord&quot;
+    from cte_source_unnamed_feature_wy68hf__w0
+  ) as t2
+), step_is_cycle__w2 as (
+  select
+    cast(&quot;is_cycle&quot; as boolean) as &quot;is_cycle&quot;,
+    cast(&quot;is_max_level&quot; as boolean) as &quot;is_max_level&quot;,
+    cast(&quot;level&quot; as bigint) as &quot;level&quot;,
+    cast(&quot;node_id&quot; as bigint) as &quot;node_id&quot;,
+    cast(&quot;xouter_node_id&quot; as bigint) as &quot;xouter_node_id&quot;,
+    cast(&quot;_xord&quot; as bigint) as &quot;_xord&quot;
+  from keys_source_import__w2
+), cte_4_transformation__w0 as (
+  select
+    &quot;node_id&quot; as &quot;node_id&quot;,
+    &quot;xouter_node_id&quot; as &quot;xouter_node_id&quot;,
+    &quot;level&quot; as &quot;level&quot;,
+    &quot;_xord&quot; as &quot;_xord&quot;
+  from step_is_cycle__w2
+  order by
+    &quot;level&quot; desc nulls last
+), cte_4_packing__w0 as (
+  select
+    &quot;xouter_node_id&quot;,
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(&#x27;k0_1&#x27;, &quot;level&quot;, &#x27;k1_1&#x27;, -(
+              &quot;_xord&quot;
+            ), &#x27;v_1&#x27;, named_struct(&#x27;node_id&#x27;, &quot;node_id&quot;))
+          ),
+          &#x27;DESC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(cast(1 as bigint) as int)
+    ) as &quot;unnamed_feature_wy68hf&quot;
+  from cte_4_transformation__w0
+  group by
+    &quot;xouter_node_id&quot;
+), cte_4__w0 as (
+  select
+    s.&quot;node_id&quot;,
+    case
+      when s.&quot;walk&quot; is null
+      then null
+      else coalesce(
+        p.&quot;unnamed_feature_wy68hf&quot;,
+        array_slice(make_array(named_struct(&#x27;node_id&#x27;, cast(null as bigint))), 1, 0)
+      )
+    end as &quot;unnamed_feature_wy68hf&quot;
+  from cte_3__w0 as s
+  left join cte_4_packing__w0 as p
+    on p.&quot;xouter_node_id&quot; = s.&quot;node_id&quot;
+), step_root_id__w0 as (
+  select
+    coalesce(array_element(&quot;unnamed_feature_wy68hf&quot;, cast(1 as int))[&#x27;node_id&#x27;], &quot;node_id&quot;) as &quot;root_id&quot;,
+    &quot;node_id&quot;
+  from cte_4__w0
+)
+select
+  &quot;node_id&quot; as &quot;node_id&quot;,
+  &quot;root_id&quot; as &quot;root_id&quot;
+from step_root_id__w0
+order by
+  &quot;node_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

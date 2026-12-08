@@ -1,0 +1,1246 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dual fk (llms/5-cross_entity_patterns/dual_fk.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/dual_fk.slt</code></p><h1>Dual fk</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/dual_fk.md">https://docs.featuremesh.com/llms/dual_fk.md</a>. 2 snippets.</p><ul><li><a href="#help_dual_fk_lookup">help_dual_fk_lookup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_dual_fk_aggregate">help_dual_fk_aggregate</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_dual_fk_lookup"><h2>help_dual_fk_lookup</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/dual_fk.slt#001.help_dual_fk_lookup</code>; tags: dual_fk, two_fk_same_entity, origin_destination</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    airports := ENTITY(),
+    flights := ENTITY(),
+    airport_id := INPUT(BIGINT#airports),
+    flight_id := INPUT(BIGINT#flights),
+    dim := INLINE_COLUMNS(
+        airport_id BIGINT#airports BIND TO airport_id,
+        city VARCHAR
+        FROM CSV(
+            airport_id,city
+            100,London
+            101,Paris
+            102,Madrid
+        )
+    ),
+    fct := INLINE_COLUMNS(
+        flight_id BIGINT#flights BIND TO flight_id,
+        flight_origin_id BIGINT#airports,
+        flight_dest_id BIGINT#airports
+        FROM CSV(
+            flight_id,flight_origin_id,flight_dest_id
+            200,100,101
+            201,100,102
+        )
+    ),
+    airport_city := dim[city],
+    origin_city := RELATED(airport_city VIA fct[flight_origin_id]),
+    dest_city := RELATED(airport_city VIA fct[flight_dest_id])
+RETURN
+    flight_id,
+    origin_city,
+    dest_city
+FOR
+    flight_id := BIND_VALUES(ARRAY(200, 201))
+;</pre>
+<h3>Expected result</h3><table><tr><th>FLIGHT_ID <span class=muted>BIGINT</span></th><th>ORIGIN_CITY <span class=muted>VARCHAR</span></th><th>DEST_CITY <span class=muted>VARCHAR</span></th></tr><tr><td>200</td><td>London</td><td>Paris</td></tr><tr><td>201</td><td>London</td><td>Madrid</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;city&quot; AS &quot;final_row__city&quot;
+  FROM (
+    SELECT
+      CAST(&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+      CAST(&quot;CITY&quot; AS TEXT) AS &quot;CITY&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;London&#x27;),
+      (&#x27;101&#x27;, &#x27;Paris&#x27;),
+      (&#x27;102&#x27;, &#x27;Madrid&#x27;)) AS _source_2(&quot;AIRPORT_ID&quot;, &quot;CITY&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FCT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;flight_origin_id&quot; AS &quot;final_row__flight_origin_id&quot;,
+    &quot;flight_dest_id&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2gnmhbkn__w4 AS (
+  SELECT
+    &quot;FLIGHT_ID&quot;
+  FROM UNNEST(CAST([CAST(200 AS BIGINT), CAST(201 AS BIGINT)] AS BIGINT[])) AS t(&quot;FLIGHT_ID&quot;)
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS TEXT) AS &quot;ORIGIN_CITY&quot;
+  FROM keys_unnamed_2gnmhbkn__w4
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w1&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_3__w0 AS (
+  SELECT
+    CAST(CTE_2__w0.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(CTE_2__w0.&quot;ORIGIN_CITY&quot; AS TEXT) AS &quot;ORIGIN_CITY&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS TEXT) AS &quot;DEST_CITY&quot;
+  FROM CTE_2__w0
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CTE_2__w0.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;,
+  &quot;ORIGIN_CITY&quot; AS &quot;ORIGIN_CITY&quot;,
+  &quot;DEST_CITY&quot; AS &quot;DEST_CITY&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;CITY&quot; AS &quot;final_row__city&quot;
+  FROM (
+    SELECT
+      CAST(&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+      CAST(&quot;CITY&quot; AS VARCHAR) AS &quot;CITY&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;London&#x27;),
+      (&#x27;101&#x27;, &#x27;Paris&#x27;),
+      (&#x27;102&#x27;, &#x27;Madrid&#x27;)) AS _source_2(&quot;AIRPORT_ID&quot;, &quot;CITY&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FCT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;FLIGHT_ORIGIN_ID&quot; AS &quot;final_row__flight_origin_id&quot;,
+    &quot;FLIGHT_DEST_ID&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2gnmhbkn__w4 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;
+  FROM (VALUES
+    (CAST(200 AS BIGINT)),
+    (CAST(201 AS BIGINT))) AS &quot;t&quot;(&quot;FLIGHT_ID&quot;)
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS VARCHAR) AS &quot;ORIGIN_CITY&quot;
+  FROM keys_unnamed_2gnmhbkn__w4
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w1&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(CTE_2__w0.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(CTE_2__w0.&quot;ORIGIN_CITY&quot; AS VARCHAR) AS &quot;ORIGIN_CITY&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS VARCHAR) AS &quot;DEST_CITY&quot;
+  FROM CTE_2__w0
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CTE_2__w0.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;,
+  &quot;ORIGIN_CITY&quot; AS &quot;ORIGIN_CITY&quot;,
+  &quot;DEST_CITY&quot; AS &quot;DEST_CITY&quot;
+FROM CTE_3__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;city&quot; AS &quot;final_row__city&quot;
+  FROM (
+    SELECT
+      CAST(&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+      CAST(&quot;CITY&quot; AS VARCHAR) AS &quot;CITY&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;London&#x27;),
+      (&#x27;101&#x27;, &#x27;Paris&#x27;),
+      (&#x27;102&#x27;, &#x27;Madrid&#x27;)) AS _source_2(&quot;AIRPORT_ID&quot;, &quot;CITY&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FCT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;flight_origin_id&quot; AS &quot;final_row__flight_origin_id&quot;,
+    &quot;flight_dest_id&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2gnmhbkn__w4 AS (
+  SELECT
+    &quot;FLIGHT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(200 AS BIGINT), CAST(201 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FLIGHT_ID&quot;)
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS VARCHAR) AS &quot;ORIGIN_CITY&quot;
+  FROM keys_unnamed_2gnmhbkn__w4
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w1&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = CAST(keys_unnamed_2gnmhbkn__w4.&quot;FLIGHT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_3__w0 AS (
+  SELECT
+    CAST(CTE_2__w0.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+    CAST(CTE_2__w0.&quot;ORIGIN_CITY&quot; AS VARCHAR) AS &quot;ORIGIN_CITY&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS VARCHAR) AS &quot;DEST_CITY&quot;
+  FROM CTE_2__w0
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CTE_2__w0.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;,
+  &quot;ORIGIN_CITY&quot; AS &quot;ORIGIN_CITY&quot;,
+  &quot;DEST_CITY&quot; AS &quot;DEST_CITY&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CITY&quot;) AS &quot;final_row__city&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;AIRPORT_ID&quot; AS Nullable(Int64)) AS &quot;AIRPORT_ID&quot;,
+      CAST(_source_2.&quot;CITY&quot; AS Nullable(String)) AS &quot;CITY&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;AIRPORT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CITY&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;100&#x27;, &#x27;London&#x27;), tuple(&#x27;101&#x27;, &#x27;Paris&#x27;), tuple(&#x27;102&#x27;, &#x27;Madrid&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FCT_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;FLIGHT_ORIGIN_ID&quot;) AS &quot;final_row__flight_origin_id&quot;,
+    toNullable(&quot;FLIGHT_DEST_ID&quot;) AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;,
+      CAST(_source_1.&quot;FLIGHT_ORIGIN_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(_source_1.&quot;FLIGHT_DEST_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;FLIGHT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;FLIGHT_DEST_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;), tuple(&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(t.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;,
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS Nullable(String)) AS &quot;ORIGIN_CITY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(200 AS Nullable(Int64)), CAST(201 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;FLIGHT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w1&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = CAST(t.&quot;FLIGHT_ID&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS Nullable(Int64))
+), CTE_3__w0 AS (
+  SELECT
+    CAST(CTE_2__w0.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;,
+    CAST(CTE_2__w0.&quot;ORIGIN_CITY&quot; AS Nullable(String)) AS &quot;ORIGIN_CITY&quot;,
+    CAST(&quot;source_DIM_QUERY&quot;.&quot;final_row__city&quot; AS Nullable(String)) AS &quot;DEST_CITY&quot;
+  FROM CTE_2__w0
+  LEFT JOIN &quot;_fm_isolated_DIM_QUERY__w5&quot; AS &quot;source_DIM_QUERY&quot;
+    ON &quot;source_DIM_QUERY&quot;.&quot;AIRPORT_ID&quot; = CTE_2__w0.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;,
+  &quot;ORIGIN_CITY&quot; AS &quot;ORIGIN_CITY&quot;,
+  &quot;DEST_CITY&quot; AS &quot;DEST_CITY&quot;
+FROM CTE_3__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_query__w5&quot; as (
+  select
+    *,
+    &quot;city&quot; as &quot;final_row__city&quot;
+  from (
+    select
+      cast(&quot;airport_id&quot; as bigint) as &quot;airport_id&quot;,
+      cast(&quot;city&quot; as varchar) as &quot;city&quot;
+    from (values
+      (&#x27;100&#x27;, &#x27;London&#x27;),
+      (&#x27;101&#x27;, &#x27;Paris&#x27;),
+      (&#x27;102&#x27;, &#x27;Madrid&#x27;)) as _source_1(&quot;airport_id&quot;, &quot;city&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fct_query__w1&quot; as (
+  select
+    *,
+    &quot;flight_origin_id&quot; as &quot;final_row__flight_origin_id&quot;,
+    &quot;flight_dest_id&quot; as &quot;final_row__flight_dest_id&quot;
+  from (
+    select
+      cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+      cast(&quot;flight_origin_id&quot; as bigint) as &quot;flight_origin_id&quot;,
+      cast(&quot;flight_dest_id&quot; as bigint) as &quot;flight_dest_id&quot;
+    from (values
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;)) as _source_3(&quot;flight_id&quot;, &quot;flight_origin_id&quot;, &quot;flight_dest_id&quot;)
+  ) as _wrapped_3
+), keys_unnamed_2gnmhbkn__w4 as (
+  select
+    &quot;flight_id&quot;
+  from (
+    select
+      unnest(make_array(cast(200 as bigint), cast(201 as bigint))) as &quot;flight_id&quot;
+  ) as t
+), step_flight_id__w4 as (
+  select
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;
+  from keys_unnamed_2gnmhbkn__w4
+), source_external_with_bindings_yg8mmajf__w0 as (
+  select
+    &quot;source_unnamed_2gnmhbkn&quot;.&quot;flight_id&quot; as &quot;flight_id&quot;, /*  */
+    &quot;source_fct_query&quot;.&quot;final_row__flight_origin_id&quot; as &quot;unnamed_feature_71fqmm&quot;,
+    &quot;source_fct_query&quot;.&quot;final_row__flight_dest_id&quot; as &quot;unnamed_feature_ujedz9&quot;
+  from (
+    select
+      &quot;flight_id&quot; as &quot;flight_id&quot;
+    from step_flight_id__w4
+  ) as &quot;source_unnamed_2gnmhbkn&quot;
+  left join &quot;_fm_isolated_fct_query__w1&quot; as &quot;source_fct_query&quot;
+    on &quot;source_fct_query&quot;.&quot;flight_id&quot; = &quot;source_unnamed_2gnmhbkn&quot;.&quot;flight_id&quot;
+), step_flight_id__w0 as (
+  select
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+    cast(&quot;unnamed_feature_71fqmm&quot; as bigint) as &quot;unnamed_feature_71fqmm&quot;,
+    cast(&quot;unnamed_feature_ujedz9&quot; as bigint) as &quot;unnamed_feature_ujedz9&quot;
+  from source_external_with_bindings_yg8mmajf__w0
+), source_external_with_bindings_9ps4epvd__w2 as (
+  select
+    &quot;source_dim_query&quot;.&quot;final_row__city&quot; as &quot;airport_city&quot;, /*  */
+    source_sql_overwrite_1.&quot;flight_id&quot; as &quot;flight_id&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+    source_sql_overwrite_1.&quot;airport_id&quot; as &quot;airport_id&quot;
+  from (
+    select
+      t2_1.&quot;flight_id&quot; as &quot;flight_id&quot;,
+      t2_1.&quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+      t2_1.&quot;airport_id&quot; as &quot;airport_id&quot;
+    from (
+      select
+        step_flight_id__w0.&quot;flight_id&quot;,
+        step_flight_id__w0.&quot;unnamed_feature_ujedz9&quot;,
+        step_flight_id__w0.&quot;unnamed_feature_71fqmm&quot; as &quot;airport_id&quot;
+      from step_flight_id__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_dim_query__w5&quot; as &quot;source_dim_query&quot;
+    on &quot;source_dim_query&quot;.&quot;airport_id&quot; = source_sql_overwrite_1.&quot;airport_id&quot;
+), step_airport_city__w2 as (
+  select
+    cast(&quot;airport_city&quot; as varchar) as &quot;airport_city&quot;,
+    cast(&quot;airport_id&quot; as bigint) as &quot;airport_id&quot;,
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+    cast(&quot;unnamed_feature_ujedz9&quot; as bigint) as &quot;unnamed_feature_ujedz9&quot;
+  from source_external_with_bindings_9ps4epvd__w2
+), cte_2_base_related__w0 as (
+  select
+    &quot;flight_id&quot; as &quot;flight_id&quot;,
+    &quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+    &quot;airport_id&quot; as &quot;airport_id&quot;,
+    &quot;airport_city&quot; as &quot;airport_city&quot;
+  from step_airport_city__w2
+), cte_2__w0 as (
+  select
+    cte_2_base_related__w0.&quot;flight_id&quot; as &quot;flight_id&quot;,
+    cte_2_base_related__w0.&quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+    cte_2_base_related__w0.&quot;airport_city&quot; as &quot;origin_city&quot;
+  from cte_2_base_related__w0
+), source_external_with_bindings_vrj3rp4d__w3 as (
+  select
+    &quot;source_dim_query&quot;.&quot;final_row__city&quot; as &quot;airport_city&quot;, /*  */
+    source_sql_overwrite_2.&quot;flight_id&quot; as &quot;flight_id&quot;,
+    source_sql_overwrite_2.&quot;origin_city&quot; as &quot;origin_city&quot;,
+    source_sql_overwrite_2.&quot;airport_id&quot; as &quot;airport_id&quot;
+  from (
+    select
+      t2_2.&quot;flight_id&quot; as &quot;flight_id&quot;,
+      t2_2.&quot;origin_city&quot; as &quot;origin_city&quot;,
+      t2_2.&quot;airport_id&quot; as &quot;airport_id&quot;
+    from (
+      select
+        cte_2__w0.&quot;flight_id&quot;,
+        cte_2__w0.&quot;origin_city&quot;,
+        cte_2__w0.&quot;unnamed_feature_ujedz9&quot; as &quot;airport_id&quot;
+      from cte_2__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_dim_query__w5&quot; as &quot;source_dim_query&quot;
+    on &quot;source_dim_query&quot;.&quot;airport_id&quot; = source_sql_overwrite_2.&quot;airport_id&quot;
+), step_airport_city__w3 as (
+  select
+    cast(&quot;airport_city&quot; as varchar) as &quot;airport_city&quot;,
+    cast(&quot;airport_id&quot; as bigint) as &quot;airport_id&quot;,
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+    cast(&quot;origin_city&quot; as varchar) as &quot;origin_city&quot;
+  from source_external_with_bindings_vrj3rp4d__w3
+), cte_3_base_related__w0 as (
+  select
+    &quot;flight_id&quot; as &quot;flight_id&quot;,
+    &quot;origin_city&quot; as &quot;origin_city&quot;,
+    &quot;airport_id&quot; as &quot;airport_id&quot;,
+    &quot;airport_city&quot; as &quot;airport_city&quot;
+  from step_airport_city__w3
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;flight_id&quot; as &quot;flight_id&quot;,
+    cte_3_base_related__w0.&quot;origin_city&quot; as &quot;origin_city&quot;,
+    cte_3_base_related__w0.&quot;airport_city&quot; as &quot;dest_city&quot;
+  from cte_3_base_related__w0
+)
+select
+  &quot;flight_id&quot; as &quot;flight_id&quot;,
+  &quot;origin_city&quot; as &quot;origin_city&quot;,
+  &quot;dest_city&quot; as &quot;dest_city&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_dual_fk_aggregate"><h2>help_dual_fk_aggregate</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/dual_fk.slt#002.help_dual_fk_aggregate</code>; tags: dual_fk, related_aggregation, bidirectional_relationship</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    airports := ENTITY(),
+    flights := ENTITY(),
+    airport_id := INPUT(BIGINT#airports),
+    flight_id := INPUT(BIGINT#flights),
+    fct := INLINE_COLUMNS(
+        flight_id BIGINT#flights BIND TO flight_id,
+        flight_origin_id BIGINT#airports,
+        flight_dest_id BIGINT#airports
+        FROM CSV(
+            flight_id,flight_origin_id,flight_dest_id
+            200,100,101
+            201,100,102
+            202,101,102
+        )
+    ),
+    num_dep := airport_id.RELATED(COUNT() GROUP BY (fct[flight_origin_id])),
+    num_arr := airport_id.RELATED(COUNT() GROUP BY (fct[flight_dest_id])),
+    total := COALESCE(num_dep, 0) + COALESCE(num_arr, 0)
+RETURN
+    airport_id,
+    num_dep,
+    num_arr,
+    total
+FOR
+    airport_id := BIND_VALUES(ARRAY(100, 101, 102)),
+    NESTED flight_id := BIND_VALUES(ARRAY(200, 201, 202))
+;</pre>
+<h3>Expected result</h3><table><tr><th>AIRPORT_ID <span class=muted>BIGINT</span></th><th>NUM_DEP <span class=muted>BIGINT</span></th><th>NUM_ARR <span class=muted>BIGINT</span></th><th>TOTAL <span class=muted>BIGINT</span></th></tr><tr><td>100</td><td>2</td><td>0</td><td>2</td></tr><tr><td>101</td><td>1</td><td>1</td><td>2</td></tr><tr><td>102</td><td>0</td><td>2</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;flight_origin_id&quot; AS &quot;final_row__flight_origin_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FCT_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;flight_dest_id&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_2(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_vqrrm9ad__w5 AS (
+  SELECT
+    &quot;FLIGHT_ID&quot;
+  FROM UNNEST(CAST([CAST(200 AS BIGINT), CAST(201 AS BIGINT), CAST(202 AS BIGINT)] AS BIGINT[])) AS t(&quot;FLIGHT_ID&quot;)
+), keys_unnamed_2fpxz8d7__w0 AS (
+  SELECT
+    &quot;AIRPORT_ID&quot;
+  FROM UNNEST(CAST([CAST(100 AS BIGINT), CAST(101 AS BIGINT), CAST(102 AS BIGINT)] AS BIGINT[])) AS t(&quot;AIRPORT_ID&quot;)
+), step_flight_id__w5 AS (
+  SELECT
+    CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;
+  FROM keys_unnamed_vqrrm9ad__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_VQRRM9AD_1
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w3&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_1.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5 AS step_flight_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_VQRRM9AD_2
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w4&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_2.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot; AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot; AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot; AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot; AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2S8PGW&quot;, 0)
+    END AS &quot;NUM_DEP&quot;
+  FROM keys_unnamed_2fpxz8d7__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_71FQMM&quot;
+), step_total__w0 AS (
+  SELECT
+    CAST(COALESCE(prev.&quot;NUM_DEP&quot;, CAST(0 AS BIGINT)) + COALESCE(
+      (
+        CASE
+          WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+        END
+      ),
+      CAST(0 AS BIGINT)
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    prev.&quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+    (
+      CASE
+        WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+      END
+    ) AS &quot;NUM_ARR&quot;,
+    prev.&quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;AIRPORT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+  &quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;,
+  &quot;NUM_ARR&quot; AS &quot;NUM_ARR&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;FLIGHT_ORIGIN_ID&quot; AS &quot;final_row__flight_origin_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FCT_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;FLIGHT_DEST_ID&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_2(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_vqrrm9ad__w5 AS (
+  SELECT
+    CAST(t_2.&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;
+  FROM (VALUES
+    (CAST(200 AS BIGINT)),
+    (CAST(201 AS BIGINT)),
+    (CAST(202 AS BIGINT))) AS t_2(&quot;FLIGHT_ID&quot;)
+), keys_unnamed_2fpxz8d7__w0 AS (
+  SELECT
+    CAST(t_1.&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;
+  FROM (VALUES
+    (CAST(100 AS BIGINT)),
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT))) AS t_1(&quot;AIRPORT_ID&quot;)
+), step_flight_id__w5 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;
+  FROM keys_unnamed_vqrrm9ad__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_VQRRM9AD_1
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w3&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_1.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5 AS step_flight_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_VQRRM9AD_2
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w4&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_2.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT)
+), CTE_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot; AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot; AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2__w1
+), CTE_3_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot; AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot; AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2S8PGW&quot;, 0)
+    END AS &quot;NUM_DEP&quot;
+  FROM keys_unnamed_2fpxz8d7__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_71FQMM&quot;
+), step_total__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(COALESCE(prev.&quot;NUM_DEP&quot;, CAST(0 AS BIGINT)) + COALESCE(
+      (
+        CASE
+          WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+        END
+      ),
+      CAST(0 AS BIGINT)
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    prev.&quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+    (
+      CASE
+        WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+      END
+    ) AS &quot;NUM_ARR&quot;,
+    prev.&quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;AIRPORT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+  &quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;,
+  &quot;NUM_ARR&quot; AS &quot;NUM_ARR&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;flight_origin_id&quot; AS &quot;final_row__flight_origin_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_1(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FCT_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;flight_dest_id&quot; AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;,
+      CAST(&quot;FLIGHT_ORIGIN_ID&quot; AS BIGINT) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(&quot;FLIGHT_DEST_ID&quot; AS BIGINT) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (VALUES
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) AS _source_2(&quot;FLIGHT_ID&quot;, &quot;FLIGHT_ORIGIN_ID&quot;, &quot;FLIGHT_DEST_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_vqrrm9ad__w5 AS (
+  SELECT
+    &quot;FLIGHT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(200 AS BIGINT), CAST(201 AS BIGINT), CAST(202 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FLIGHT_ID&quot;)
+), keys_unnamed_2fpxz8d7__w0 AS (
+  SELECT
+    &quot;AIRPORT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(100 AS BIGINT), CAST(101 AS BIGINT), CAST(102 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;AIRPORT_ID&quot;)
+), step_flight_id__w5 AS (
+  SELECT
+    CAST(&quot;FLIGHT_ID&quot; AS BIGINT) AS &quot;FLIGHT_ID&quot;
+  FROM keys_unnamed_vqrrm9ad__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_VQRRM9AD_1
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w3&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_1.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS BIGINT)
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5 AS step_flight_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_VQRRM9AD_2
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w4&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_2.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS BIGINT)
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot; AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot; AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot; AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot; AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) AS &quot;AIRPORT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2S8PGW&quot;, 0)
+    END AS &quot;NUM_DEP&quot;
+  FROM keys_unnamed_2fpxz8d7__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_71FQMM&quot;
+), step_total__w0 AS (
+  SELECT
+    CAST(COALESCE(prev.&quot;NUM_DEP&quot;, CAST(0 AS BIGINT)) + COALESCE(
+      (
+        CASE
+          WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+        END
+      ),
+      CAST(0 AS BIGINT)
+    ) AS BIGINT) AS &quot;TOTAL&quot;,
+    prev.&quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+    (
+      CASE
+        WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+      END
+    ) AS &quot;NUM_ARR&quot;,
+    prev.&quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;AIRPORT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+  &quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;,
+  &quot;NUM_ARR&quot; AS &quot;NUM_ARR&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;FLIGHT_ORIGIN_ID&quot;) AS &quot;final_row__flight_origin_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;,
+      CAST(_source_1.&quot;FLIGHT_ORIGIN_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(_source_1.&quot;FLIGHT_DEST_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;FLIGHT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;FLIGHT_DEST_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+              tuple(&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+              tuple(&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FCT_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;FLIGHT_DEST_ID&quot;) AS &quot;final_row__flight_dest_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;,
+      CAST(_source_2.&quot;FLIGHT_ORIGIN_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+      CAST(_source_2.&quot;FLIGHT_DEST_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_DEST_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;FLIGHT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;FLIGHT_ORIGIN_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;FLIGHT_DEST_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+              tuple(&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+              tuple(&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_vqrrm9ad__w5 AS (
+  SELECT
+    &quot;FLIGHT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(200 AS Nullable(Int64)),
+          CAST(201 AS Nullable(Int64)),
+          CAST(202 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FLIGHT_ID&quot;
+  ) AS t_1
+), keys_unnamed_2fpxz8d7__w0 AS (
+  SELECT
+    &quot;AIRPORT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(100 AS Nullable(Int64)),
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;AIRPORT_ID&quot;
+  ) AS t
+), step_flight_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_vqrrm9ad__w5.&quot;FLIGHT_ID&quot; AS Nullable(Int64)) AS &quot;FLIGHT_ID&quot;
+  FROM keys_unnamed_vqrrm9ad__w5
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_VQRRM9AD_1
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w3&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_1.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_origin_id&quot; AS Nullable(Int64))
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FLIGHT_ID&quot; AS &quot;FLIGHT_ID&quot;
+      FROM step_flight_id__w5 AS step_flight_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_VQRRM9AD_2
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w4&quot; AS &quot;source_FCT_QUERY&quot;
+    ON &quot;source_FCT_QUERY&quot;.&quot;FLIGHT_ID&quot; = source_UNNAMED_VQRRM9AD_2.&quot;FLIGHT_ID&quot;
+  GROUP BY
+    CAST(&quot;source_FCT_QUERY&quot;.&quot;final_row__flight_dest_id&quot; AS Nullable(Int64))
+), CTE_2__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_71FQMM&quot; AS &quot;UNNAMED_FEATURE_71FQMM&quot;,
+    &quot;UNNAMED_FEATURE_2S8PGW&quot; AS &quot;UNNAMED_FEATURE_2S8PGW&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_2__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_UJEDZ9&quot; AS &quot;UNNAMED_FEATURE_UJEDZ9&quot;,
+    &quot;UNNAMED_FEATURE_2ZYU1W&quot; AS &quot;UNNAMED_FEATURE_2ZYU1W&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS Nullable(Int64)) AS &quot;AIRPORT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2S8PGW&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;NUM_DEP&quot;
+  FROM keys_unnamed_2fpxz8d7__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2fpxz8d7__w0.&quot;AIRPORT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_71FQMM&quot;
+), step_total__w0 AS (
+  SELECT
+    CAST(COALESCE(prev.&quot;NUM_DEP&quot;, CAST(0 AS Nullable(Int64))) + CASE
+      WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+      THEN CAST(0 AS Nullable(Int64))
+      ELSE COALESCE(
+        CASE
+          WHEN base_agg.&quot;__fm_matched&quot;
+          THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+          ELSE 0
+        END,
+        CAST(0 AS Nullable(Int64))
+      )
+    END AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+    prev.&quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+    (
+      CASE
+        WHEN prev.&quot;AIRPORT_ID&quot; IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN base_agg.&quot;__fm_matched&quot;
+          THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2ZYU1W&quot;, 0)
+          ELSE 0
+        END
+      END
+    ) AS &quot;NUM_ARR&quot;,
+    prev.&quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;AIRPORT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_UJEDZ9&quot;
+)
+SELECT
+  &quot;AIRPORT_ID&quot; AS &quot;AIRPORT_ID&quot;,
+  &quot;NUM_DEP&quot; AS &quot;NUM_DEP&quot;,
+  &quot;NUM_ARR&quot; AS &quot;NUM_ARR&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;
+FROM step_total__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fct_query__w3&quot; as (
+  select
+    *,
+    &quot;flight_origin_id&quot; as &quot;final_row__flight_origin_id&quot;
+  from (
+    select
+      cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+      cast(&quot;flight_origin_id&quot; as bigint) as &quot;flight_origin_id&quot;,
+      cast(&quot;flight_dest_id&quot; as bigint) as &quot;flight_dest_id&quot;
+    from (values
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) as _source_1(&quot;flight_id&quot;, &quot;flight_origin_id&quot;, &quot;flight_dest_id&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fct_query__w4&quot; as (
+  select
+    *,
+    &quot;flight_dest_id&quot; as &quot;final_row__flight_dest_id&quot;
+  from (
+    select
+      cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+      cast(&quot;flight_origin_id&quot; as bigint) as &quot;flight_origin_id&quot;,
+      cast(&quot;flight_dest_id&quot; as bigint) as &quot;flight_dest_id&quot;
+    from (values
+      (&#x27;200&#x27;, &#x27;100&#x27;, &#x27;101&#x27;),
+      (&#x27;201&#x27;, &#x27;100&#x27;, &#x27;102&#x27;),
+      (&#x27;202&#x27;, &#x27;101&#x27;, &#x27;102&#x27;)) as _source_2(&quot;flight_id&quot;, &quot;flight_origin_id&quot;, &quot;flight_dest_id&quot;)
+  ) as _wrapped_2
+), keys_unnamed_vqrrm9ad__w5 as (
+  select
+    &quot;flight_id&quot;
+  from (
+    select
+      unnest(make_array(cast(200 as bigint), cast(201 as bigint), cast(202 as bigint))) as &quot;flight_id&quot;
+  ) as t_1
+), keys_unnamed_2fpxz8d7__w0 as (
+  select
+    &quot;airport_id&quot;
+  from (
+    select
+      unnest(make_array(cast(100 as bigint), cast(101 as bigint), cast(102 as bigint))) as &quot;airport_id&quot;
+  ) as t_3
+), step_flight_id__w5 as (
+  select
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;
+  from keys_unnamed_vqrrm9ad__w5
+), step_airport_id__w0 as (
+  select
+    cast(&quot;airport_id&quot; as bigint) as &quot;airport_id&quot;
+  from keys_unnamed_2fpxz8d7__w0
+), source_external_with_bindings_2bwhuttt__w1 as (
+  select
+    source_unnamed_vqrrm9ad_1.&quot;flight_id&quot; as &quot;flight_id&quot;, /*  */
+    &quot;source_fct_query&quot;.&quot;final_row__flight_origin_id&quot; as &quot;unnamed_feature_71fqmm&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;flight_id&quot; as &quot;flight_id&quot;
+      from step_flight_id__w5
+    ) as _distinct_keys_1
+  ) as source_unnamed_vqrrm9ad_1
+  left join &quot;_fm_isolated_fct_query__w3&quot; as &quot;source_fct_query&quot;
+    on &quot;source_fct_query&quot;.&quot;flight_id&quot; = source_unnamed_vqrrm9ad_1.&quot;flight_id&quot;
+), source_external_with_bindings_nc31t61c__w2 as (
+  select
+    source_unnamed_vqrrm9ad_2.&quot;flight_id&quot; as &quot;flight_id&quot;, /*  */
+    &quot;source_fct_query&quot;.&quot;final_row__flight_dest_id&quot; as &quot;unnamed_feature_ujedz9&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;flight_id&quot; as &quot;flight_id&quot;
+      from step_flight_id__w5 as step_flight_id__w6
+    ) as _distinct_keys_2
+  ) as source_unnamed_vqrrm9ad_2
+  left join &quot;_fm_isolated_fct_query__w4&quot; as &quot;source_fct_query&quot;
+    on &quot;source_fct_query&quot;.&quot;flight_id&quot; = source_unnamed_vqrrm9ad_2.&quot;flight_id&quot;
+), step_flight_id__w1 as (
+  select
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+    cast(&quot;unnamed_feature_71fqmm&quot; as bigint) as &quot;unnamed_feature_71fqmm&quot;
+  from source_external_with_bindings_2bwhuttt__w1
+), step_flight_id__w2 as (
+  select
+    cast(&quot;flight_id&quot; as bigint) as &quot;flight_id&quot;,
+    cast(&quot;unnamed_feature_ujedz9&quot; as bigint) as &quot;unnamed_feature_ujedz9&quot;
+  from source_external_with_bindings_nc31t61c__w2
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_71fqmm&quot; as &quot;unnamed_feature_71fqmm&quot;,
+    cast(count(*) as bigint) as &quot;unnamed_feature_2s8pgw&quot;
+  from step_flight_id__w1
+  group by
+    &quot;unnamed_feature_71fqmm&quot;
+), cte_2_aggregation__w2 as (
+  select
+    &quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+    cast(count(*) as bigint) as &quot;unnamed_feature_2zyu1w&quot;
+  from step_flight_id__w2
+  group by
+    &quot;unnamed_feature_ujedz9&quot;
+), cte_2__w1 as (
+  select
+    &quot;unnamed_feature_71fqmm&quot;,
+    &quot;unnamed_feature_2s8pgw&quot;
+  from cte_2_aggregation__w1
+), cte_2__w2 as (
+  select
+    &quot;unnamed_feature_ujedz9&quot;,
+    &quot;unnamed_feature_2zyu1w&quot;
+  from cte_2_aggregation__w2
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_71fqmm&quot; as &quot;unnamed_feature_71fqmm&quot;,
+    &quot;unnamed_feature_2s8pgw&quot; as &quot;unnamed_feature_2s8pgw&quot;
+  from cte_2__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_ujedz9&quot; as &quot;unnamed_feature_ujedz9&quot;,
+    &quot;unnamed_feature_2zyu1w&quot; as &quot;unnamed_feature_2zyu1w&quot;
+  from cte_2__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;airport_id&quot; as &quot;airport_id&quot;,
+    case
+      when prev.&quot;airport_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2s8pgw&quot;, 0)
+    end as &quot;num_dep&quot;
+  from step_airport_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;airport_id&quot; = base_agg.&quot;unnamed_feature_71fqmm&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;airport_id&quot; as &quot;airport_id&quot;,
+    prev.&quot;num_dep&quot; as &quot;num_dep&quot;,
+    case
+      when prev.&quot;airport_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2zyu1w&quot;, 0)
+    end as &quot;num_arr&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;airport_id&quot; = base_agg.&quot;unnamed_feature_ujedz9&quot;
+), step_total__w0 as (
+  select
+    cast(coalesce(&quot;num_dep&quot;, cast(0 as bigint)) + coalesce(&quot;num_arr&quot;, cast(0 as bigint)) as bigint) as &quot;total&quot;,
+    &quot;airport_id&quot;,
+    &quot;num_arr&quot;,
+    &quot;num_dep&quot;
+  from cte_3__w0
+)
+select
+  &quot;airport_id&quot; as &quot;airport_id&quot;,
+  &quot;num_dep&quot; as &quot;num_dep&quot;,
+  &quot;num_arr&quot; as &quot;num_arr&quot;,
+  &quot;total&quot; as &quot;total&quot;
+from step_total__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

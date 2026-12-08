@@ -1,0 +1,1190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set ops (llms/13-sql2fql/set_ops.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql2fql · <code>llms/13-sql2fql/set_ops.slt</code></p><h1>Set ops</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/set_ops.md">https://docs.featuremesh.com/llms/set_ops.md</a>. 1 snippets.</p><ul><li><a href="#sql2fql_card_label_bind">sql2fql_card_label_bind</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="sql2fql_card_label_bind"><h2>sql2fql_card_label_bind</h2>
+<p class=muted>Id <code>llms/13-sql2fql/set_ops.slt#001.sql2fql_card_label_bind</code>; tags: sql2fql_set_ops, sql2fql_presentation, sql2fql_card</p>
+<p>Gates:</p><pre>skipif postgres/risingwave AND exclude-bugs: RisingWave 3.1 cannot unnest this correlated subquery over UNNEST (&#x27;Subquery cannot be unnested&#x27;), like ROW_AT_TIME&#x27;s ORDER BY ... LIMIT 1 (parked 2026-11-30, risingwave_backend.md)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    label := INPUT(VARCHAR),
+    o := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT,
+        amount BIGINT,
+        region VARCHAR,
+        status VARCHAR
+        FROM CSV(
+            id,customer_id,amount,region,status
+            10,1,100,EU,paid
+            11,1,50,US,open
+            12,2,20,EU,paid
+            13,3,5,EU,open
+        )
+    ),
+    nd_pairs := COUNT(DISTINCT ROW(o[customer_id] AS c, o[region] AS r))
+    GROUP BY (label),
+    n_star := COUNT() GROUP BY (label),
+    rollup_amount := SUM(o[amount])
+    FILTER (WHERE label = &#x27;ALL&#x27; OR o[region] = label)
+    GROUP BY (label),
+    paid_set := ARRAY_AGG(DISTINCT o[customer_id])
+    FILTER (WHERE o[status] = &#x27;paid&#x27;)
+    GROUP BY (label),
+    open_set := ARRAY_AGG(DISTINCT o[customer_id])
+    FILTER (WHERE o[status] = &#x27;open&#x27;)
+    GROUP BY (label),
+    paid_except_open := ARRAY_SORT(ARRAY_EXCEPT(paid_set, open_set)),
+    paid_intersect_open := ARRAY_SORT(ARRAY_INTERSECT(paid_set, open_set))
+RETURN
+    label,
+    nd_pairs,
+    n_star,
+    rollup_amount,
+    paid_except_open,
+    paid_intersect_open
+FOR CROSS
+    order_id := BIND_VALUES(ARRAY(10, 11, 12, 13)),
+    label := BIND_VALUES(ARRAY(&#x27;ALL&#x27;, &#x27;EU&#x27;, &#x27;US&#x27;))
+ORDER BY label
+;</pre>
+<h3>Expected result</h3><table><tr><th>LABEL <span class=muted>VARCHAR</span></th><th>ND_PAIRS <span class=muted>BIGINT</span></th><th>N_STAR <span class=muted>BIGINT</span></th><th>ROLLUP_AMOUNT <span class=muted>BIGINT</span></th><th>PAID_EXCEPT_OPEN <span class=muted>ARRAY</span></th><th>PAID_INTERSECT_OPEN <span class=muted>ARRAY</span></th></tr><tr><td>ALL</td><td>4</td><td>4</td><td>175</td><td>[2]</td><td>[1]</td></tr><tr><td>EU</td><td>4</td><td>4</td><td>125</td><td>[2]</td><td>[1]</td></tr><tr><td>US</td><td>4</td><td>4</td><td>50</td><td>[2]</td><td>[1]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;status&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;STATUS&quot; AS TEXT) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;US&#x27;, &#x27;open&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;5&#x27;, &#x27;EU&#x27;, &#x27;open&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;REGION&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_hkvfky8r__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_gg34n2zk__w3 AS (
+  SELECT
+    &quot;LABEL&quot;
+  FROM UNNEST(CAST([&#x27;ALL&#x27;, &#x27;EU&#x27;, &#x27;US&#x27;] AS TEXT[])) AS t(&quot;LABEL&quot;)
+), step_label__w3 AS (
+  SELECT
+    CAST(&quot;LABEL&quot; AS TEXT) AS &quot;LABEL&quot;
+  FROM keys_unnamed_gg34n2zk__w3
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT) AS &quot;LABEL&quot;,
+    CAST(COUNT(
+      DISTINCT {&#x27;c&#x27;: CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT), &#x27;r&#x27;: CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS TEXT)}
+    ) AS BIGINT) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    COALESCE(
+      ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS TEXT) = &#x27;open&#x27;),
+      CAST([] AS BIGINT[])
+    ) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    COALESCE(
+      ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS TEXT) = &#x27;paid&#x27;),
+      CAST([] AS BIGINT[])
+    ) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    COALESCE(
+      TRY_CAST(SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+        (
+          CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT) = &#x27;ALL&#x27;
+          OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS TEXT) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT)
+        )) AS BIGINT),
+      CASE
+        WHEN (SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+          (
+            CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT) = &#x27;ALL&#x27;
+            OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS TEXT) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT)
+          )) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ROLLUP_AMOUNT. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM keys_unnamed_hkvfky8r__w2
+  CROSS JOIN (
+    SELECT
+      &quot;LABEL&quot; AS &quot;LABEL&quot;
+    FROM step_label__w3
+  ) AS &quot;source_UNNAMED_GG34N2ZK&quot;
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;source_O_QUERY&quot;
+    ON &quot;source_O_QUERY&quot;.&quot;ID&quot; = CAST(keys_unnamed_hkvfky8r__w2.&quot;ORDER_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS TEXT)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM CTE_2_aggregation__w0
+), step_nd_pairs__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS BIGINT) AS &quot;ND_PAIRS&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS BIGINT) AS &quot;N_STAR&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[]) AS &quot;PAID_SET&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS BIGINT) AS &quot;ROLLUP_AMOUNT&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM CTE_2__w0
+), step_unnamed_feature_258vy7__w0 AS (
+  SELECT
+    LIST_FILTER(
+      &quot;PAID_SET&quot;,
+      LAMBDA _fm_x, _fm_i : CASE
+        WHEN _fm_x IS NULL
+        THEN _fm_i = ARRAY_POSITION(LIST_TRANSFORM(&quot;PAID_SET&quot;, LAMBDA _fm_y : _fm_y IS NULL), TRUE)
+        ELSE _fm_i = ARRAY_POSITION(&quot;PAID_SET&quot;, _fm_x)
+      END
+      AND (
+        _fm_x IS NULL
+        OR NOT ARRAY_CONTAINS(
+          LIST_FILTER(
+            CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]),
+            LAMBDA _fm_e : (_fm_e IS NOT NULL)
+          ),
+          _fm_x
+        )
+      )
+    ) AS &quot;UNNAMED_FEATURE_258VY7&quot;,
+    CASE
+      WHEN &quot;PAID_SET&quot; IS NULL
+      OR CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE LIST_FILTER(
+        COALESCE(&quot;PAID_SET&quot;, CAST([] AS BIGINT[])),
+        LAMBDA _fm_x, _fm_i : CASE
+          WHEN _fm_x IS NULL
+          THEN _fm_i = ARRAY_POSITION(
+            LIST_TRANSFORM(COALESCE(&quot;PAID_SET&quot;, CAST([] AS BIGINT[])), LAMBDA _fm_y : _fm_y IS NULL),
+            TRUE
+          )
+          ELSE _fm_i = ARRAY_POSITION(COALESCE(&quot;PAID_SET&quot;, CAST([] AS BIGINT[])), _fm_x)
+        END
+        AND (
+          (_fm_x IS NOT NULL)
+          AND CASE
+            WHEN _fm_x IS NULL
+            THEN (ARRAY_POSITION(
+              LIST_TRANSFORM(
+                COALESCE(
+                  CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]),
+                  CAST([] AS BIGINT[])
+                ),
+                LAMBDA _fm_y : _fm_y IS NULL
+              ),
+              TRUE
+            ) IS NOT NULL)
+            ELSE ARRAY_CONTAINS(
+              COALESCE(
+                CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]),
+                CAST([] AS BIGINT[])
+              ),
+              _fm_x
+            )
+          END
+        )
+      )
+    END AS &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;ND_PAIRS&quot;,
+    &quot;N_STAR&quot;,
+    &quot;PAID_SET&quot;,
+    &quot;ROLLUP_AMOUNT&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM step_nd_pairs__w0
+), step_paid_except_open__w0 AS (
+  SELECT
+    LIST_SORT(&quot;UNNAMED_FEATURE_258VY7&quot;) AS &quot;PAID_EXCEPT_OPEN&quot;,
+    LIST_SORT(&quot;UNNAMED_FEATURE_BE3ANS&quot;) AS &quot;PAID_INTERSECT_OPEN&quot;,
+    &quot;UNNAMED_FEATURE_258VY7&quot;,
+    &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;ND_PAIRS&quot;,
+    &quot;N_STAR&quot;,
+    &quot;PAID_SET&quot;,
+    &quot;ROLLUP_AMOUNT&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM step_unnamed_feature_258vy7__w0
+)
+SELECT
+  &quot;LABEL&quot; AS &quot;LABEL&quot;,
+  &quot;ND_PAIRS&quot; AS &quot;ND_PAIRS&quot;,
+  &quot;N_STAR&quot; AS &quot;N_STAR&quot;,
+  &quot;ROLLUP_AMOUNT&quot; AS &quot;ROLLUP_AMOUNT&quot;,
+  &quot;PAID_EXCEPT_OPEN&quot; AS &quot;PAID_EXCEPT_OPEN&quot;,
+  &quot;PAID_INTERSECT_OPEN&quot; AS &quot;PAID_INTERSECT_OPEN&quot;
+FROM step_paid_except_open__w0
+ORDER BY
+  &quot;LABEL&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;REGION&quot; AS &quot;final_row__region&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;STATUS&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;US&#x27;, &#x27;open&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;5&#x27;, &#x27;EU&#x27;, &#x27;open&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;REGION&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_hkvfky8r__w2 AS (
+  SELECT
+    CAST(t_1.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT))) AS t_1(&quot;ORDER_ID&quot;)
+), keys_unnamed_gg34n2zk__w3 AS (
+  SELECT
+    CAST(t_2.&quot;LABEL&quot; AS VARCHAR) AS &quot;LABEL&quot;
+  FROM (VALUES
+    (&#x27;ALL&#x27;),
+    (&#x27;EU&#x27;),
+    (&#x27;US&#x27;)) AS t_2(&quot;LABEL&quot;)
+), step_label__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;LABEL&quot; AS VARCHAR) AS &quot;LABEL&quot;
+  FROM keys_unnamed_gg34n2zk__w3
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) AS &quot;LABEL&quot;,
+    CAST(COUNT(
+      DISTINCT JSONB_BUILD_OBJECT(
+        &#x27;c&#x27;,
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT),
+        &#x27;r&#x27;,
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR)
+      )
+    ) AS BIGINT) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    COALESCE(
+      ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) = &#x27;open&#x27;),
+      CAST(ARRAY[] AS BIGINT[])
+    ) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    COALESCE(
+      ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+        CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) = &#x27;paid&#x27;),
+      CAST(ARRAY[] AS BIGINT[])
+    ) AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+          (
+            CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+            OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+          )) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+          (
+            CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+            OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+          )) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ROLLUP_AMOUNT. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+            )) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) FILTER(WHERE
+          (
+            CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+            OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+          ))
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM keys_unnamed_hkvfky8r__w2
+  CROSS JOIN (
+    SELECT
+      &quot;LABEL&quot; AS &quot;LABEL&quot;
+    FROM step_label__w3
+  ) AS &quot;source_UNNAMED_GG34N2ZK&quot;
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;source_O_QUERY&quot;
+    ON &quot;source_O_QUERY&quot;.&quot;ID&quot; = CAST(keys_unnamed_hkvfky8r__w2.&quot;ORDER_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM CTE_2_aggregation__w0
+), step_nd_pairs__w0 AS MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS BIGINT) AS &quot;ND_PAIRS&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS BIGINT) AS &quot;N_STAR&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS BIGINT) AS &quot;ROLLUP_AMOUNT&quot;,
+    CASE
+      WHEN CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[]) IS NULL
+      OR CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_u._fm_e
+      FROM UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[])) WITH ORDINALITY AS _fm_u(_fm_e, _fm_o)
+      WHERE
+        _fm_u._fm_e IS NULL
+        OR NOT _fm_u._fm_e IN (
+          SELECT
+            _fm_v._fm_f
+          FROM UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[])) AS _fm_v(_fm_f)
+          WHERE
+            _fm_v._fm_f IS NOT NULL
+        )
+      GROUP BY
+        _fm_u._fm_e
+      ORDER BY
+        MIN(_fm_u._fm_o))
+    END AS &quot;UNNAMED_FEATURE_258VY7&quot;,
+    CASE
+      WHEN CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[]) IS NULL
+      OR CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN ARRAY(SELECT
+          _fm_u._fm_e
+        FROM UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[])) WITH ORDINALITY AS _fm_u(_fm_e, _fm_o)
+        WHERE
+          _fm_u._fm_e IS NOT NULL
+          AND _fm_u._fm_e IN (
+            SELECT
+              UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]))
+          )
+        ORDER BY
+          _fm_u._fm_o) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_u._fm_e
+        FROM UNNEST(ARRAY(SELECT
+          _fm_u._fm_e
+        FROM UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS BIGINT[])) WITH ORDINALITY AS _fm_u(_fm_e, _fm_o)
+        WHERE
+          _fm_u._fm_e IS NOT NULL
+          AND _fm_u._fm_e IN (
+            SELECT
+              UNNEST(CAST(&quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS BIGINT[]))
+          )
+        ORDER BY
+          _fm_u._fm_o)) WITH ORDINALITY AS _fm_u(_fm_e, _fm_o)
+        GROUP BY
+          _fm_u._fm_e
+        ORDER BY
+          MIN(_fm_u._fm_o))
+      END
+    END AS &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM CTE_2__w0
+), step_paid_except_open__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_258VY7&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_u._fm_e
+      FROM UNNEST(&quot;UNNAMED_FEATURE_258VY7&quot;) AS _fm_u(_fm_e)
+      ORDER BY
+        _fm_u._fm_e)
+    END AS &quot;PAID_EXCEPT_OPEN&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_BE3ANS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        _fm_u._fm_e
+      FROM UNNEST(&quot;UNNAMED_FEATURE_BE3ANS&quot;) AS _fm_u(_fm_e)
+      ORDER BY
+        _fm_u._fm_e)
+    END AS &quot;PAID_INTERSECT_OPEN&quot;,
+    &quot;ND_PAIRS&quot;,
+    &quot;N_STAR&quot;,
+    &quot;ROLLUP_AMOUNT&quot;,
+    &quot;UNNAMED_FEATURE_258VY7&quot;,
+    &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_gracs6p2&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_22ku1a71&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_ka3c4rn8&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_9xjzccjx&quot;,
+    &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot; AS &quot;AGGREGATE_2Y98GFXB__feature_or_field_npkk97rx&quot;
+  FROM step_nd_pairs__w0
+)
+SELECT
+  &quot;LABEL&quot; AS &quot;LABEL&quot;,
+  &quot;ND_PAIRS&quot; AS &quot;ND_PAIRS&quot;,
+  &quot;N_STAR&quot; AS &quot;N_STAR&quot;,
+  &quot;ROLLUP_AMOUNT&quot; AS &quot;ROLLUP_AMOUNT&quot;,
+  &quot;PAID_EXCEPT_OPEN&quot; AS &quot;PAID_EXCEPT_OPEN&quot;,
+  &quot;PAID_INTERSECT_OPEN&quot; AS &quot;PAID_INTERSECT_OPEN&quot;
+FROM step_paid_except_open__w0
+ORDER BY
+  &quot;LABEL&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;status&quot; AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;US&#x27;, &#x27;open&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;5&#x27;, &#x27;EU&#x27;, &#x27;open&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;REGION&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped
+), keys_unnamed_hkvfky8r__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_gg34n2zk__w3 AS (
+  SELECT
+    &quot;LABEL&quot;
+  FROM UNNEST(CAST(ARRAY[&#x27;ALL&#x27;, &#x27;EU&#x27;, &#x27;US&#x27;] AS ARRAY(VARCHAR))) AS t(&quot;LABEL&quot;)
+), step_label__w3 AS (
+  SELECT
+    CAST(&quot;LABEL&quot; AS VARCHAR) AS &quot;LABEL&quot;
+  FROM keys_unnamed_gg34n2zk__w3
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) AS &quot;LABEL&quot;,
+    CAST(ROW(
+      CAST(COUNT(
+        DISTINCT CAST(ROW(
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT),
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR)
+        ) AS ROW(c BIGINT, r VARCHAR))
+      ) AS BIGINT),
+      CAST(COUNT(*) AS BIGINT),
+      COALESCE(
+        ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) = &#x27;open&#x27;),
+        CAST(ARRAY[] AS ARRAY(BIGINT))
+      ),
+      COALESCE(
+        ARRAY_AGG(DISTINCT CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)) FILTER(WHERE
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS VARCHAR) = &#x27;paid&#x27;),
+        CAST(ARRAY[] AS ARRAY(BIGINT))
+      ),
+      CASE
+        WHEN NOT (
+          SUM(CAST(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+            )) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ROLLUP_AMOUNT. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+                OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+              )) &gt;= -9223372036854775808
+            AND SUM(CAST(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+                OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+              )) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS VARCHAR) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+            ))
+        END AS BIGINT)
+      END
+    ) AS ROW(
+      feature_or_field_gracs6p2 BIGINT,
+      feature_or_field_22ku1a71 BIGINT,
+      feature_or_field_ka3c4rn8 ARRAY(BIGINT),
+      feature_or_field_9xjzccjx ARRAY(BIGINT),
+      feature_or_field_npkk97rx BIGINT
+    )) AS &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM keys_unnamed_hkvfky8r__w2
+  CROSS JOIN (
+    SELECT
+      &quot;LABEL&quot; AS &quot;LABEL&quot;
+    FROM step_label__w3
+  ) AS &quot;source_UNNAMED_GG34N2ZK&quot;
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;source_O_QUERY&quot;
+    ON &quot;source_O_QUERY&quot;.&quot;ID&quot; = CAST(keys_unnamed_hkvfky8r__w2.&quot;ORDER_ID&quot; AS BIGINT)
+  GROUP BY
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS VARCHAR)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM CTE_2_aggregation__w0
+), step_nd_pairs__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_gracs6p2&quot; AS BIGINT) AS &quot;ND_PAIRS&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_22ku1a71&quot; AS BIGINT) AS &quot;N_STAR&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_npkk97rx&quot; AS BIGINT) AS &quot;ROLLUP_AMOUNT&quot;,
+    ARRAY_DISTINCT(
+      FILTER(
+        &quot;_FM_SHARED_1&quot;,
+        _fm_x -&gt; _fm_x IS NULL
+        OR NOT CONTAINS(
+          FILTER(
+            CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_ka3c4rn8&quot; AS ARRAY(BIGINT)),
+            _fm_e -&gt; (_fm_e IS NOT NULL)
+          ),
+          _fm_x
+        )
+      )
+    ) AS &quot;UNNAMED_FEATURE_258VY7&quot;,
+    ARRAY_INTERSECT(
+      FILTER(&quot;_FM_SHARED_1&quot;, _fm_x -&gt; (_fm_x IS NOT NULL)),
+      FILTER(
+        CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_ka3c4rn8&quot; AS ARRAY(BIGINT)),
+        _fm_x -&gt; (_fm_x IS NOT NULL)
+      )
+    ) AS &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_9xjzccjx&quot; AS ARRAY(BIGINT)) AS &quot;_FM_SHARED_1&quot;
+    FROM CTE_2__w0
+  ) AS CTE_2__w0
+), step_paid_except_open__w0 AS (
+  SELECT
+    ARRAY_SORT(&quot;UNNAMED_FEATURE_258VY7&quot;) AS &quot;PAID_EXCEPT_OPEN&quot;,
+    ARRAY_SORT(&quot;UNNAMED_FEATURE_BE3ANS&quot;) AS &quot;PAID_INTERSECT_OPEN&quot;,
+    &quot;ND_PAIRS&quot;,
+    &quot;N_STAR&quot;,
+    &quot;ROLLUP_AMOUNT&quot;,
+    &quot;UNNAMED_FEATURE_258VY7&quot;,
+    &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM step_nd_pairs__w0
+)
+SELECT
+  &quot;LABEL&quot; AS &quot;LABEL&quot;,
+  &quot;ND_PAIRS&quot; AS &quot;ND_PAIRS&quot;,
+  &quot;N_STAR&quot; AS &quot;N_STAR&quot;,
+  &quot;ROLLUP_AMOUNT&quot; AS &quot;ROLLUP_AMOUNT&quot;,
+  &quot;PAID_EXCEPT_OPEN&quot; AS &quot;PAID_EXCEPT_OPEN&quot;,
+  &quot;PAID_INTERSECT_OPEN&quot; AS &quot;PAID_INTERSECT_OPEN&quot;
+FROM step_paid_except_open__w0
+ORDER BY
+  &quot;LABEL&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;REGION&quot;) AS &quot;final_row__region&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;STATUS&quot;) AS &quot;final_row__status&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source.&quot;STATUS&quot; AS Nullable(String)) AS &quot;STATUS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 5) AS &quot;STATUS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;US&#x27;, &#x27;open&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;3&#x27;, &#x27;5&#x27;, &#x27;EU&#x27;, &#x27;open&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_gg34n2zk__w3 AS (
+  SELECT
+    &quot;LABEL&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([&#x27;ALL&#x27;, &#x27;EU&#x27;, &#x27;US&#x27;] AS Array(Nullable(String)))) AS &quot;LABEL&quot;
+  ) AS t_2
+), step_label__w3 AS (
+  SELECT
+    CAST(keys_unnamed_gg34n2zk__w3.&quot;LABEL&quot; AS Nullable(String)) AS &quot;LABEL&quot;
+  FROM keys_unnamed_gg34n2zk__w3
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) AS &quot;LABEL&quot;,
+    tuple(
+      CAST(COUNT(
+        DISTINCT tuple(
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;c&quot;,
+          CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) AS &quot;r&quot;
+        )
+      ) AS Nullable(Int64)) AS &quot;feature_or_field_gracs6p2&quot;,
+      CAST(COUNT(*) AS Nullable(Int64)) AS &quot;feature_or_field_22ku1a71&quot;,
+      COALESCE(
+        arrayMap(
+          _fm_i -&gt; arrayMap(
+            _fm_p -&gt; tupleElement(_fm_p, 1),
+            groupArrayIf(
+              tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+              CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;open&#x27;
+            )
+          )[_fm_i],
+          arrayFilter(
+            _fm_i -&gt; indexOf(
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;open&#x27;
+                )
+              ),
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;open&#x27;
+                )
+              )[_fm_i]
+            ) = _fm_i,
+            arrayEnumerate(
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;open&#x27;
+                )
+              )
+            )
+          )
+        ),
+        CAST([] AS Array(Nullable(Int64)))
+      ) AS &quot;feature_or_field_ka3c4rn8&quot;,
+      COALESCE(
+        arrayMap(
+          _fm_i -&gt; arrayMap(
+            _fm_p -&gt; tupleElement(_fm_p, 1),
+            groupArrayIf(
+              tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+              CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;paid&#x27;
+            )
+          )[_fm_i],
+          arrayFilter(
+            _fm_i -&gt; indexOf(
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;paid&#x27;
+                )
+              ),
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;paid&#x27;
+                )
+              )[_fm_i]
+            ) = _fm_i,
+            arrayEnumerate(
+              arrayMap(
+                _fm_p -&gt; tupleElement(_fm_p, 1),
+                groupArrayIf(
+                  tuple(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))),
+                  CAST(&quot;source_O_QUERY&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;paid&#x27;
+                )
+              )
+            )
+          )
+        ),
+        CAST([] AS Array(Nullable(Int64)))
+      ) AS &quot;feature_or_field_9xjzccjx&quot;,
+      CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+            )) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+            )) &lt;= 9223372036854775807
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ROLLUP_AMOUNT. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+        END
+        ELSE CASE
+          WHEN NOT (
+            SUM(
+              CAST(toNullable(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+            ) FILTER(WHERE
+              (
+                CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+                OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+              )) &gt;= -9223372036854775808
+            AND SUM(
+              CAST(toNullable(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+            ) FILTER(WHERE
+              (
+                CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+                OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+              )) &lt;= 9223372036854775807
+          )
+          THEN CAST(NULL AS Nullable(Int64))
+          ELSE CAST(SUM(
+            CAST(toNullable(CAST(&quot;source_O_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) FILTER(WHERE
+            (
+              CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String)) = &#x27;ALL&#x27;
+              OR CAST(&quot;source_O_QUERY&quot;.&quot;final_row__region&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+            )) AS Nullable(Int64))
+        END
+      END AS &quot;feature_or_field_npkk97rx&quot;
+    ) AS &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      &quot;LABEL&quot; AS &quot;LABEL&quot;
+    FROM step_label__w3
+  ) AS &quot;source_UNNAMED_GG34N2ZK&quot;
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;source_O_QUERY&quot;
+    ON &quot;source_O_QUERY&quot;.&quot;ID&quot; = CAST(t_1.&quot;ORDER_ID&quot; AS Nullable(Int64))
+  GROUP BY
+    CAST(&quot;source_UNNAMED_GG34N2ZK&quot;.&quot;LABEL&quot; AS Nullable(String))
+), CTE_2__w0 AS (
+  SELECT
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM CTE_2_aggregation__w0
+), step_nd_pairs__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_gracs6p2&quot; AS Nullable(Int64)) AS &quot;ND_PAIRS&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_22ku1a71&quot; AS Nullable(Int64)) AS &quot;N_STAR&quot;,
+    CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_npkk97rx&quot; AS Nullable(Int64)) AS &quot;ROLLUP_AMOUNT&quot;,
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;)
+      THEN NULL
+      ELSE arrayFilter(
+        (_fm_x, _fm_u) -&gt; _fm_u = 1
+        AND (
+          isNull(_fm_x)
+          OR NOT has(
+            CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_ka3c4rn8&quot; AS Array(Nullable(Int64))),
+            _fm_x
+          )
+        ),
+        CAST(
+          &quot;_FM_SHARED_1&quot;,
+          replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        arrayEnumerateUniq(&quot;_FM_SHARED_1&quot;)
+      )
+    END AS &quot;UNNAMED_FEATURE_258VY7&quot;,
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;)
+      THEN NULL
+      ELSE arrayFilter(
+        (_fm_x, _fm_u) -&gt; _fm_u = 1,
+        arrayFilter(
+          _fm_x -&gt; isNotNull(_fm_x)
+          AND has(
+            CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_ka3c4rn8&quot; AS Array(Nullable(Int64))),
+            _fm_x
+          ),
+          CAST(
+            &quot;_FM_SHARED_1&quot;,
+            replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          )
+        ),
+        arrayEnumerateUniq(
+          arrayFilter(
+            _fm_x -&gt; isNotNull(_fm_x)
+            AND has(
+              CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_ka3c4rn8&quot; AS Array(Nullable(Int64))),
+              _fm_x
+            ),
+            CAST(
+              &quot;_FM_SHARED_1&quot;,
+              replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      )
+    END AS &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;AGGREGATE_2Y98GFXB&quot; IS NULL
+        OR &quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_9xjzccjx&quot; IS NULL
+        THEN CAST(NULL, &#x27;Variant(Array(Nullable(Int64)))&#x27;)
+        ELSE CAST(&quot;AGGREGATE_2Y98GFXB&quot;.&quot;feature_or_field_9xjzccjx&quot; AS Array(Nullable(Int64)))
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM CTE_2__w0
+  ) AS CTE_2__w0
+), step_paid_except_open__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_258VY7&quot;)
+      THEN NULL
+      ELSE arraySort(
+        CAST(
+          &quot;UNNAMED_FEATURE_258VY7&quot;,
+          replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_258VY7&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      )
+    END AS &quot;PAID_EXCEPT_OPEN&quot;,
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_BE3ANS&quot;)
+      THEN NULL
+      ELSE arraySort(
+        CAST(
+          &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+          replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_BE3ANS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      )
+    END AS &quot;PAID_INTERSECT_OPEN&quot;,
+    &quot;ND_PAIRS&quot;,
+    &quot;N_STAR&quot;,
+    &quot;ROLLUP_AMOUNT&quot;,
+    &quot;UNNAMED_FEATURE_258VY7&quot;,
+    &quot;UNNAMED_FEATURE_BE3ANS&quot;,
+    &quot;LABEL&quot;,
+    &quot;AGGREGATE_2Y98GFXB&quot;
+  FROM step_nd_pairs__w0
+)
+SELECT
+  &quot;LABEL&quot; AS &quot;LABEL&quot;,
+  &quot;ND_PAIRS&quot; AS &quot;ND_PAIRS&quot;,
+  &quot;N_STAR&quot; AS &quot;N_STAR&quot;,
+  &quot;ROLLUP_AMOUNT&quot; AS &quot;ROLLUP_AMOUNT&quot;,
+  &quot;PAID_EXCEPT_OPEN&quot; AS &quot;PAID_EXCEPT_OPEN&quot;,
+  &quot;PAID_INTERSECT_OPEN&quot; AS &quot;PAID_INTERSECT_OPEN&quot;
+FROM step_paid_except_open__w0
+ORDER BY
+  &quot;LABEL&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_o_query__w1&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;region&quot; as &quot;final_row__region&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;status&quot; as &quot;final_row__status&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;status&quot; as varchar) as &quot;status&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;US&#x27;, &#x27;open&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;EU&#x27;, &#x27;paid&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;5&#x27;, &#x27;EU&#x27;, &#x27;open&#x27;)) as _source(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;region&quot;, &quot;status&quot;)
+  ) as _wrapped
+), keys_unnamed_hkvfky8r__w2 as (
+  select
+    &quot;order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint), cast(13 as bigint))
+      ) as &quot;order_id&quot;
+  ) as t_1
+), keys_unnamed_gg34n2zk__w3 as (
+  select
+    &quot;label&quot;
+  from (
+    select
+      unnest(make_array(&#x27;ALL&#x27;, &#x27;EU&#x27;, &#x27;US&#x27;)) as &quot;label&quot;
+  ) as t_2
+), step_order_id__w2 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from keys_unnamed_hkvfky8r__w2
+), step_label__w3 as (
+  select
+    cast(&quot;label&quot; as varchar) as &quot;label&quot;
+  from keys_unnamed_gg34n2zk__w3
+), source_external_with_bindings_2u8n6841__w0 as (
+  select
+    &quot;source_unnamed_hkvfky8r&quot;.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_unnamed_gg34n2zk&quot;.&quot;label&quot; as &quot;label&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_x9e5dg&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__region&quot; as &quot;unnamed_feature_nen4h4&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2zspbr&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__status&quot; as &quot;unnamed_feature_2vxwh2&quot;
+  from (
+    select
+      &quot;order_id&quot; as &quot;order_id&quot;
+    from step_order_id__w2
+  ) as &quot;source_unnamed_hkvfky8r&quot;
+  cross join (
+    select
+      &quot;label&quot; as &quot;label&quot;
+    from step_label__w3
+  ) as &quot;source_unnamed_gg34n2zk&quot;
+  left join &quot;_fm_isolated_o_query__w1&quot; as &quot;source_o_query&quot;
+    on &quot;source_o_query&quot;.&quot;id&quot; = &quot;source_unnamed_hkvfky8r&quot;.&quot;order_id&quot;
+), step_label__w0 as (
+  select
+    cast(&quot;label&quot; as varchar) as &quot;label&quot;,
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;unnamed_feature_2vxwh2&quot; as varchar) as &quot;unnamed_feature_2vxwh2&quot;,
+    cast(&quot;unnamed_feature_2zspbr&quot; as bigint) as &quot;unnamed_feature_2zspbr&quot;,
+    cast(&quot;unnamed_feature_nen4h4&quot; as varchar) as &quot;unnamed_feature_nen4h4&quot;,
+    cast(&quot;unnamed_feature_x9e5dg&quot; as bigint) as &quot;unnamed_feature_x9e5dg&quot;
+  from source_external_with_bindings_2u8n6841__w0
+), cte_2_aggregation__w0 as (
+  select
+    &quot;label&quot; as &quot;label&quot;,
+    cast(count(
+      distinct named_struct(&#x27;c&#x27;, &quot;unnamed_feature_x9e5dg&quot;, &#x27;r&#x27;, &quot;unnamed_feature_nen4h4&quot;)
+    ) as bigint) as &quot;feature_or_field_gracs6p2&quot;,
+    cast(count(*) as bigint) as &quot;feature_or_field_22ku1a71&quot;,
+    coalesce(
+      array_agg(distinct &quot;unnamed_feature_x9e5dg&quot;) filter(where
+        &quot;unnamed_feature_2vxwh2&quot; = &#x27;open&#x27;),
+      cast(make_array() as array&lt;bigint&gt;)
+    ) as &quot;feature_or_field_ka3c4rn8&quot;,
+    coalesce(
+      array_agg(distinct &quot;unnamed_feature_x9e5dg&quot;) filter(where
+        &quot;unnamed_feature_2vxwh2&quot; = &#x27;paid&#x27;),
+      cast(make_array() as array&lt;bigint&gt;)
+    ) as &quot;feature_or_field_9xjzccjx&quot;,
+    case
+      when not (
+        sum(
+          case
+            when (
+              (&quot;label&quot; = &#x27;ALL&#x27;) or (&quot;unnamed_feature_nen4h4&quot; = &quot;label&quot;)
+            )
+            then cast(&quot;unnamed_feature_2zspbr&quot; as decimal(38, 0))
+            else null
+          end
+        ) &gt;= -9223372036854775808
+        and sum(
+          case
+            when (
+              (&quot;label&quot; = &#x27;ALL&#x27;) or (&quot;unnamed_feature_nen4h4&quot; = &quot;label&quot;)
+            )
+            then cast(&quot;unnamed_feature_2zspbr&quot; as decimal(38, 0))
+            else null
+          end
+        ) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature ROLLUP_AMOUNT. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(
+        case
+          when (
+            (&quot;label&quot; = &#x27;ALL&#x27;) or (&quot;unnamed_feature_nen4h4&quot; = &quot;label&quot;)
+          )
+          then cast(&quot;unnamed_feature_2zspbr&quot; as decimal(38, 0))
+          else null
+        end
+      ) as bigint)
+    end as &quot;feature_or_field_npkk97rx&quot;
+  from step_label__w0
+  group by
+    &quot;label&quot;
+), cte_2_aggregation_pack__w0 as (
+  select
+    &quot;label&quot;,
+    named_struct(
+      &#x27;feature_or_field_gracs6p2&#x27;,
+      &quot;feature_or_field_gracs6p2&quot;,
+      &#x27;feature_or_field_22ku1a71&#x27;,
+      &quot;feature_or_field_22ku1a71&quot;,
+      &#x27;feature_or_field_ka3c4rn8&#x27;,
+      &quot;feature_or_field_ka3c4rn8&quot;,
+      &#x27;feature_or_field_9xjzccjx&#x27;,
+      &quot;feature_or_field_9xjzccjx&quot;,
+      &#x27;feature_or_field_npkk97rx&#x27;,
+      &quot;feature_or_field_npkk97rx&quot;
+    ) as &quot;aggregate_2y98gfxb&quot;
+  from cte_2_aggregation__w0
+), cte_2__w0 as (
+  select
+    &quot;label&quot;,
+    &quot;aggregate_2y98gfxb&quot;
+  from cte_2_aggregation_pack__w0
+), step_nd_pairs__w0 as (
+  select
+    &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_gracs6p2&#x27;] as &quot;nd_pairs&quot;,
+    &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_22ku1a71&#x27;] as &quot;n_star&quot;,
+    &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_npkk97rx&#x27;] as &quot;rollup_amount&quot;,
+    array_distinct(
+      array_filter(
+        &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_9xjzccjx&#x27;],
+        (_fm_x) -&gt; _fm_x is null
+        or not case
+          when _fm_x is null
+          then null
+          else array_contains(
+            array_filter(&quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_ka3c4rn8&#x27;], (_fm_e) -&gt; (_fm_e is not null)),
+            _fm_x
+          )
+        end
+      )
+    ) as &quot;unnamed_feature_258vy7&quot;,
+    case
+      when &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_9xjzccjx&#x27;] is null
+      or &quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_ka3c4rn8&#x27;] is null
+      then null
+      else array_intersect(
+        array_filter(&quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_9xjzccjx&#x27;], (_fm_x) -&gt; (_fm_x is not null)),
+        array_filter(&quot;aggregate_2y98gfxb&quot;[&#x27;feature_or_field_ka3c4rn8&#x27;], (_fm_x) -&gt; (_fm_x is not null))
+      )
+    end as &quot;unnamed_feature_be3ans&quot;,
+    &quot;label&quot;,
+    &quot;aggregate_2y98gfxb&quot;
+  from cte_2__w0
+), step_paid_except_open__w0 as (
+  select
+    array_sort(&quot;unnamed_feature_258vy7&quot;, &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;) as &quot;paid_except_open&quot;,
+    array_sort(&quot;unnamed_feature_be3ans&quot;, &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;) as &quot;paid_intersect_open&quot;,
+    &quot;nd_pairs&quot;,
+    &quot;n_star&quot;,
+    &quot;rollup_amount&quot;,
+    &quot;unnamed_feature_258vy7&quot;,
+    &quot;unnamed_feature_be3ans&quot;,
+    &quot;label&quot;,
+    &quot;aggregate_2y98gfxb&quot;
+  from step_nd_pairs__w0
+)
+select
+  &quot;label&quot; as &quot;label&quot;,
+  &quot;nd_pairs&quot; as &quot;nd_pairs&quot;,
+  &quot;n_star&quot; as &quot;n_star&quot;,
+  &quot;rollup_amount&quot; as &quot;rollup_amount&quot;,
+  &quot;paid_except_open&quot; as &quot;paid_except_open&quot;,
+  &quot;paid_intersect_open&quot; as &quot;paid_intersect_open&quot;
+from step_paid_except_open__w0
+order by
+  &quot;label&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

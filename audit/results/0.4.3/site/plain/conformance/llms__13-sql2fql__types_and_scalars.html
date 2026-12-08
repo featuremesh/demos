@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Types and scalars (llms/13-sql2fql/types_and_scalars.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql2fql · <code>llms/13-sql2fql/types_and_scalars.slt</code></p><h1>Types and scalars</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/types_and_scalars.md">https://docs.featuremesh.com/llms/types_and_scalars.md</a>. 2 snippets.</p><ul><li><a href="#sql2fql_card_types_and_scalars">sql2fql_card_types_and_scalars</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#sql2fql_card_types_and_scalars_truncate">sql2fql_card_types_and_scalars_truncate</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="sql2fql_card_types_and_scalars"><h2>sql2fql_card_types_and_scalars</h2>
+<p class=muted>Id <code>llms/13-sql2fql/types_and_scalars.slt#001.sql2fql_card_types_and_scalars</code>; tags: sql2fql_types_and_scalars, sql2fql_row_order, sql2fql_card</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    o := INLINE_COLUMNS(
+        id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT,
+        amount BIGINT,
+        qty BIGINT,
+        ordered_at TIMESTAMP,
+        shipped_at TIMESTAMP
+        FROM CSV(
+            id,customer_id,amount,qty,ordered_at,shipped_at
+            10,1,100,7,2024-01-15 08:00:00,2024-01-16 20:00:00
+            11,1,50,3,2024-02-20 08:00:00,2024-02-20 09:30:00
+            12,2,20,2,2024-01-05 08:00:00,2024-01-05 08:00:00
+            13,1,7,5,2024-03-05 08:00:00,2024-03-06 08:00:00
+        )
+    ),
+    hours := DATE_DIFF(o[shipped_at], o[ordered_at], &#x27;hour&#x27;),
+    int_div_sql := TRUNCATE(o[amount] / o[qty])::BIGINT,
+    int_div_fql := o[amount] // o[qty],
+    rn := ROW_NUMBER() OVER (
+        PARTITION BY o[customer_id]
+        ORDER BY o[amount] DESC,
+        order_id
+    )::BIGINT,
+    global_avg := AVG(o[amount]) OVER (),
+    above_avg := o[amount] &gt; global_avg::BIGINT
+RETURN
+    order_id,
+    hours,
+    int_div_sql,
+    int_div_fql,
+    rn,
+    above_avg
+FOR
+    order_id := BIND_VALUES(ARRAY(10, 11, 12, 13))
+WHERE rn &lt;= 2
+ORDER BY order_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>ORDER_ID <span class=muted>BIGINT</span></th><th>HOURS <span class=muted>BIGINT</span></th><th>INT_DIV_SQL <span class=muted>BIGINT</span></th><th>INT_DIV_FQL <span class=muted>BIGINT</span></th><th>RN <span class=muted>BOOLEAN</span></th><th>ABOVE_AVG <span class=muted>BOOLEAN</span></th></tr><tr><td>10</td><td>36</td><td>14</td><td>14</td><td>1</td><td>TRUE</td></tr><tr><td>11</td><td>1</td><td>16</td><td>16</td><td>2</td><td>TRUE</td></tr><tr><td>12</td><td>0</td><td>10</td><td>10</td><td>1</td><td>FALSE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;shipped_at&quot; AS &quot;final_row__shipped_at&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CAST(&quot;SHIPPED_AT&quot; AS TIMESTAMP(3)) AS &quot;SHIPPED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;7&#x27;, &#x27;2024-01-15 08:00:00&#x27;, &#x27;2024-01-16 20:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;3&#x27;, &#x27;2024-02-20 08:00:00&#x27;, &#x27;2024-02-20 09:30:00&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2&#x27;, &#x27;2024-01-05 08:00:00&#x27;, &#x27;2024-01-05 08:00:00&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;5&#x27;, &#x27;2024-03-05 08:00:00&#x27;, &#x27;2024-03-06 08:00:00&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;QTY&quot;, &quot;ORDERED_AT&quot;, &quot;SHIPPED_AT&quot;)
+  ) AS _wrapped
+), keys_unnamed_m565xc7u__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), step_order_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;O&quot;.&quot;final_row__shipped_at&quot; AS &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;O&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;O&quot;.&quot;final_row__qty&quot; AS &quot;UNNAMED_FEATURE_9A2YJ8&quot;,
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_X9E5DG&quot;
+  FROM keys_unnamed_m565xc7u__w2
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = CAST(keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot; AS BIGINT)
+), step_unnamed_feature_2af3jz__w0 AS MATERIALIZED (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;UNNAMED_FEATURE_X9E5DG&quot;
+      ORDER BY &quot;UNNAMED_FEATURE_2ZSPBR&quot; DESC, &quot;ORDER_ID&quot; ASC
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_order_id__w0
+), step_global_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GLOBAL_AVG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE)
+    END AS &quot;GLOBAL_AVG&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_unnamed_feature_2af3jz__w0
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;UNNAMED_FEATURE_2ZSPBR&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_unnamed_feature_2af3jz__w0
+  ) AS &quot;_fm_global&quot;
+), step_above_avg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot; &gt; CASE
+      WHEN ABS(&quot;GLOBAL_AVG&quot; - TRUNC(&quot;GLOBAL_AVG&quot;)) = 0.5
+      THEN CAST(ROUND(&quot;GLOBAL_AVG&quot;) AS BIGINT)
+      ELSE CAST(&quot;GLOBAL_AVG&quot; AS BIGINT)
+    END AS &quot;ABOVE_AVG&quot;,
+    DATE_DIFF(
+      &#x27;HOUR&#x27;,
+      CAST(&quot;UNNAMED_FEATURE_2B1NSG&quot; AS TIMESTAMP),
+      CAST(&quot;UNNAMED_FEATURE_2Y64D1&quot; AS TIMESTAMP)
+    ) AS &quot;HOURS&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+      THEN CAST(NULL AS BIGINT)
+      WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+      THEN ERROR(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE_TYPE() requires a non-zero divisor at runtime when computing the feature INT_DIV_FQL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; // &quot;UNNAMED_FEATURE_9A2YJ8&quot; AS BIGINT)
+    END AS &quot;INT_DIV_FQL&quot;,
+    CAST(TRUNC(
+      CASE
+        WHEN NOT ISFINITE(&quot;_FM_SHARED_1&quot;)
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE &quot;_FM_SHARED_1&quot;
+      END
+    ) AS BIGINT) AS &quot;INT_DIV_SQL&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2AF3JZ&quot; AS BIGINT) AS &quot;RN&quot;,
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+        THEN ERROR(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; AS DOUBLE) / CAST(&quot;UNNAMED_FEATURE_9A2YJ8&quot; AS DOUBLE) AS DOUBLE)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_global_avg__w0
+  ) AS step_global_avg__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;HOURS&quot;,
+  &quot;INT_DIV_SQL&quot;,
+  &quot;INT_DIV_FQL&quot;,
+  &quot;RN&quot;,
+  &quot;ABOVE_AVG&quot;
+FROM step_above_avg__w0
+WHERE
+  &quot;RN&quot; &lt;= CAST(2 AS BIGINT)
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;SHIPPED_AT&quot; AS &quot;final_row__shipped_at&quot;,
+    &quot;ORDERED_AT&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;QTY&quot; AS &quot;final_row__qty&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;ORDERED_AT&quot; AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CAST(&quot;SHIPPED_AT&quot; AS TIMESTAMP(3)) AS &quot;SHIPPED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;7&#x27;, &#x27;2024-01-15 08:00:00&#x27;, &#x27;2024-01-16 20:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;3&#x27;, &#x27;2024-02-20 08:00:00&#x27;, &#x27;2024-02-20 09:30:00&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2&#x27;, &#x27;2024-01-05 08:00:00&#x27;, &#x27;2024-01-05 08:00:00&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;5&#x27;, &#x27;2024-03-05 08:00:00&#x27;, &#x27;2024-03-06 08:00:00&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;QTY&quot;, &quot;ORDERED_AT&quot;, &quot;SHIPPED_AT&quot;)
+  ) AS _wrapped
+), keys_unnamed_m565xc7u__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT))) AS &quot;t&quot;(&quot;ORDER_ID&quot;)
+), step_order_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;O&quot;.&quot;final_row__shipped_at&quot; AS &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;O&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;O&quot;.&quot;final_row__qty&quot; AS &quot;UNNAMED_FEATURE_9A2YJ8&quot;,
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_X9E5DG&quot;
+  FROM keys_unnamed_m565xc7u__w2
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot;
+), step_unnamed_feature_2af3jz__w0 AS MATERIALIZED (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;UNNAMED_FEATURE_X9E5DG&quot;
+      ORDER BY &quot;UNNAMED_FEATURE_2ZSPBR&quot; DESC NULLS LAST, &quot;ORDER_ID&quot; ASC
+    ) AS &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_order_id__w0
+), step_global_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;_fm_global&quot;.&quot;_fm_global_0&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GLOBAL_AVG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;GLOBAL_AVG&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_unnamed_feature_2af3jz__w0
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;UNNAMED_FEATURE_2ZSPBR&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_unnamed_feature_2af3jz__w0
+  ) AS &quot;_fm_global&quot;
+), step_above_avg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot; &gt; CAST(ROUND(CAST(&quot;GLOBAL_AVG&quot; AS DECIMAL)) AS BIGINT) AS &quot;ABOVE_AVG&quot;,
+    CAST(CAST(EXTRACT(EPOCH FROM DATE_TRUNC(&#x27;HOUR&#x27;, &quot;UNNAMED_FEATURE_2Y64D1&quot;) - DATE_TRUNC(&#x27;HOUR&#x27;, &quot;UNNAMED_FEATURE_2B1NSG&quot;)) AS DOUBLE PRECISION) / 3600 AS BIGINT) AS &quot;HOURS&quot;,
+    CASE
+      WHEN &quot;_FM_SHARED_1&quot;
+      THEN CAST(NULL AS BIGINT)
+      WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE_TYPE() requires a non-zero divisor at runtime when computing the feature INT_DIV_FQL. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(DIV(&quot;UNNAMED_FEATURE_2ZSPBR&quot;, &quot;UNNAMED_FEATURE_9A2YJ8&quot;) AS BIGINT)
+    END AS &quot;INT_DIV_FQL&quot;,
+    CAST(TRUNC(
+      CASE
+        WHEN CASE
+          WHEN &quot;_FM_SHARED_1&quot;
+          THEN CAST(NULL AS DOUBLE PRECISION)
+          WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+          ELSE CAST(CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; AS DOUBLE PRECISION) / CAST(&quot;UNNAMED_FEATURE_9A2YJ8&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+        END IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CASE
+          WHEN &quot;_FM_SHARED_1&quot;
+          THEN CAST(NULL AS DOUBLE PRECISION)
+          WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+          ELSE CAST(CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; AS DOUBLE PRECISION) / CAST(&quot;UNNAMED_FEATURE_9A2YJ8&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+        END
+      END
+    ) AS BIGINT) AS &quot;INT_DIV_SQL&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2AF3JZ&quot; AS BIGINT) AS &quot;RN&quot;,
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL AS &quot;_FM_SHARED_1&quot;
+    FROM step_global_avg__w0
+  ) AS step_global_avg__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;HOURS&quot;,
+  &quot;INT_DIV_SQL&quot;,
+  &quot;INT_DIV_FQL&quot;,
+  &quot;RN&quot;,
+  &quot;ABOVE_AVG&quot;
+FROM step_above_avg__w0
+WHERE
+  &quot;RN&quot; &lt;= CAST(2 AS BIGINT)
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;shipped_at&quot; AS &quot;final_row__shipped_at&quot;,
+    &quot;ordered_at&quot; AS &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(REPLACE(&quot;ORDERED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;ORDERED_AT&quot;,
+      CAST(REPLACE(&quot;SHIPPED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;SHIPPED_AT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;7&#x27;, &#x27;2024-01-15 08:00:00&#x27;, &#x27;2024-01-16 20:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;3&#x27;, &#x27;2024-02-20 08:00:00&#x27;, &#x27;2024-02-20 09:30:00&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2&#x27;, &#x27;2024-01-05 08:00:00&#x27;, &#x27;2024-01-05 08:00:00&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;5&#x27;, &#x27;2024-03-05 08:00:00&#x27;, &#x27;2024-03-06 08:00:00&#x27;)) AS _source(&quot;ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;, &quot;QTY&quot;, &quot;ORDERED_AT&quot;, &quot;SHIPPED_AT&quot;)
+  ) AS _wrapped
+), keys_unnamed_m565xc7u__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), step_order_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    &quot;O&quot;.&quot;final_row__ordered_at&quot; AS &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;O&quot;.&quot;final_row__shipped_at&quot; AS &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;O&quot;.&quot;final_row__amount&quot; AS &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;O&quot;.&quot;final_row__qty&quot; AS &quot;UNNAMED_FEATURE_9A2YJ8&quot;,
+    &quot;O&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_X9E5DG&quot;
+  FROM keys_unnamed_m565xc7u__w2
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = CAST(keys_unnamed_m565xc7u__w2.&quot;ORDER_ID&quot; AS BIGINT)
+), step_unnamed_feature_2af3jz__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (
+      PARTITION BY &quot;UNNAMED_FEATURE_X9E5DG&quot;
+      ORDER BY &quot;UNNAMED_FEATURE_2ZSPBR&quot; DESC, &quot;ORDER_ID&quot; ASC
+    ) AS &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_order_id__w0
+), step_global_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_fm_global&quot;.&quot;_fm_global_0&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GLOBAL_AVG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;GLOBAL_AVG&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_unnamed_feature_2af3jz__w0
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;UNNAMED_FEATURE_2ZSPBR&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_unnamed_feature_2af3jz__w0
+  ) AS &quot;_fm_global&quot;
+), step_above_avg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot; &gt; CAST(&quot;GLOBAL_AVG&quot; AS BIGINT) AS &quot;ABOVE_AVG&quot;,
+    DATE_DIFF(
+      &#x27;HOUR&#x27;,
+      CAST(DATE_TRUNC(&#x27;HOUR&#x27;, CAST(&quot;UNNAMED_FEATURE_2B1NSG&quot; AS TIMESTAMP)) AS TIMESTAMP),
+      CAST(DATE_TRUNC(&#x27;HOUR&#x27;, CAST(&quot;UNNAMED_FEATURE_2Y64D1&quot; AS TIMESTAMP)) AS TIMESTAMP)
+    ) AS &quot;HOURS&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+      THEN CAST(NULL AS BIGINT)
+      WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+      THEN FAIL(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE_TYPE() requires a non-zero divisor at runtime when computing the feature INT_DIV_FQL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; / &quot;UNNAMED_FEATURE_9A2YJ8&quot; AS BIGINT)
+    END AS &quot;INT_DIV_FQL&quot;,
+    CAST(TRUNCATE(
+      CASE
+        WHEN NOT IS_FINITE(&quot;_FM_SHARED_1&quot;)
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE &quot;_FM_SHARED_1&quot;
+      END
+    ) AS BIGINT) AS &quot;INT_DIV_SQL&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2AF3JZ&quot; AS BIGINT) AS &quot;RN&quot;,
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+        THEN FAIL(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; AS DOUBLE) / CAST(&quot;UNNAMED_FEATURE_9A2YJ8&quot; AS DOUBLE) AS DOUBLE)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_global_avg__w0
+  ) AS step_global_avg__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;HOURS&quot;,
+  &quot;INT_DIV_SQL&quot;,
+  &quot;INT_DIV_FQL&quot;,
+  &quot;RN&quot;,
+  &quot;ABOVE_AVG&quot;
+FROM step_above_avg__w0
+WHERE
+  &quot;RN&quot; &lt;= CAST(2 AS BIGINT)
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_O_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SHIPPED_AT&quot;) AS &quot;final_row__shipped_at&quot;,
+    toNullable(&quot;ORDERED_AT&quot;) AS &quot;final_row__ordered_at&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;QTY&quot;) AS &quot;final_row__qty&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(_source.&quot;QTY&quot; AS Nullable(Int64)) AS &quot;QTY&quot;,
+      CAST(_source.&quot;ORDERED_AT&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;ORDERED_AT&quot;,
+      CAST(_source.&quot;SHIPPED_AT&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;SHIPPED_AT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;,
+        tupleElement(_fm_t, 4) AS &quot;QTY&quot;,
+        tupleElement(_fm_t, 5) AS &quot;ORDERED_AT&quot;,
+        tupleElement(_fm_t, 6) AS &quot;SHIPPED_AT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;7&#x27;, &#x27;2024-01-15 08:00:00&#x27;, &#x27;2024-01-16 20:00:00&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;3&#x27;, &#x27;2024-02-20 08:00:00&#x27;, &#x27;2024-02-20 09:30:00&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2&#x27;, &#x27;2024-01-05 08:00:00&#x27;, &#x27;2024-01-05 08:00:00&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;5&#x27;, &#x27;2024-03-05 08:00:00&#x27;, &#x27;2024-03-06 08:00:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_order_id__w0 AS (
+  SELECT
+    CAST(t.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__ordered_at&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__shipped_at&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__qty&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_9A2YJ8&quot;,
+    CAST(&quot;O&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_X9E5DG&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_O_QUERY__w1&quot; AS &quot;O&quot;
+    ON &quot;O&quot;.&quot;ID&quot; = CAST(t.&quot;ORDER_ID&quot; AS Nullable(Int64))
+), step_unnamed_feature_2af3jz__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (
+      PARTITION BY &quot;UNNAMED_FEATURE_X9E5DG&quot;
+      ORDER BY &quot;UNNAMED_FEATURE_2ZSPBR&quot; DESC, &quot;ORDER_ID&quot; ASC
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_order_id__w0
+), step_global_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(&quot;_fm_global&quot;.&quot;_fm_global_0&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GLOBAL_AVG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;GLOBAL_AVG&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2AF3JZ&quot;,
+    &quot;UNNAMED_FEATURE_2B1NSG&quot;,
+    &quot;UNNAMED_FEATURE_2Y64D1&quot;,
+    &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+    &quot;UNNAMED_FEATURE_9A2YJ8&quot;
+  FROM step_unnamed_feature_2af3jz__w0
+  CROSS JOIN (
+    SELECT
+      AVG(toNullable(&quot;UNNAMED_FEATURE_2ZSPBR&quot;)) AS &quot;_fm_global_0&quot;
+    FROM step_unnamed_feature_2af3jz__w0
+  ) AS &quot;_fm_global&quot;
+), step_above_avg__w0 AS (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; &gt; CAST(SIGN(&quot;GLOBAL_AVG&quot;) * FLOOR(ABS(&quot;GLOBAL_AVG&quot;) + 0.5) AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;ABOVE_AVG&quot;,
+    DATE_DIFF(
+      HOUR,
+      CAST(&quot;UNNAMED_FEATURE_2B1NSG&quot; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))),
+      CAST(&quot;UNNAMED_FEATURE_2Y64D1&quot; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+    ) AS &quot;HOURS&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+      THEN CAST(NULL AS Nullable(Int64))
+      WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE_TYPE() requires a non-zero divisor at runtime when computing the feature INT_DIV_FQL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CAST(intDiv(
+        &quot;UNNAMED_FEATURE_2ZSPBR&quot;,
+        CASE WHEN &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL THEN 1 ELSE &quot;UNNAMED_FEATURE_9A2YJ8&quot; END
+      ) AS Nullable(Int64))
+    END AS &quot;INT_DIV_FQL&quot;,
+    CAST(trunc(
+      CASE
+        WHEN NOT isFinite(&quot;_FM_SHARED_1&quot;)
+        THEN CASE
+          WHEN throwIf(
+            3,
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE &quot;_FM_SHARED_1&quot;
+      END
+    ) AS Nullable(Int64)) AS &quot;INT_DIV_SQL&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2AF3JZ&quot; AS Nullable(Int64)) AS &quot;RN&quot;,
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_9A2YJ8&quot; IS NULL OR &quot;UNNAMED_FEATURE_2ZSPBR&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT &quot;UNNAMED_FEATURE_9A2YJ8&quot; &lt;&gt; 0
+        THEN CASE
+          WHEN throwIf(
+            4,
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(CAST(&quot;UNNAMED_FEATURE_2ZSPBR&quot; AS Nullable(Float64)) / CAST(&quot;UNNAMED_FEATURE_9A2YJ8&quot; AS Nullable(Float64)) AS Nullable(Float64))
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_global_avg__w0
+  ) AS step_global_avg__w0
+)
+SELECT
+  &quot;ORDER_ID&quot;,
+  &quot;HOURS&quot;,
+  &quot;INT_DIV_SQL&quot;,
+  &quot;INT_DIV_FQL&quot;,
+  &quot;RN&quot;,
+  &quot;ABOVE_AVG&quot;
+FROM step_above_avg__w0
+WHERE
+  &quot;RN&quot; &lt;= CAST(2 AS Nullable(Int64))
+ORDER BY
+  &quot;ORDER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_o_query__w1&quot; as (
+  select
+    *,
+    &quot;shipped_at&quot; as &quot;final_row__shipped_at&quot;,
+    &quot;ordered_at&quot; as &quot;final_row__ordered_at&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;qty&quot; as &quot;final_row__qty&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+      cast(&quot;qty&quot; as bigint) as &quot;qty&quot;,
+      cast(&quot;ordered_at&quot; as timestamp(3)) as &quot;ordered_at&quot;,
+      cast(&quot;shipped_at&quot; as timestamp(3)) as &quot;shipped_at&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;100&#x27;, &#x27;7&#x27;, &#x27;2024-01-15 08:00:00&#x27;, &#x27;2024-01-16 20:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;, &#x27;3&#x27;, &#x27;2024-02-20 08:00:00&#x27;, &#x27;2024-02-20 09:30:00&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;20&#x27;, &#x27;2&#x27;, &#x27;2024-01-05 08:00:00&#x27;, &#x27;2024-01-05 08:00:00&#x27;),
+      (&#x27;13&#x27;, &#x27;1&#x27;, &#x27;7&#x27;, &#x27;5&#x27;, &#x27;2024-03-05 08:00:00&#x27;, &#x27;2024-03-06 08:00:00&#x27;)) as _source(&quot;id&quot;, &quot;customer_id&quot;, &quot;amount&quot;, &quot;qty&quot;, &quot;ordered_at&quot;, &quot;shipped_at&quot;)
+  ) as _wrapped
+), step_order_id_2__w2 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint), cast(13 as bigint))
+      ) as &quot;order_id&quot;
+  ) as t
+), source_external_with_bindings_p5pg5pm1__w0 as (
+  select
+    step_order_id.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_o_query&quot;.&quot;final_row__shipped_at&quot; as &quot;unnamed_feature_2y64d1&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__ordered_at&quot; as &quot;unnamed_feature_2b1nsg&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2zspbr&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__qty&quot; as &quot;unnamed_feature_9a2yj8&quot;,
+    &quot;source_o_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_x9e5dg&quot;
+  from step_order_id_2__w2 as step_order_id
+  left join &quot;_fm_isolated_o_query__w1&quot; as &quot;source_o_query&quot;
+    on &quot;source_o_query&quot;.&quot;id&quot; = step_order_id.&quot;order_id&quot;
+), step_unnamed_feature_2af3jz__w0 as (
+  select
+    cast(row_number() over (
+      partition by &quot;unnamed_feature_x9e5dg&quot;
+      order by &quot;unnamed_feature_2zspbr&quot; desc nulls last, &quot;order_id&quot; asc
+    ) as bigint) as &quot;unnamed_feature_2af3jz&quot;,
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_2b1nsg&quot;,
+    &quot;unnamed_feature_2y64d1&quot;,
+    &quot;unnamed_feature_2zspbr&quot;,
+    &quot;unnamed_feature_9a2yj8&quot;
+  from source_external_with_bindings_p5pg5pm1__w0
+), step_global_avg__w0 as (
+  select
+    case
+      when isnan(cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double))
+      or isinf(cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GLOBAL_AVG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double)
+    end as &quot;global_avg&quot;,
+    &quot;order_id&quot;,
+    &quot;unnamed_feature_2af3jz&quot;,
+    &quot;unnamed_feature_2b1nsg&quot;,
+    &quot;unnamed_feature_2y64d1&quot;,
+    &quot;unnamed_feature_2zspbr&quot;,
+    &quot;unnamed_feature_9a2yj8&quot;
+  from step_unnamed_feature_2af3jz__w0
+  cross join (
+    select
+      avg(&quot;unnamed_feature_2zspbr&quot;) as &quot;_fm_global_0&quot;
+    from step_unnamed_feature_2af3jz__w0
+  ) as &quot;_fm_global&quot;
+), step_above_avg__w0 as (
+  select
+    &quot;unnamed_feature_2zspbr&quot; &gt; cast(round(&quot;global_avg&quot;) as bigint) as &quot;above_avg&quot;,
+    cast(date_part(
+      &#x27;hour&#x27;,
+      date_trunc(&#x27;hour&#x27;, cast(&quot;unnamed_feature_2y64d1&quot; as timestamp)) - date_trunc(&#x27;hour&#x27;, cast(&quot;unnamed_feature_2b1nsg&quot; as timestamp))
+    ) as bigint) as &quot;hours&quot;,
+    case
+      when &quot;unnamed_feature_9a2yj8&quot; is null or &quot;unnamed_feature_2zspbr&quot; is null
+      then cast(null as bigint)
+      when not &quot;unnamed_feature_9a2yj8&quot; &lt;&gt; 0
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE_TYPE() requires a non-zero divisor at runtime when computing the feature INT_DIV_FQL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(cast((&quot;unnamed_feature_2zspbr&quot;) / (&quot;unnamed_feature_9a2yj8&quot;) as bigint) as bigint)
+    end as &quot;int_div_fql&quot;,
+    cast(trunc(
+      case
+        when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+        then cast(featuremesh_raise(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else &quot;_fm_shared_1&quot;
+      end
+    ) as bigint) as &quot;int_div_sql&quot;,
+    cast(&quot;unnamed_feature_2af3jz&quot; as bigint) as &quot;rn&quot;,
+    &quot;order_id&quot;
+  from (
+    select
+      *,
+      case
+        when &quot;unnamed_feature_9a2yj8&quot; is null or &quot;unnamed_feature_2zspbr&quot; is null
+        then cast(null as double)
+        when not &quot;unnamed_feature_9a2yj8&quot; &lt;&gt; 0
+        then cast(featuremesh_raise(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with O[amount] / O[qty]. Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else cast(cast(&quot;unnamed_feature_2zspbr&quot; as double) / cast(&quot;unnamed_feature_9a2yj8&quot; as double) as double)
+      end as &quot;_fm_shared_1&quot;
+    from step_global_avg__w0
+  ) as step_global_avg__w0
+)
+select
+  &quot;order_id&quot;,
+  &quot;hours&quot;,
+  &quot;int_div_sql&quot;,
+  &quot;int_div_fql&quot;,
+  &quot;rn&quot;,
+  &quot;above_avg&quot;
+from step_above_avg__w0
+where
+  &quot;rn&quot; &lt;= cast(2 as bigint)
+order by
+  &quot;order_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="sql2fql_card_types_and_scalars_truncate"><h2>sql2fql_card_types_and_scalars_truncate</h2>
+<p class=muted>Id <code>llms/13-sql2fql/types_and_scalars.slt#002.sql2fql_card_types_and_scalars_truncate</code>; tags: sql2fql_types_and_scalars, sql2fql_card</p>
+<h3>FeatureQL</h3><pre>RETURN
+    trunc_neg := TRUNCATE(-7 / 2)::BIGINT,
+    floor_neg := FLOOR(-7 / 2)::BIGINT,
+    fql_div := -7 // 2
+;</pre>
+<h3>Expected result</h3><table><tr><th>TRUNC_NEG <span class=muted>BIGINT</span></th><th>FLOOR_NEG <span class=muted>BIGINT</span></th><th>FQL_DIV <span class=muted>BIGINT</span></th></tr><tr><td>-3</td><td>-4</td><td>-3</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_floor_neg__w0 AS (
+  SELECT
+    CAST(FLOOR(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE) / CAST(CAST(2 AS BIGINT) AS DOUBLE) AS DOUBLE)
+    ) AS BIGINT) AS &quot;FLOOR_NEG&quot;,
+    CAST(CAST(-7 AS BIGINT) // CAST(2 AS BIGINT) AS BIGINT) AS &quot;FQL_DIV&quot;,
+    CAST(TRUNC(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE) / CAST(CAST(2 AS BIGINT) AS DOUBLE) AS DOUBLE)
+    ) AS BIGINT) AS &quot;TRUNC_NEG&quot;
+)
+SELECT
+  &quot;TRUNC_NEG&quot;,
+  &quot;FLOOR_NEG&quot;,
+  &quot;FQL_DIV&quot;
+FROM step_floor_neg__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_floor_neg__w0 AS (
+  SELECT
+    CAST(FLOOR(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE PRECISION) / CAST(CAST(2 AS BIGINT) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+    ) AS BIGINT) AS &quot;FLOOR_NEG&quot;,
+    CAST(DIV(CAST(-7 AS BIGINT), CAST(2 AS BIGINT)) AS BIGINT) AS &quot;FQL_DIV&quot;,
+    CAST(TRUNC(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE PRECISION) / CAST(CAST(2 AS BIGINT) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+    ) AS BIGINT) AS &quot;TRUNC_NEG&quot;
+)
+SELECT
+  &quot;TRUNC_NEG&quot;,
+  &quot;FLOOR_NEG&quot;,
+  &quot;FQL_DIV&quot;
+FROM step_floor_neg__w0</pre>
+<p>Trino:</p><pre>WITH step_floor_neg__w0 AS (
+  SELECT
+    CAST(FLOOR(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE) / CAST(CAST(2 AS BIGINT) AS DOUBLE) AS DOUBLE)
+    ) AS BIGINT) AS &quot;FLOOR_NEG&quot;,
+    CAST(CAST(-7 AS BIGINT) / CAST(2 AS BIGINT) AS BIGINT) AS &quot;FQL_DIV&quot;,
+    CAST(TRUNCATE(
+      CAST(CAST(CAST(-7 AS BIGINT) AS DOUBLE) / CAST(CAST(2 AS BIGINT) AS DOUBLE) AS DOUBLE)
+    ) AS BIGINT) AS &quot;TRUNC_NEG&quot;
+)
+SELECT
+  &quot;TRUNC_NEG&quot;,
+  &quot;FLOOR_NEG&quot;,
+  &quot;FQL_DIV&quot;
+FROM step_floor_neg__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_floor_neg__w0 AS (
+  SELECT
+    CAST(FLOOR(
+      CAST(CAST(CAST(-7 AS Nullable(Int64)) AS Nullable(Float64)) / CAST(CAST(2 AS Nullable(Int64)) AS Nullable(Float64)) AS Nullable(Float64))
+    ) AS Nullable(Int64)) AS &quot;FLOOR_NEG&quot;,
+    CAST(intDiv(
+      CAST(-7 AS Nullable(Int64)),
+      CASE
+        WHEN CAST(-7 AS Nullable(Int64)) IS NULL
+        THEN 1
+        ELSE CAST(2 AS Nullable(Int64))
+      END
+    ) AS Nullable(Int64)) AS &quot;FQL_DIV&quot;,
+    CAST(trunc(
+      CAST(CAST(CAST(-7 AS Nullable(Int64)) AS Nullable(Float64)) / CAST(CAST(2 AS Nullable(Int64)) AS Nullable(Float64)) AS Nullable(Float64))
+    ) AS Nullable(Int64)) AS &quot;TRUNC_NEG&quot;
+)
+SELECT
+  &quot;TRUNC_NEG&quot;,
+  &quot;FLOOR_NEG&quot;,
+  &quot;FQL_DIV&quot;
+FROM step_floor_neg__w0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_floor_neg__w0 as (
+  select
+    cast(floor(
+      cast(cast(cast(-7 as bigint) as double) / cast(cast(2 as bigint) as double) as double)
+    ) as bigint) as &quot;floor_neg&quot;,
+    cast(cast((cast(-7 as bigint)) / (cast(2 as bigint)) as bigint) as bigint) as &quot;fql_div&quot;,
+    cast(trunc(
+      cast(cast(cast(-7 as bigint) as double) / cast(cast(2 as bigint) as double) as double)
+    ) as bigint) as &quot;trunc_neg&quot;
+)
+select
+  &quot;trunc_neg&quot;,
+  &quot;floor_neg&quot;,
+  &quot;fql_div&quot;
+from step_floor_neg__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

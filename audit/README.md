@@ -7,22 +7,40 @@ images). Nothing else is needed: this folder holds the selection, thin scripts t
 library's own test and bench functions (`featuremesh.sltest_multi`, `featuremesh.bench_multi`), and
 the exporter. Anyone can rerun all of it or a sample and diff the result against what we published.
 
+One exception, by design: the featuremeshd serving runtime needs a FeatureMesh managed account.
+featuremeshd (the Rust daemon) loads its statements only from the managed registry, so its serving
+timings need a managed project token (`AUDIT_FEATUREMESHD_TOKEN`). Without one, everything else runs, and
+the featuremeshd numbers are the one part you cannot rerun.
+
+The featuremeshd stack differs from the public demos one in three ways, all needed by the docs snippets
+(0.4.3): its configuration turns on the docs' test controls and hooks and polls the registry every 5 s
+(`results/<version>/featuremeshd.config.yaml`); a Redpanda broker serves the hook snippets on port 29093;
+and the demos Postgres allows 400 connections (featuremeshd keeps pools for every loaded suite).
+
+Reruns: a snippet that fails in the full run is run again on its own, one worker
+(`raw/correctness.<backend>.rerun.jsonl`). If it passes there, the failure came from the run (parallel
+workers sharing one registry; 0.4.3: the managed registry's 15 s cut and its limit of 3 concurrent
+queries, and on DuckDB another snippet's features in the same namespace), so it counts as passed; the
+published `slt/<backend>.json` keeps the full run's status and message under `first_run`, and the
+site shows them in the snippet's reason. A snippet that returns the expected rows but different
+compiler warnings also counts as passed, with the warning difference in its reason.
+
 ## What the audit covers
 
 | Part | Selection | Backends |
 |---|---|---|
-| Correctness | The snippets of the public docs and the LLM pages (`docs/`, `llms/` in the corpus): about 1,500 statements, the ones a reader copies. Managed-only snippets (they need the managed registry) and snippets tagged `no-audit` (illustrative, not a claim) are listed as exclusions. | DuckDB, Postgres, Trino, ClickHouse, serving (embedded runtime) |
-| Performance, batch | TPC-H (derived from TPC-H): each FeatureQL solution against the official query, same backend, same data | DuckDB |
-| Performance, serving | 24 fe_patterns tasks, chosen to cover the benchmark's groups (S1 to S7), not by ratio: FeatureQL served against the hand-written Rust service, at 1, 8 and 32 concurrent callers, by two runtimes: the pip library's embedded runtime, and featuremeshd (the daemon; its statements are translated and deployed through the managed registry) | serving |
+| Correctness | The snippets of the public docs and the LLM pages (`docs/`, `llms/` in the corpus): about 1,500 statements, the ones a reader copies. Managed-only snippets (they need the managed registry) and snippets tagged `no-audit` (illustrative, not a claim) are listed as exclusions. | DuckDB, Postgres, Trino, ClickHouse, serving (embedded runtime); featuremeshd as a sixth column when its run exists (it needs a managed account) |
+| Performance, batch | TPC-H and, from 0.4.3, TPC-DS (derived from TPC-H, TPC-DS): each FeatureQL solution against the official query, same backend, same data | DuckDB |
+| Performance, serving | The serving suites with a hand-written Rust twin (0.4.2: 24 fe_patterns tasks; 0.4.3: 66 tasks in six suites, fe_patterns, psbench, fraud, ranking, feed and ads), chosen to cover each benchmark's groups, not by ratio: FeatureQL served against the hand-written Rust service, at 1, 8 and 32 concurrent callers, by two runtimes: the pip library's embedded runtime, and featuremeshd (the Rust daemon; it needs a managed account, its statements are translated and deployed through the managed registry) | serving |
 
 Serving runs the same correctness snippets as the batch backends and is checked against the same
 expected blocks: a serving pass returns what the batch run returns.
 
-TPC-H runs on DuckDB only: the corpus generates the TPC-H data with the DuckDB tpch extension and
-holds the official queries in DuckDB's dialect; a Postgres run would need the data copied into
+TPC-H and TPC-DS run on DuckDB only: the corpus generates their data with the DuckDB tpch and tpcds
+extensions and holds the official queries in DuckDB's dialect; a Postgres run would need the data copied into
 Postgres and the official queries in Postgres' dialect, neither of which the wheel ships today.
 
-Not covered: TPC-DS, the cloud warehouses (BigQuery, Snowflake, Databricks, Athena need your
+Not covered: TPC-DS before 0.4.3, the cloud warehouses (BigQuery, Snowflake, Databricks, Athena need your
 accounts; they can be run, see Backends), the rest of the corpus, fuzzing, and statistical claims
 beyond the sample bound below.
 
@@ -110,7 +128,7 @@ use the queries as locked. To publish a full audit (FeatureMesh does this per re
 ```bash
 just audit-lock 0.4.2 && just audit-image 0.4.2 && just audit-in 0.4.2 audit-select 0.4.2   # once per release, committed
 just audit-env 0.4.2 <machine> "<spec>"
-AUDIT_FEATUREMESHD_TOKEN=... just audit-in 0.4.2 audit-run-all 0.4.2   # the token adds the featuremeshd runtime
+AUDIT_FEATUREMESHD_TOKEN=... just audit-in 0.4.2 audit-run-all 0.4.2   # the managed account token adds the featuremeshd runtime
 just audit-in 0.4.2 audit-export 0.4.2                                 # results/<version>/ and the site, results/<version>/site
 ```
 
@@ -138,18 +156,30 @@ not accept RisingWave as a batch backend, so it is not an audit backend.
 ```
 lock/<version>/requirements.txt   hash-locked packages (featuremesh[serving], drivers)
 lock/<version>/selection.json     locked snippet ids per suite, their dependencies, exclusions, text hashes;
-                                  the 24 serving task ids and the scale factor
+                                  each serving suite's task ids and scale factor; from 0.4.3 `census`:
+                                  per corpus file, snippets and how many each target can run (the
+                                  denominators of the site's coverage grid)
 lock/<version>/hand/<suite>/      the hand-written reference queries, one file per bench group
 results/<version>/manifest.json   environment (packages, images, machine), corpus, summary
 results/<version>/tests.json      the test index: files sorted by key, snippets in file order
 results/<version>/slt/<backend>.json    status string and failure messages
-results/<version>/bench/<suite>.json    one row per (group, backend, member); fe_patterns: one row per
-                                        task with p50 and p99 of both sides
+results/<version>/bench/<suite>.json    one row per (group, backend, member) for a batch suite (tpch,
+                                        tpcds); for a serving suite one row per task, runtime and
+                                        callers with p50 and p99 of both sides
 results/index.json                the audited releases
 results/<version>/site/           the published site: index.html and data/*.json (conformance per chapter,
-                                  failures, TPC-H, serving per runtime and number of callers)
+                                  with a featuremeshd column when raw/correctness.featuremeshd.jsonl
+                                  exists; failures; batch.json: TPC-H, TPC-DS; serving.json: per
+                                  suite, task, runtime and number of callers; coverage.json: corpus
+                                  directories x targets, snippets audited / runnable), the Rust
+                                  services as locked (data/<benchmark>/rust/<path>.txt, from 0.4.3),
+                                  and plain/: the same results as static HTML without JavaScript, for
+                                  robots, LLMs and text browsers (one page per corpus file)
 audit.env                         where the demos backends listen
 runner/                           lock_selection.py, run_slt.py, run_serving.py, environment.py
-lock/<version>/corpus.json        the locked snippets' text and the Rust sources, as read from the wheel
-tools/                            audit_results.py (export, verify), audit_site.py (the site); standard library only
+lock/<version>/corpus.json        the locked snippets' text and the Rust sources, as read from the wheel:
+                                  `rust` (each task's own file) and, from 0.4.3 (format 2), `rust_files`
+                                  (every file of each serving suite's Rust service)
+tools/                            audit_results.py (export, verify), audit_site.py (the site),
+                                  audit_plain.py (its no-JavaScript pages); standard library only
 ```

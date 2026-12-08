@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global related (llms/2-transform_patterns/global_related.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/global_related.slt</code></p><h1>Global related</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/global_related.md">https://docs.featuremesh.com/llms/global_related.md</a>. 1 snippets.</p><ul><li><a href="#help_global_related_broadcast">help_global_related_broadcast</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_global_related_broadcast"><h2>help_global_related_broadcast</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/global_related.slt#001.help_global_related_broadcast</code>; tags: global_related, grain_exceeds_binding, global_broadcast, global_aggregate_cross_entity, constant_key</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    products := ENTITY(),
+    product_id := INPUT(BIGINT#products),
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    order_data := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        product_id BIGINT#products,
+        days_late BIGINT,
+        received BOOLEAN
+        FROM CSV(
+            order_id,product_id,days_late,received
+            10,1,2,true
+            11,1,9,true
+            12,2,0,false
+        )
+    ),
+    is_received := order_data[received],
+    days_late := order_data[days_late]
+RETURN
+    product_id,
+    global_avg := RELATED(
+        AVG(days_late::DOUBLE) FILTER (WHERE is_received) ON order_data[order_id] IS NOT NULL
+        AND product_id IS NOT NULL
+    )
+FOR
+    product_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED order_id := BIND_VALUES(ARRAY(10, 11, 12))
+ORDER BY product_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRODUCT_ID <span class=muted>BIGINT</span></th><th>GLOBAL_AVG <span class=muted>DATE</span></th></tr><tr><td>1</td><td>5.5</td></tr><tr><td>2</td><td>5.5</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;received&quot; AS &quot;final_row__received&quot;,
+    &quot;days_late&quot; AS &quot;final_row__days_late&quot;,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAYS_LATE&quot; AS BIGINT) AS &quot;DAYS_LATE&quot;,
+      CAST(&quot;RECEIVED&quot; AS BOOLEAN) AS &quot;RECEIVED&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2&#x27;, &#x27;true&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;9&#x27;, &#x27;true&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;0&#x27;, &#x27;false&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAYS_LATE&quot;, &quot;RECEIVED&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jy3jbrz_2__w3 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;PRODUCT_ID&quot;)
+), keys_unnamed_trzze5ns__w4 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), step_product_id_2__w3 AS (
+  SELECT
+    CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;
+  FROM keys_unnamed_2jy3jbrz_2__w3 AS keys_unnamed_2jy3jbrz
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE)) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(DAYS_LATE::DOUBLE) FILTER (WHERE IS_RECEIVED AND (ORDER_DATA[order_id] IS NOT NULL AND PRODUCT_ID IS NOT NULL)) GROUP BY (PRODUCT_ID). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PRODUCT_ID&quot;
+    FROM step_product_id_2__w3 AS step_product_id
+  ) AS &quot;source_UNNAMED_2JY3JBRZ&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_trzze5ns__w4
+  ) AS &quot;source_UNNAMED_TRZZE5NS&quot;
+  JOIN &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS &quot;ORDER_DATA&quot;
+    ON &quot;ORDER_DATA&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_TRZZE5NS&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      &quot;ORDER_DATA&quot;.&quot;final_row__received&quot;
+      AND (
+        (&quot;ORDER_DATA&quot;.&quot;final_row__order_id&quot; IS NOT NULL)
+        AND (&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; IS NOT NULL)
+      )
+    )
+  GROUP BY
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2DPSKW&quot; AS &quot;GLOBAL_AVG&quot;
+  FROM step_product_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PRODUCT_ID&quot; = base_agg.&quot;PRODUCT_ID&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;GLOBAL_AVG&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;PRODUCT_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;RECEIVED&quot; AS &quot;final_row__received&quot;,
+    &quot;DAYS_LATE&quot; AS &quot;final_row__days_late&quot;,
+    &quot;ORDER_ID&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAYS_LATE&quot; AS BIGINT) AS &quot;DAYS_LATE&quot;,
+      CAST(&quot;RECEIVED&quot; AS BOOLEAN) AS &quot;RECEIVED&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2&#x27;, &#x27;true&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;9&#x27;, &#x27;true&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;0&#x27;, &#x27;false&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAYS_LATE&quot;, &quot;RECEIVED&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jy3jbrz_2__w3 AS (
+  SELECT
+    CAST(t_2.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_2(&quot;PRODUCT_ID&quot;)
+), keys_unnamed_trzze5ns__w4 AS (
+  SELECT
+    CAST(t_3.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT))) AS t_3(&quot;ORDER_ID&quot;)
+), step_product_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM keys_unnamed_2jy3jbrz_2__w3 AS keys_unnamed_2jy3jbrz
+), step_order_id__w4 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_trzze5ns__w4
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;,
+    CASE
+      WHEN CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(DAYS_LATE::DOUBLE) FILTER (WHERE IS_RECEIVED AND (ORDER_DATA[order_id] IS NOT NULL AND PRODUCT_ID IS NOT NULL)) GROUP BY (PRODUCT_ID). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PRODUCT_ID&quot;
+    FROM step_product_id_2__w3 AS step_product_id
+  ) AS &quot;source_UNNAMED_2JY3JBRZ&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id__w4
+  ) AS &quot;source_UNNAMED_TRZZE5NS&quot;
+  JOIN &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS &quot;ORDER_DATA&quot;
+    ON &quot;ORDER_DATA&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_TRZZE5NS&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      &quot;ORDER_DATA&quot;.&quot;final_row__received&quot;
+      AND (
+        (&quot;ORDER_DATA&quot;.&quot;final_row__order_id&quot; IS NOT NULL)
+        AND (&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; IS NOT NULL)
+      )
+    )
+  GROUP BY
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PRODUCT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2DPSKW&quot; AS &quot;GLOBAL_AVG&quot;
+  FROM step_product_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PRODUCT_ID&quot; = base_agg.&quot;PRODUCT_ID&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;GLOBAL_AVG&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;PRODUCT_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;received&quot; AS &quot;final_row__received&quot;,
+    &quot;days_late&quot; AS &quot;final_row__days_late&quot;,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAYS_LATE&quot; AS BIGINT) AS &quot;DAYS_LATE&quot;,
+      CAST(&quot;RECEIVED&quot; AS BOOLEAN) AS &quot;RECEIVED&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2&#x27;, &#x27;true&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;9&#x27;, &#x27;true&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;0&#x27;, &#x27;false&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAYS_LATE&quot;, &quot;RECEIVED&quot;)
+  ) AS _wrapped
+), keys_unnamed_2jy3jbrz_2__w3 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PRODUCT_ID&quot;)
+), keys_unnamed_trzze5ns__w4 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), step_product_id_2__w3 AS (
+  SELECT
+    CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;
+  FROM keys_unnamed_2jy3jbrz_2__w3 AS keys_unnamed_2jy3jbrz
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE)) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(DAYS_LATE::DOUBLE) FILTER (WHERE IS_RECEIVED AND (ORDER_DATA[order_id] IS NOT NULL AND PRODUCT_ID IS NOT NULL)) GROUP BY (PRODUCT_ID). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(AVG(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PRODUCT_ID&quot;
+    FROM step_product_id_2__w3 AS step_product_id
+  ) AS &quot;source_UNNAMED_2JY3JBRZ&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_trzze5ns__w4
+  ) AS &quot;source_UNNAMED_TRZZE5NS&quot;
+  JOIN &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS &quot;ORDER_DATA&quot;
+    ON &quot;ORDER_DATA&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_TRZZE5NS&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      &quot;ORDER_DATA&quot;.&quot;final_row__received&quot;
+      AND (
+        (&quot;ORDER_DATA&quot;.&quot;final_row__order_id&quot; IS NOT NULL)
+        AND (&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; IS NOT NULL)
+      )
+    )
+  GROUP BY
+    &quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2DPSKW&quot; AS &quot;GLOBAL_AVG&quot;
+  FROM step_product_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PRODUCT_ID&quot; = base_agg.&quot;PRODUCT_ID&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;GLOBAL_AVG&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;PRODUCT_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;RECEIVED&quot;) AS &quot;final_row__received&quot;,
+    toNullable(&quot;DAYS_LATE&quot;) AS &quot;final_row__days_late&quot;,
+    toNullable(&quot;ORDER_ID&quot;) AS &quot;final_row__order_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+      CAST(_source.&quot;DAYS_LATE&quot; AS Nullable(Int64)) AS &quot;DAYS_LATE&quot;,
+      CAST(_source.&quot;RECEIVED&quot; AS Nullable(Bool)) AS &quot;RECEIVED&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PRODUCT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAYS_LATE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;RECEIVED&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2&#x27;, &#x27;true&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;9&#x27;, &#x27;true&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;0&#x27;, &#x27;false&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2jy3jbrz_2__w3 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;PRODUCT_ID&quot;
+  ) AS t_1
+), keys_unnamed_trzze5ns__w4 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_2
+), keys_unnamed_2jy3jbrz__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;PRODUCT_ID&quot;
+  ) AS t
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(AVG(
+          toNullable(
+            CAST(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS Nullable(Int64)) AS Nullable(Float64))
+          )
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(DAYS_LATE::DOUBLE) FILTER (WHERE IS_RECEIVED AND (ORDER_DATA[order_id] IS NOT NULL AND PRODUCT_ID IS NOT NULL)) GROUP BY (PRODUCT_ID). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(AVG(
+        toNullable(
+          CAST(CAST(&quot;ORDER_DATA&quot;.&quot;final_row__days_late&quot; AS Nullable(Int64)) AS Nullable(Float64))
+        )
+      ) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2jy3jbrz.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;
+    FROM keys_unnamed_2jy3jbrz_2__w3 AS keys_unnamed_2jy3jbrz
+  ) AS &quot;source_UNNAMED_2JY3JBRZ&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      CAST(keys_unnamed_trzze5ns__w4.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_trzze5ns__w4
+  ) AS &quot;source_UNNAMED_TRZZE5NS&quot;
+  JOIN &quot;_fm_isolated_ORDER_DATA_QUERY__w2&quot; AS &quot;ORDER_DATA&quot;
+    ON &quot;ORDER_DATA&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_TRZZE5NS&quot;.&quot;ORDER_ID&quot;
+  WHERE
+    (
+      CAST(&quot;ORDER_DATA&quot;.&quot;final_row__received&quot; AS Nullable(Bool))
+      AND (
+        (CAST(&quot;ORDER_DATA&quot;.&quot;final_row__order_id&quot; AS Nullable(Int64)) IS NOT NULL)
+        AND (CAST(&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) IS NOT NULL)
+      )
+    )
+  GROUP BY
+    CAST(&quot;source_UNNAMED_2JY3JBRZ&quot;.&quot;PRODUCT_ID&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;,
+    &quot;UNNAMED_FEATURE_2DPSKW&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2jy3jbrz__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2DPSKW&quot; AS &quot;GLOBAL_AVG&quot;
+  FROM keys_unnamed_2jy3jbrz__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2jy3jbrz__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;PRODUCT_ID&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;GLOBAL_AVG&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;PRODUCT_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_order_data_query__w2&quot; as (
+  select
+    *,
+    &quot;received&quot; as &quot;final_row__received&quot;,
+    &quot;days_late&quot; as &quot;final_row__days_late&quot;,
+    &quot;order_id&quot; as &quot;final_row__order_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;,
+      cast(&quot;days_late&quot; as bigint) as &quot;days_late&quot;,
+      cast(&quot;received&quot; as boolean) as &quot;received&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2&#x27;, &#x27;true&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;9&#x27;, &#x27;true&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;0&#x27;, &#x27;false&#x27;)) as _source(&quot;order_id&quot;, &quot;product_id&quot;, &quot;days_late&quot;, &quot;received&quot;)
+  ) as _wrapped
+), step_product_id_2__w3 as (
+  select
+    cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;product_id&quot;
+  ) as t_1
+), source_external_with_bindings_g4g195jq__w1 as (
+  select
+    &quot;source_unnamed_2jy3jbrz&quot;.&quot;product_id&quot; as &quot;product_id&quot;, /*  */
+    &quot;source_order_data_query&quot;.&quot;final_row__received&quot; as &quot;is_received&quot;,
+    &quot;source_order_data_query&quot;.&quot;final_row__days_late&quot; as &quot;days_late&quot;,
+    &quot;source_order_data_query&quot;.&quot;final_row__order_id&quot; as &quot;unnamed_feature_nfgcfq&quot;
+  from (
+    select distinct
+      &quot;product_id&quot;
+    from step_product_id_2__w3 as step_product_id
+  ) as &quot;source_unnamed_2jy3jbrz&quot;
+  cross join (
+    select distinct
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint))) as &quot;order_id&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_trzze5ns&quot;
+  left join &quot;_fm_isolated_order_data_query__w2&quot; as &quot;source_order_data_query&quot;
+    on &quot;source_order_data_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_trzze5ns&quot;.&quot;order_id&quot;
+), step_unnamed_feature_2w8hda__w1 as (
+  select
+    cast(&quot;days_late&quot; as double) as &quot;unnamed_feature_2w8hda&quot;,
+    (
+      &quot;is_received&quot;
+      and (
+        (&quot;unnamed_feature_nfgcfq&quot; is not null) and (&quot;product_id&quot; is not null)
+      )
+    ) as &quot;unnamed_feature_mkfcexh3&quot;,
+    &quot;product_id&quot;
+  from source_external_with_bindings_g4g195jq__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;product_id&quot;,
+    case
+      when isnan(
+        cast(avg(case when &quot;unnamed_feature_mkfcexh3&quot; then &quot;unnamed_feature_2w8hda&quot; else null end) as double)
+      )
+      or isinf(
+        cast(avg(case when &quot;unnamed_feature_mkfcexh3&quot; then &quot;unnamed_feature_2w8hda&quot; else null end) as double)
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(DAYS_LATE::DOUBLE) FILTER (WHERE IS_RECEIVED AND (ORDER_DATA[order_id] IS NOT NULL AND PRODUCT_ID IS NOT NULL)) GROUP BY (PRODUCT_ID). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(avg(case when &quot;unnamed_feature_mkfcexh3&quot; then &quot;unnamed_feature_2w8hda&quot; else null end) as double)
+    end as &quot;unnamed_feature_2dpskw&quot;
+  from step_unnamed_feature_2w8hda__w1
+  group by
+    &quot;product_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;product_id&quot;,
+    &quot;unnamed_feature_2dpskw&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;product_id&quot; as &quot;product_id&quot;,
+    base_agg.&quot;unnamed_feature_2dpskw&quot; as &quot;global_avg&quot;
+  from step_product_id_2__w3 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;product_id&quot; = base_agg.&quot;product_id&quot;
+)
+select
+  &quot;product_id&quot;,
+  &quot;global_avg&quot;
+from cte_2__w0
+order by
+  &quot;product_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

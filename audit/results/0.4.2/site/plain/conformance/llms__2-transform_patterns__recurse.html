@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recurse (llms/2-transform_patterns/recurse.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/recurse.slt</code></p><h1>Recurse</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/recurse.md">https://docs.featuremesh.com/llms/recurse.md</a>. 2 snippets.</p><ul><li><a href="#help_recurse_counter">help_recurse_counter</a>: DuckDB pass, PostgreSQL pass, Trino refused as expected, ClickHouse pass, Serving pass</li><li><a href="#help_recurse_fibonacci">help_recurse_fibonacci</a>: DuckDB pass, PostgreSQL pass, Trino refused as expected, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_recurse_counter"><h2>help_recurse_counter</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/recurse.slt#001.help_recurse_counter</code>; tags: recurse, iterative_recurse</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    seed_n := INPUT(BIGINT)
+RETURN
+    seed_n,
+    result := ROW(seed_n AS n).RECURSE(
+        RETURN n := prev[n] + 1
+        WHILE n &lt; 5
+        MAX_LEVEL 10
+    )
+FOR
+    seed_n := BIND_VALUES(ARRAY(1, 10))
+;</pre>
+<h3>Expected result</h3><table><tr><th>SEED_N <span class=muted>BIGINT</span></th><th>RESULT <span class=muted>Q</span></th></tr><tr><td>1</td><td>[{level: 0, is_cycle: false, is_max_level: false, n: 1}, {level: 1, is_cycle: false, is_max_level: false, n: 2}, {level: 2, is_cycle: false, is_max_level: false, n: 3}, {level: 3, is_cycle: false, is_max_level: false, n: 4}]</td></tr><tr><td>10</td><td>[{level: 0, is_cycle: false, is_max_level: false, n: 10}]</td></tr><tr><td></td></tr><tr><td>==== trino OR mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_ergte3pt__w0 AS (
+  SELECT
+    &quot;SEED_N&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(10 AS BIGINT)] AS BIGINT[])) AS t(&quot;SEED_N&quot;)
+), step_seed_n__w0 AS (
+  SELECT
+    CAST(&quot;SEED_N&quot; AS BIGINT) AS &quot;SEED_N&quot;
+  FROM keys_unnamed_ergte3pt__w0
+), step_unnamed_feature_268kq6__w0 AS (
+  SELECT
+    &quot;SEED_N&quot; AS &quot;UNNAMED_FEATURE_268KQ6__n&quot;,
+    &quot;SEED_N&quot;
+  FROM step_seed_n__w0
+), CTE_3__w0 AS (
+  SELECT
+    (
+      WITH RECURSIVE __recurse_cte__w1 AS (
+        SELECT
+          0 AS level,
+          FALSE AS is_cycle,
+          FALSE AS is_max_level,
+          &quot;UNNAMED_FEATURE_268KQ6__n&quot; AS &quot;N&quot;
+        UNION ALL
+        SELECT
+          R.level + 1 AS level,
+          FALSE AS is_cycle,
+          CASE
+            WHEN (
+              R.level + 1 &gt;= 10
+            ) AND __inner.&quot;RECURSE_WHILE&quot;
+            THEN CAST(ERROR(
+              &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+            ) AS BOOLEAN)
+            ELSE FALSE
+          END AS is_max_level,
+          __inner.&quot;N&quot; AS &quot;N&quot;
+        FROM __recurse_cte__w1 AS R, LATERAL (
+          WITH keys_unnamed_2xek6bpe__w2 AS (
+            SELECT
+              _source.&quot;prev&quot; AS &quot;PREV&quot;
+            FROM (
+              SELECT
+                {&#x27;n&#x27;: r.&quot;N&quot;} AS prev
+              FROM __recurse_cte__w1 AS r
+            ) AS _source
+          ), step_prev__w2 AS (
+            SELECT
+              CAST(&quot;PREV&quot; AS STRUCT(&quot;n&quot; BIGINT)) AS &quot;PREV&quot;
+            FROM keys_unnamed_2xek6bpe__w2
+          ), step_n__w2 AS (
+            SELECT
+              (
+                CAST(&quot;PREV&quot;.&quot;n&quot; AS BIGINT) + CAST(1 AS BIGINT)
+              ) AS &quot;N&quot;
+            FROM step_prev__w2
+          ), step_recurse_while__w2 AS (
+            SELECT
+              (
+                &quot;N&quot; &lt; CAST(5 AS BIGINT)
+              ) AS &quot;RECURSE_WHILE&quot;,
+              &quot;N&quot;
+            FROM step_n__w2
+          )
+          SELECT
+            &quot;N&quot; AS &quot;N&quot;,
+            &quot;RECURSE_WHILE&quot; AS &quot;RECURSE_WHILE&quot;
+          FROM step_recurse_while__w2
+        ) AS __inner
+        WHERE
+          __inner.&quot;RECURSE_WHILE&quot; AND R.level &lt; 10
+      )
+      SELECT
+        ARRAY_AGG({&#x27;level&#x27;: level, &#x27;is_cycle&#x27;: is_cycle, &#x27;is_max_level&#x27;: is_max_level, &#x27;n&#x27;: &quot;N&quot;})
+      FROM __recurse_cte__w1
+    ) AS &quot;RESULT&quot;,
+    &quot;SEED_N&quot; AS &quot;SEED_N&quot;
+  FROM step_unnamed_feature_268kq6__w0
+)
+SELECT
+  &quot;SEED_N&quot; AS &quot;SEED_N&quot;,
+  &quot;RESULT&quot; AS &quot;RESULT&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_ergte3pt__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;SEED_N&quot; AS BIGINT) AS &quot;SEED_N&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(10 AS BIGINT))) AS &quot;t&quot;(&quot;SEED_N&quot;)
+), step_seed_n__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;SEED_N&quot; AS BIGINT) AS &quot;SEED_N&quot;
+  FROM keys_unnamed_ergte3pt__w0
+), step_unnamed_feature_268kq6__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SEED_N&quot; AS &quot;UNNAMED_FEATURE_268KQ6__n&quot;,
+    &quot;SEED_N&quot;
+  FROM step_seed_n__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS BIGINT) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_268kq6__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS BIGINT)
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS BIGINT) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS BIGINT) AS &quot;__FM_W_N&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_e3920695_0.&quot;__FM_S0&quot;,
+      __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (
+          (
+            __fm_member_e3920695_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS BIGINT)
+          )
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BOOLEAN)
+        ELSE FALSE
+      END AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_V_N&quot;
+      ) AS BIGINT) AS &quot;__FM_W_N&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_N&quot; + CAST(1 AS BIGINT) AS BIGINT)
+        ) AS &quot;__FM_V_N&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_e3920695_0
+    WHERE
+      (
+        (
+          __fm_member_e3920695_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS BIGINT)
+        )
+      )
+      AND __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; &lt; 10
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      ARRAY_AGG(
+        JSONB_BUILD_OBJECT(&#x27;level&#x27;, &quot;LEVEL&quot;, &#x27;is_cycle&#x27;, &quot;IS_CYCLE&quot;, &#x27;is_max_level&#x27;, &quot;IS_MAX_LEVEL&quot;, &#x27;n&#x27;, &quot;N&quot;) ORDER BY &quot;LEVEL&quot; ASC
+      ) AS &quot;RESULT&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_N&quot; AS &quot;N&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    p.&quot;SEED_N&quot;,
+    a.&quot;RESULT&quot;
+  FROM step_unnamed_feature_268kq6__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+)
+SELECT
+  &quot;SEED_N&quot; AS &quot;SEED_N&quot;,
+  CASE
+    WHEN &quot;RESULT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;level&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;level&#x27;),
+          &#x27;is_cycle&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;is_cycle&#x27;),
+          &#x27;is_max_level&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;is_max_level&#x27;),
+          &#x27;n&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;n&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;RESULT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;RESULT&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_ergte3pt__w0 AS (
+  SELECT
+    &quot;SEED_N&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(10 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;SEED_N&quot;
+  ) AS t
+), step_seed_n__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ergte3pt__w0.&quot;SEED_N&quot; AS Nullable(Int64)) AS &quot;SEED_N&quot;
+  FROM keys_unnamed_ergte3pt__w0
+), step_unnamed_feature_268kq6__w0 AS (
+  SELECT
+    &quot;SEED_N&quot; AS &quot;UNNAMED_FEATURE_268KQ6__n&quot;,
+    &quot;SEED_N&quot;
+  FROM step_seed_n__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS Nullable(Int64)) AS &quot;__FM_S0&quot;
+    FROM step_unnamed_feature_268kq6__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS Nullable(Int64))
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      CAST(0 AS Nullable(Int64)) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS Nullable(Int64)) AS &quot;__FM_W_N&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_e3920695_0.&quot;__FM_S0&quot;,
+      __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 10
+        AND (
+          CAST((__fm_member_e3920695_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS Nullable(Int64))) AS Nullable(Bool))
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;))
+        END
+        ELSE FALSE
+      END AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_V_N&quot;
+      ) AS Nullable(Int64)) AS &quot;__FM_W_N&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_N&quot; + CAST(1 AS Nullable(Int64)) AS Nullable(Int64))
+        ) AS &quot;__FM_V_N&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_e3920695_0
+    WHERE
+      (
+        CAST((__fm_member_e3920695_0.&quot;__FM_V_N&quot; &lt; CAST(5 AS Nullable(Int64))) AS Nullable(Bool))
+      )
+      AND __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; &lt; 10
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+          groupArray(
+            tuple(
+              tuple(
+                &quot;LEVEL&quot; AS &quot;level&quot;,
+                &quot;IS_CYCLE&quot; AS &quot;is_cycle&quot;,
+                &quot;IS_MAX_LEVEL&quot; AS &quot;is_max_level&quot;,
+                &quot;N&quot; AS &quot;n&quot;
+              ),
+              isNull(&quot;LEVEL&quot;),
+              &quot;LEVEL&quot;
+            )
+          )
+        )
+      ) AS &quot;RESULT&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_N&quot; AS &quot;N&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;
+  )
+  SELECT
+    p.&quot;SEED_N&quot;,
+    a.&quot;RESULT&quot;
+  FROM step_unnamed_feature_268kq6__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot;)), 0) * 0 = ifNull(cityHash64(toString(a.&quot;__FM_S0&quot;)), 0) * 0
+    AND CAST(p.&quot;UNNAMED_FEATURE_268KQ6__n&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+)
+SELECT
+  &quot;SEED_N&quot; AS &quot;SEED_N&quot;,
+  &quot;RESULT&quot; AS &quot;RESULT&quot;
+FROM CTE_3__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with recursive keys_unnamed_ergte3pt__w0 as (
+  select
+    &quot;seed_n&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(10 as bigint))) as &quot;seed_n&quot;
+  ) as t
+), step_seed_n__w0 as (
+  select
+    cast(&quot;seed_n&quot; as bigint) as &quot;seed_n&quot;
+  from keys_unnamed_ergte3pt__w0
+), step_unnamed_feature_268kq6__w0 as (
+  select
+    named_struct(&#x27;n&#x27;, &quot;seed_n&quot;) as &quot;unnamed_feature_268kq6&quot;,
+    &quot;seed_n&quot;
+  from step_seed_n__w0
+), __fm_recurse_seeds__w1 as (
+  select
+    cast(extract_field(p.&quot;unnamed_feature_268kq6&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s0&quot;
+  from step_unnamed_feature_268kq6__w0 as p
+  group by
+    cast(extract_field(p.&quot;unnamed_feature_268kq6&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint)
+), __fm_recurse_walk__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    cast(0 as bigint) as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(false as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(&quot;__fm_s0&quot; as bigint) as &quot;__fm_w_n&quot;
+  from __fm_recurse_seeds__w1
+  union all
+  select
+    __fm_member_e3920695_0.&quot;__fm_s0&quot;,
+    __fm_member_e3920695_0.&quot;__fm_level&quot; + 1 as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(case
+      when __fm_member_e3920695_0.&quot;__fm_level&quot; + 1 &gt;= 10
+      and (
+        (__fm_member_e3920695_0.&quot;__fm_v_n&quot; &lt; cast(5 as bigint))
+      )
+      then cast(featuremesh_raise(
+        &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+      ) as boolean)
+      else false
+    end as boolean) as &quot;__fm_is_max_level&quot;,
+    cast((
+      __fm_member_e3920695_0.&quot;__fm_v_n&quot;
+    ) as bigint) as &quot;__fm_w_n&quot;
+  from (
+    select
+      r.*,
+      (
+        cast(r.&quot;__fm_w_n&quot; + cast(1 as bigint) as bigint)
+      ) as &quot;__fm_v_n&quot;
+    from __fm_recurse_walk__w1 as r
+  ) as __fm_member_e3920695_0
+  where
+    (
+      (__fm_member_e3920695_0.&quot;__fm_v_n&quot; &lt; cast(5 as bigint))
+    )
+    and __fm_member_e3920695_0.&quot;__fm_level&quot; &lt; 10
+), __fm_recurse_arrays__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;level&quot;,
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;level&#x27;, &quot;level&quot;, &#x27;is_cycle&#x27;, &quot;is_cycle&quot;, &#x27;is_max_level&#x27;, &quot;is_max_level&quot;, &#x27;n&#x27;, &quot;n&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;result&quot;
+  from (
+    select
+      &quot;__fm_s0&quot;,
+      &quot;__fm_level&quot; as &quot;level&quot;,
+      &quot;__fm_is_cycle&quot; as &quot;is_cycle&quot;,
+      &quot;__fm_is_max_level&quot; as &quot;is_max_level&quot;,
+      &quot;__fm_w_n&quot; as &quot;n&quot;
+    from __fm_recurse_walk__w1
+  ) as __fm_rows
+  group by
+    &quot;__fm_s0&quot;
+), cte_3__w0 as (
+  select
+    p.&quot;seed_n&quot;,
+    a.&quot;result&quot;
+  from step_unnamed_feature_268kq6__w0 as p
+  left join __fm_recurse_arrays__w1 as a
+    on (cast(extract_field(p.&quot;unnamed_feature_268kq6&quot;, named_struct(&#x27;n&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s0&quot;)
+)
+select
+  &quot;seed_n&quot; as &quot;seed_n&quot;,
+  &quot;result&quot; as &quot;result&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_recurse_fibonacci"><h2>help_recurse_fibonacci</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/recurse.slt#002.help_recurse_fibonacci</code>; tags: recurse, running_balance</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    seed_b := INPUT(BIGINT)
+RETURN
+    seed_b,
+    result := ROW(0 AS a, seed_b AS b).RECURSE(
+        RETURN
+            a := prev[b],
+            b := prev[a] + prev[b]
+        WHILE b &lt; 100
+        MAX_LEVEL 20
+    )
+FOR
+    seed_b := BIND_VALUES(ARRAY(1, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>SEED_B <span class=muted>BIGINT</span></th><th>RESULT <span class=muted>Q</span></th></tr><tr><td>1</td><td>[{level: 0, is_cycle: false, is_max_level: false, a: 0, b: 1}, {level: 1, is_cycle: false, is_max_level: false, a: 1, b: 1}, {level: 2, is_cycle: false, is_max_level: false, a: 1, b: 2}, {level: 3, is_cycle: false, is_max_level: false, a: 2, b: 3}, {level: 4, is_cycle: false, is_max_level: false, a: 3, b: 5}, {level: 5, is_cycle: false, is_max_level: false, a: 5, b: 8}, {level: 6, is_cycle: false, is_max_level: false, a: 8, b: 13}, {level: 7, is_cycle: false, is_max_level: false, a: 13, b: 21}, {level: 8, is_cycle: false, is_max_level: false, a: 21, b: 34}, {level: 9, is_cycle: false, is_max_level: false, a: 34, b: 55}, {level: 10, is_cycle: false, is_max_level: false, a: 55, b: 89}]</td></tr><tr><td>3</td><td>[{level: 0, is_cycle: false, is_max_level: false, a: 0, b: 3}, {level: 1, is_cycle: false, is_max_level: false, a: 3, b: 3}, {level: 2, is_cycle: false, is_max_level: false, a: 3, b: 6}, {level: 3, is_cycle: false, is_max_level: false, a: 6, b: 9}, {level: 4, is_cycle: false, is_max_level: false, a: 9, b: 15}, {level: 5, is_cycle: false, is_max_level: false, a: 15, b: 24}, {level: 6, is_cycle: false, is_max_level: false, a: 24, b: 39}, {level: 7, is_cycle: false, is_max_level: false, a: 39, b: 63}]</td></tr><tr><td></td></tr><tr><td>==== trino OR mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE RECURSE()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/FUNCTION-NOT-AVAILABLE</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_evu4c6kp__w0 AS (
+  SELECT
+    &quot;SEED_B&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;SEED_B&quot;)
+), step_seed_b__w0 AS (
+  SELECT
+    CAST(&quot;SEED_B&quot; AS BIGINT) AS &quot;SEED_B&quot;
+  FROM keys_unnamed_evu4c6kp__w0
+), step_unnamed_feature_63rum4__w0 AS (
+  SELECT
+    CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_63RUM4__a&quot;,
+    &quot;SEED_B&quot; AS &quot;UNNAMED_FEATURE_63RUM4__b&quot;,
+    &quot;SEED_B&quot;
+  FROM step_seed_b__w0
+), CTE_3__w0 AS (
+  SELECT
+    (
+      WITH RECURSIVE __recurse_cte__w1 AS (
+        SELECT
+          0 AS level,
+          FALSE AS is_cycle,
+          FALSE AS is_max_level,
+          &quot;UNNAMED_FEATURE_63RUM4__a&quot; AS &quot;A&quot;,
+          &quot;UNNAMED_FEATURE_63RUM4__b&quot; AS &quot;B&quot;
+        UNION ALL
+        SELECT
+          R.level + 1 AS level,
+          FALSE AS is_cycle,
+          CASE
+            WHEN (
+              R.level + 1 &gt;= 20
+            ) AND __inner.&quot;RECURSE_WHILE&quot;
+            THEN CAST(ERROR(
+              &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+            ) AS BOOLEAN)
+            ELSE FALSE
+          END AS is_max_level,
+          __inner.&quot;A&quot; AS &quot;A&quot;,
+          __inner.&quot;B&quot; AS &quot;B&quot;
+        FROM __recurse_cte__w1 AS R, LATERAL (
+          WITH keys_unnamed_2ka855ja__w2 AS (
+            SELECT
+              _source.&quot;prev&quot; AS &quot;PREV&quot;
+            FROM (
+              SELECT
+                {&#x27;a&#x27;: r.&quot;A&quot;, &#x27;b&#x27;: r.&quot;B&quot;} AS prev
+              FROM __recurse_cte__w1 AS r
+            ) AS _source
+          ), step_prev__w2 AS (
+            SELECT
+              CAST(&quot;PREV&quot; AS STRUCT(&quot;a&quot; BIGINT, &quot;b&quot; BIGINT)) AS &quot;PREV&quot;
+            FROM keys_unnamed_2ka855ja__w2
+          ), step_a__w2 AS (
+            SELECT
+              CAST(&quot;PREV&quot;.&quot;b&quot; AS BIGINT) AS &quot;A&quot;,
+              (
+                CAST(&quot;PREV&quot;.&quot;a&quot; AS BIGINT) + CAST(&quot;PREV&quot;.&quot;b&quot; AS BIGINT)
+              ) AS &quot;B&quot;
+            FROM step_prev__w2
+          ), step_recurse_while__w2 AS (
+            SELECT
+              (
+                &quot;B&quot; &lt; CAST(100 AS BIGINT)
+              ) AS &quot;RECURSE_WHILE&quot;,
+              &quot;A&quot;,
+              &quot;B&quot;
+            FROM step_a__w2
+          )
+          SELECT
+            &quot;A&quot; AS &quot;A&quot;,
+            &quot;B&quot; AS &quot;B&quot;,
+            &quot;RECURSE_WHILE&quot; AS &quot;RECURSE_WHILE&quot;
+          FROM step_recurse_while__w2
+        ) AS __inner
+        WHERE
+          __inner.&quot;RECURSE_WHILE&quot; AND R.level &lt; 20
+      )
+      SELECT
+        ARRAY_AGG(
+          {&#x27;level&#x27;: level, &#x27;is_cycle&#x27;: is_cycle, &#x27;is_max_level&#x27;: is_max_level, &#x27;a&#x27;: &quot;A&quot;, &#x27;b&#x27;: &quot;B&quot;}
+        )
+      FROM __recurse_cte__w1
+    ) AS &quot;RESULT&quot;,
+    &quot;SEED_B&quot; AS &quot;SEED_B&quot;
+  FROM step_unnamed_feature_63rum4__w0
+)
+SELECT
+  &quot;SEED_B&quot; AS &quot;SEED_B&quot;,
+  &quot;RESULT&quot; AS &quot;RESULT&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_evu4c6kp__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;SEED_B&quot; AS BIGINT) AS &quot;SEED_B&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;SEED_B&quot;)
+), step_seed_b__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;SEED_B&quot; AS BIGINT) AS &quot;SEED_B&quot;
+  FROM keys_unnamed_evu4c6kp__w0
+), step_unnamed_feature_63rum4__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(0 AS BIGINT) AS &quot;UNNAMED_FEATURE_63RUM4__a&quot;,
+    &quot;SEED_B&quot; AS &quot;UNNAMED_FEATURE_63RUM4__b&quot;,
+    &quot;SEED_B&quot;
+  FROM step_seed_b__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS BIGINT) AS &quot;__FM_S0&quot;,
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS BIGINT) AS &quot;__FM_S1&quot;
+    FROM step_unnamed_feature_63rum4__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS BIGINT),
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS BIGINT)
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;,
+      CAST(0 AS BIGINT) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS BIGINT) AS &quot;__FM_W_A&quot;,
+      CAST(&quot;__FM_S1&quot; AS BIGINT) AS &quot;__FM_W_B&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_e3920695_0.&quot;__FM_S0&quot;,
+      __fm_member_e3920695_0.&quot;__FM_S1&quot;,
+      __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS BOOLEAN) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 20
+        AND (
+          (
+            __fm_member_e3920695_0.&quot;__FM_V_B&quot; &lt; CAST(100 AS BIGINT)
+          )
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BOOLEAN)
+        ELSE FALSE
+      END AS BOOLEAN) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_W_B&quot;
+      ) AS BIGINT) AS &quot;__FM_W_A&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_V_B&quot;
+      ) AS BIGINT) AS &quot;__FM_W_B&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_A&quot; + R.&quot;__FM_W_B&quot; AS BIGINT)
+        ) AS &quot;__FM_V_B&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_e3920695_0
+    WHERE
+      (
+        (
+          __fm_member_e3920695_0.&quot;__FM_V_B&quot; &lt; CAST(100 AS BIGINT)
+        )
+      )
+      AND __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; &lt; 20
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;,
+      ARRAY_AGG(
+        JSONB_BUILD_OBJECT(&#x27;level&#x27;, &quot;LEVEL&quot;, &#x27;is_cycle&#x27;, &quot;IS_CYCLE&quot;, &#x27;is_max_level&#x27;, &quot;IS_MAX_LEVEL&quot;, &#x27;a&#x27;, &quot;A&quot;, &#x27;b&#x27;, &quot;B&quot;) ORDER BY &quot;LEVEL&quot; ASC
+      ) AS &quot;RESULT&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_S1&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_A&quot; AS &quot;A&quot;,
+        &quot;__FM_W_B&quot; AS &quot;B&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;
+  )
+  SELECT
+    p.&quot;SEED_B&quot;,
+    a.&quot;RESULT&quot;
+  FROM step_unnamed_feature_63rum4__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+    AND CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS BIGINT) IS NOT DISTINCT FROM a.&quot;__FM_S1&quot;
+)
+SELECT
+  &quot;SEED_B&quot; AS &quot;SEED_B&quot;,
+  CASE
+    WHEN &quot;RESULT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;level&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;level&#x27;),
+          &#x27;is_cycle&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;is_cycle&#x27;),
+          &#x27;is_max_level&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;is_max_level&#x27;),
+          &#x27;a&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;a&#x27;),
+          &#x27;b&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;b&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;RESULT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;RESULT&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_evu4c6kp__w0 AS (
+  SELECT
+    &quot;SEED_B&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(3 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;SEED_B&quot;
+  ) AS t
+), step_seed_b__w0 AS (
+  SELECT
+    CAST(keys_unnamed_evu4c6kp__w0.&quot;SEED_B&quot; AS Nullable(Int64)) AS &quot;SEED_B&quot;
+  FROM keys_unnamed_evu4c6kp__w0
+), step_unnamed_feature_63rum4__w0 AS (
+  SELECT
+    CAST(0 AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_63RUM4__a&quot;,
+    &quot;SEED_B&quot; AS &quot;UNNAMED_FEATURE_63RUM4__b&quot;,
+    &quot;SEED_B&quot;
+  FROM step_seed_b__w0
+), CTE_3__w0 AS (
+  WITH RECURSIVE __fm_recurse_seeds__w1 AS (
+    SELECT
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS Nullable(Int64)) AS &quot;__FM_S0&quot;,
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS Nullable(Int64)) AS &quot;__FM_S1&quot;
+    FROM step_unnamed_feature_63rum4__w0 AS p
+    GROUP BY
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS Nullable(Int64)),
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS Nullable(Int64))
+  ), __fm_recurse_walk__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;,
+      CAST(0 AS Nullable(Int64)) AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST(&quot;__FM_S0&quot; AS Nullable(Int64)) AS &quot;__FM_W_A&quot;,
+      CAST(&quot;__FM_S1&quot; AS Nullable(Int64)) AS &quot;__FM_W_B&quot;
+    FROM __fm_recurse_seeds__w1
+    UNION ALL
+    SELECT
+      __fm_member_e3920695_0.&quot;__FM_S0&quot;,
+      __fm_member_e3920695_0.&quot;__FM_S1&quot;,
+      __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 AS &quot;__FM_LEVEL&quot;,
+      CAST(FALSE AS Nullable(Bool)) AS &quot;__FM_IS_CYCLE&quot;,
+      CAST(CASE
+        WHEN __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; + 1 &gt;= 20
+        AND (
+          CAST((__fm_member_e3920695_0.&quot;__FM_V_B&quot; &lt; CAST(100 AS Nullable(Int64))) AS Nullable(Bool))
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Bool)&#x27;))
+        END
+        ELSE FALSE
+      END AS Nullable(Bool)) AS &quot;__FM_IS_MAX_LEVEL&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_W_B&quot;
+      ) AS Nullable(Int64)) AS &quot;__FM_W_A&quot;,
+      CAST((
+        __fm_member_e3920695_0.&quot;__FM_V_B&quot;
+      ) AS Nullable(Int64)) AS &quot;__FM_W_B&quot;
+    FROM (
+      SELECT
+        R.*,
+        (
+          CAST(R.&quot;__FM_W_A&quot; + R.&quot;__FM_W_B&quot; AS Nullable(Int64))
+        ) AS &quot;__FM_V_B&quot;
+      FROM __fm_recurse_walk__w1 AS R
+    ) AS __fm_member_e3920695_0
+    WHERE
+      (
+        CAST((__fm_member_e3920695_0.&quot;__FM_V_B&quot; &lt; CAST(100 AS Nullable(Int64))) AS Nullable(Bool))
+      )
+      AND __fm_member_e3920695_0.&quot;__FM_LEVEL&quot; &lt; 20
+  ), __fm_recurse_arrays__w1 AS (
+    SELECT
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;,
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+          groupArray(
+            tuple(
+              tuple(
+                &quot;LEVEL&quot; AS &quot;level&quot;,
+                &quot;IS_CYCLE&quot; AS &quot;is_cycle&quot;,
+                &quot;IS_MAX_LEVEL&quot; AS &quot;is_max_level&quot;,
+                &quot;A&quot; AS &quot;a&quot;,
+                &quot;B&quot; AS &quot;b&quot;
+              ),
+              isNull(&quot;LEVEL&quot;),
+              &quot;LEVEL&quot;
+            )
+          )
+        )
+      ) AS &quot;RESULT&quot;
+    FROM (
+      SELECT
+        &quot;__FM_S0&quot;,
+        &quot;__FM_S1&quot;,
+        &quot;__FM_LEVEL&quot; AS &quot;LEVEL&quot;,
+        &quot;__FM_IS_CYCLE&quot; AS &quot;IS_CYCLE&quot;,
+        &quot;__FM_IS_MAX_LEVEL&quot; AS &quot;IS_MAX_LEVEL&quot;,
+        &quot;__FM_W_A&quot; AS &quot;A&quot;,
+        &quot;__FM_W_B&quot; AS &quot;B&quot;
+      FROM __fm_recurse_walk__w1
+    ) AS __fm_rows
+    GROUP BY
+      &quot;__FM_S0&quot;,
+      &quot;__FM_S1&quot;
+  )
+  SELECT
+    p.&quot;SEED_B&quot;,
+    a.&quot;RESULT&quot;
+  FROM step_unnamed_feature_63rum4__w0 AS p
+  LEFT JOIN __fm_recurse_arrays__w1 AS a
+    ON ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot;)), 0) * 0 = ifNull(cityHash64(toString(a.&quot;__FM_S0&quot;)), 0) * 0
+    AND (
+      CAST(p.&quot;UNNAMED_FEATURE_63RUM4__a&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S0&quot;
+      AND CAST(p.&quot;UNNAMED_FEATURE_63RUM4__b&quot; AS Nullable(Int64)) IS NOT DISTINCT FROM a.&quot;__FM_S1&quot;
+    )
+)
+SELECT
+  &quot;SEED_B&quot; AS &quot;SEED_B&quot;,
+  &quot;RESULT&quot; AS &quot;RESULT&quot;
+FROM CTE_3__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with recursive keys_unnamed_evu4c6kp__w0 as (
+  select
+    &quot;seed_b&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(3 as bigint))) as &quot;seed_b&quot;
+  ) as t
+), step_seed_b__w0 as (
+  select
+    cast(&quot;seed_b&quot; as bigint) as &quot;seed_b&quot;
+  from keys_unnamed_evu4c6kp__w0
+), step_unnamed_feature_63rum4__w0 as (
+  select
+    named_struct(&#x27;a&#x27;, cast(0 as bigint), &#x27;b&#x27;, &quot;seed_b&quot;) as &quot;unnamed_feature_63rum4&quot;,
+    &quot;seed_b&quot;
+  from step_seed_b__w0
+), __fm_recurse_seeds__w1 as (
+  select
+    cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;a&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s0&quot;,
+    cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;b&#x27;, &#x27;_&#x27;)) as bigint) as &quot;__fm_s1&quot;
+  from step_unnamed_feature_63rum4__w0 as p
+  group by
+    cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;a&#x27;, &#x27;_&#x27;)) as bigint),
+    cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;b&#x27;, &#x27;_&#x27;)) as bigint)
+), __fm_recurse_walk__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    &quot;__fm_s1&quot;,
+    cast(0 as bigint) as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(false as boolean) as &quot;__fm_is_max_level&quot;,
+    cast(&quot;__fm_s0&quot; as bigint) as &quot;__fm_w_a&quot;,
+    cast(&quot;__fm_s1&quot; as bigint) as &quot;__fm_w_b&quot;
+  from __fm_recurse_seeds__w1
+  union all
+  select
+    __fm_member_e3920695_0.&quot;__fm_s0&quot;,
+    __fm_member_e3920695_0.&quot;__fm_s1&quot;,
+    __fm_member_e3920695_0.&quot;__fm_level&quot; + 1 as &quot;__fm_level&quot;,
+    cast(false as boolean) as &quot;__fm_is_cycle&quot;,
+    cast(case
+      when __fm_member_e3920695_0.&quot;__fm_level&quot; + 1 &gt;= 20
+      and (
+        (__fm_member_e3920695_0.&quot;__fm_v_b&quot; &lt; cast(100 as bigint))
+      )
+      then cast(featuremesh_raise(
+        &#x27;RECURSE-MAX-LEVEL-REACHED at runtime when computing the feature RESULT. Raise MAX_LEVEL, or tighten WHILE so the walk stops before the cap.&#x27;
+      ) as boolean)
+      else false
+    end as boolean) as &quot;__fm_is_max_level&quot;,
+    cast((
+      __fm_member_e3920695_0.&quot;__fm_w_b&quot;
+    ) as bigint) as &quot;__fm_w_a&quot;,
+    cast((
+      __fm_member_e3920695_0.&quot;__fm_v_b&quot;
+    ) as bigint) as &quot;__fm_w_b&quot;
+  from (
+    select
+      r.*,
+      (
+        cast(r.&quot;__fm_w_a&quot; + r.&quot;__fm_w_b&quot; as bigint)
+      ) as &quot;__fm_v_b&quot;
+    from __fm_recurse_walk__w1 as r
+  ) as __fm_member_e3920695_0
+  where
+    (
+      (__fm_member_e3920695_0.&quot;__fm_v_b&quot; &lt; cast(100 as bigint))
+    )
+    and __fm_member_e3920695_0.&quot;__fm_level&quot; &lt; 20
+), __fm_recurse_arrays__w1 as (
+  select
+    &quot;__fm_s0&quot;,
+    &quot;__fm_s1&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;level&quot;,
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;level&#x27;, &quot;level&quot;, &#x27;is_cycle&#x27;, &quot;is_cycle&quot;, &#x27;is_max_level&#x27;, &quot;is_max_level&quot;, &#x27;a&#x27;, &quot;a&quot;, &#x27;b&#x27;, &quot;b&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;result&quot;
+  from (
+    select
+      &quot;__fm_s0&quot;,
+      &quot;__fm_s1&quot;,
+      &quot;__fm_level&quot; as &quot;level&quot;,
+      &quot;__fm_is_cycle&quot; as &quot;is_cycle&quot;,
+      &quot;__fm_is_max_level&quot; as &quot;is_max_level&quot;,
+      &quot;__fm_w_a&quot; as &quot;a&quot;,
+      &quot;__fm_w_b&quot; as &quot;b&quot;
+    from __fm_recurse_walk__w1
+  ) as __fm_rows
+  group by
+    &quot;__fm_s0&quot;,
+    &quot;__fm_s1&quot;
+), cte_3__w0 as (
+  select
+    p.&quot;seed_b&quot;,
+    a.&quot;result&quot;
+  from step_unnamed_feature_63rum4__w0 as p
+  left join __fm_recurse_arrays__w1 as a
+    on (cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;a&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s0&quot;)
+    and (cast(extract_field(p.&quot;unnamed_feature_63rum4&quot;, named_struct(&#x27;b&#x27;, &#x27;_&#x27;)) as bigint) is not distinct from a.&quot;__fm_s1&quot;)
+)
+select
+  &quot;seed_b&quot; as &quot;seed_b&quot;,
+  &quot;result&quot; as &quot;result&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

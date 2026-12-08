@@ -1,0 +1,3028 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Window functions (llms/1-temporal_patterns/window_functions.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Temporal patterns · <code>llms/1-temporal_patterns/window_functions.slt</code></p><h1>Window functions</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/window_functions.md">https://docs.featuremesh.com/llms/window_functions.md</a>. 6 snippets.</p><ul><li><a href="#help_window_top_level">help_window_top_level</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_window_ytd_reset">help_window_ytd_reset</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_window_ranking_ties">help_window_ranking_ties</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_window_in_transform">help_window_in_transform</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_window_per_key">help_window_per_key</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_window_lag_vs_calendar">help_window_lag_vs_calendar</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_window_top_level"><h2>help_window_top_level</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#001.help_window_top_level</code>; tags: window_functions, running_total, rank, partition_by</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    id := INPUT(BIGINT),
+    amount := IF(id = 1, 10e0, IF(id = 2, 20e0, 15e0)),
+    category := IF(id &lt;= 2, &#x27;A&#x27;, &#x27;B&#x27;)
+RETURN
+    id,
+    running := SUM(amount) OVER (ORDER BY id),
+    by_cat := SUM(amount) OVER (PARTITION BY category),
+    rn := RANK() OVER (ORDER BY amount DESC)
+FOR
+    id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ID <span class=muted>BIGINT</span></th><th>RUNNING <span class=muted>DATE</span></th><th>BY_CAT <span class=muted>DATE</span></th><th>RN <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>10</td><td>30</td><td>3</td></tr><tr><td>2</td><td>30</td><td>30</td><td>1</td></tr><tr><td>3</td><td>45</td><td>15</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2njd5ruq__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_2njd5ruq__w0
+), step_amount__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+      THEN CAST(&#x27;10.0&#x27; AS DOUBLE)
+      ELSE CASE
+        WHEN CASE WHEN &quot;ID&quot; = CAST(1 AS BIGINT) THEN CAST(1 AS BIGINT) ELSE CAST(2 AS BIGINT) END = CAST(2 AS BIGINT)
+        THEN CASE
+          WHEN CASE
+            WHEN CASE WHEN &quot;ID&quot; = CAST(1 AS BIGINT) THEN CAST(1 AS BIGINT) ELSE CAST(2 AS BIGINT) END = CAST(2 AS BIGINT)
+            THEN &quot;ID&quot; = CAST(2 AS BIGINT)
+            ELSE NULL
+          END
+          THEN CAST(&#x27;20.0&#x27; AS DOUBLE)
+          ELSE CAST(&#x27;15.0&#x27; AS DOUBLE)
+        END
+        ELSE NULL
+      END
+    END AS &quot;AMOUNT&quot;,
+    CASE WHEN &quot;ID&quot; &lt;= CAST(2 AS BIGINT) THEN &#x27;A&#x27; ELSE &#x27;B&#x27; END AS &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_id__w0
+), step_running__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature RUNNING. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC) AS DOUBLE)
+    END AS &quot;RUNNING&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_amount__w0
+), step_by_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature BY_CAT. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;) AS DOUBLE)
+    END AS &quot;BY_CAT&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_running__w0
+), step_rn__w0 AS (
+  SELECT
+    CAST(RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS BIGINT) AS &quot;RN&quot;,
+    &quot;BY_CAT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_by_cat__w0
+)
+SELECT
+  &quot;ID&quot; AS &quot;ID&quot;,
+  &quot;RUNNING&quot; AS &quot;RUNNING&quot;,
+  &quot;BY_CAT&quot; AS &quot;BY_CAT&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;
+FROM step_rn__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2njd5ruq__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;ID&quot;)
+), step_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_2njd5ruq__w0
+), step_category__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN (
+        &quot;ID&quot; &lt;= CAST(2 AS BIGINT)
+      ) IS NULL
+      THEN &#x27;B&#x27;
+      ELSE CASE WHEN &quot;ID&quot; &lt;= CAST(2 AS BIGINT) THEN &#x27;A&#x27; ELSE &#x27;B&#x27; END
+    END AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN (
+        &quot;ID&quot; = CAST(1 AS BIGINT)
+      ) IS NULL
+      THEN CAST(2 AS BIGINT)
+      ELSE CASE WHEN &quot;ID&quot; = CAST(1 AS BIGINT) THEN CAST(1 AS BIGINT) ELSE CAST(2 AS BIGINT) END
+    END = CAST(2 AS BIGINT) AS &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;,
+    &quot;ID&quot;
+  FROM step_id__w0
+), step_amount__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN (
+        &quot;ID&quot; = CAST(1 AS BIGINT)
+      ) IS NULL
+      THEN CASE
+        WHEN (
+          &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+        ) IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+          THEN CASE
+            WHEN (
+              CASE
+                WHEN (
+                  &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                ) IS NULL
+                THEN NULL
+                ELSE CASE
+                  WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  THEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  ELSE NULL
+                END
+              END
+            ) IS NULL
+            THEN CAST(&#x27;15.0&#x27; AS DOUBLE PRECISION)
+            ELSE CASE
+              WHEN CASE
+                WHEN (
+                  &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                ) IS NULL
+                THEN NULL
+                ELSE CASE
+                  WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  THEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  ELSE NULL
+                END
+              END
+              THEN CAST(&#x27;20.0&#x27; AS DOUBLE PRECISION)
+              ELSE CAST(&#x27;15.0&#x27; AS DOUBLE PRECISION)
+            END
+          END
+          ELSE NULL
+        END
+      END
+      ELSE CASE
+        WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+        THEN CAST(&#x27;10.0&#x27; AS DOUBLE PRECISION)
+        ELSE CASE
+          WHEN (
+            &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+          ) IS NULL
+          THEN NULL
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+            THEN CASE
+              WHEN (
+                CASE
+                  WHEN (
+                    &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  ) IS NULL
+                  THEN NULL
+                  ELSE CASE
+                    WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                    THEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                    ELSE NULL
+                  END
+                END
+              ) IS NULL
+              THEN CAST(&#x27;15.0&#x27; AS DOUBLE PRECISION)
+              ELSE CASE
+                WHEN CASE
+                  WHEN (
+                    &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  ) IS NULL
+                  THEN NULL
+                  ELSE CASE
+                    WHEN &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                    THEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                    ELSE NULL
+                  END
+                END
+                THEN CAST(&#x27;20.0&#x27; AS DOUBLE PRECISION)
+                ELSE CAST(&#x27;15.0&#x27; AS DOUBLE PRECISION)
+              END
+            END
+            ELSE NULL
+          END
+        END
+      END
+    END AS &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_category__w0
+), step_running__w0 AS (
+  SELECT
+    CASE
+      WHEN SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature RUNNING. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC)
+    END AS &quot;RUNNING&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_amount__w0
+), step_by_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature BY_CAT. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;)
+    END AS &quot;BY_CAT&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_running__w0
+), step_rn__w0 AS (
+  SELECT
+    RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC NULLS LAST) AS &quot;RN&quot;,
+    &quot;BY_CAT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_by_cat__w0
+)
+SELECT
+  &quot;ID&quot; AS &quot;ID&quot;,
+  &quot;RUNNING&quot; AS &quot;RUNNING&quot;,
+  &quot;BY_CAT&quot; AS &quot;BY_CAT&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;
+FROM step_rn__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_2njd5ruq__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_2njd5ruq__w0
+), step_category__w0 AS (
+  SELECT
+    IF(
+      (
+        &quot;ID&quot; &lt;= CAST(2 AS BIGINT)
+      ) IS NULL,
+      &#x27;B&#x27;,
+      IF(&quot;ID&quot; &lt;= CAST(2 AS BIGINT), &#x27;A&#x27;, &#x27;B&#x27;)
+    ) AS &quot;CATEGORY&quot;,
+    IF(
+      (
+        &quot;ID&quot; = CAST(1 AS BIGINT)
+      ) IS NULL,
+      CAST(2 AS BIGINT),
+      IF(&quot;ID&quot; = CAST(1 AS BIGINT), CAST(1 AS BIGINT), CAST(2 AS BIGINT))
+    ) = CAST(2 AS BIGINT) AS &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;,
+    &quot;ID&quot;
+  FROM step_id__w0
+), step_amount__w0 AS (
+  SELECT
+    IF(
+      (
+        &quot;ID&quot; = CAST(1 AS BIGINT)
+      ) IS NULL,
+      IF(
+        (
+          &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+        ) IS NULL,
+        NULL,
+        IF(
+          &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;,
+          IF(
+            (
+              IF(
+                (
+                  &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                ) IS NULL,
+                NULL,
+                IF(&quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;, &quot;ID&quot; = CAST(2 AS BIGINT), NULL)
+              )
+            ) IS NULL,
+            CAST(&#x27;15.0&#x27; AS DOUBLE),
+            IF(
+              IF(
+                (
+                  &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                ) IS NULL,
+                NULL,
+                IF(&quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;, &quot;ID&quot; = CAST(2 AS BIGINT), NULL)
+              ),
+              CAST(&#x27;20.0&#x27; AS DOUBLE),
+              CAST(&#x27;15.0&#x27; AS DOUBLE)
+            )
+          ),
+          NULL
+        )
+      ),
+      IF(
+        &quot;ID&quot; = CAST(1 AS BIGINT),
+        CAST(&#x27;10.0&#x27; AS DOUBLE),
+        IF(
+          (
+            &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+          ) IS NULL,
+          NULL,
+          IF(
+            &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;,
+            IF(
+              (
+                IF(
+                  (
+                    &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  ) IS NULL,
+                  NULL,
+                  IF(&quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;, &quot;ID&quot; = CAST(2 AS BIGINT), NULL)
+                )
+              ) IS NULL,
+              CAST(&#x27;15.0&#x27; AS DOUBLE),
+              IF(
+                IF(
+                  (
+                    &quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;
+                  ) IS NULL,
+                  NULL,
+                  IF(&quot;UNNAMED_FEATURE_BTAKEN2_5MP12C6D&quot;, &quot;ID&quot; = CAST(2 AS BIGINT), NULL)
+                ),
+                CAST(&#x27;20.0&#x27; AS DOUBLE),
+                CAST(&#x27;15.0&#x27; AS DOUBLE)
+              )
+            ),
+            NULL
+          )
+        )
+      )
+    ) AS &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_category__w0
+), step_running__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature RUNNING. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE SUM(&quot;AMOUNT&quot;) OVER (ORDER BY &quot;ID&quot; ASC)
+    END AS &quot;RUNNING&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_amount__w0
+), step_by_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature BY_CAT. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE SUM(&quot;AMOUNT&quot;) OVER (PARTITION BY &quot;CATEGORY&quot;)
+    END AS &quot;BY_CAT&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_running__w0
+), step_rn__w0 AS (
+  SELECT
+    RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS &quot;RN&quot;,
+    &quot;BY_CAT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_by_cat__w0
+)
+SELECT
+  &quot;ID&quot; AS &quot;ID&quot;,
+  &quot;RUNNING&quot; AS &quot;RUNNING&quot;,
+  &quot;BY_CAT&quot; AS &quot;BY_CAT&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;
+FROM step_rn__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_2njd5ruq__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ID&quot;
+  ) AS t
+), step_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2njd5ruq__w0.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;
+  FROM keys_unnamed_2njd5ruq__w0
+), step_amount__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+      THEN CAST(&#x27;10.0&#x27; AS Nullable(Float64))
+      ELSE CASE
+        WHEN CASE
+          WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+          THEN CAST(1 AS Nullable(Int64))
+          ELSE CAST(2 AS Nullable(Int64))
+        END = CAST(2 AS Nullable(Int64))
+        THEN CASE
+          WHEN CASE
+            WHEN CASE
+              WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+              THEN CAST(1 AS Nullable(Int64))
+              ELSE CAST(2 AS Nullable(Int64))
+            END = CAST(2 AS Nullable(Int64))
+            THEN &quot;ID&quot; = CAST(2 AS Nullable(Int64))
+            ELSE NULL
+          END
+          THEN CAST(&#x27;20.0&#x27; AS Nullable(Float64))
+          ELSE CAST(&#x27;15.0&#x27; AS Nullable(Float64))
+        END
+        ELSE NULL
+      END
+    END AS &quot;AMOUNT&quot;,
+    CASE WHEN &quot;ID&quot; &lt;= CAST(2 AS Nullable(Int64)) THEN &#x27;A&#x27; ELSE &#x27;B&#x27; END AS &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_id__w0
+), step_running__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(SUM(toNullable(&quot;AMOUNT&quot;)) OVER (ORDER BY &quot;ID&quot; ASC))
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature RUNNING. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE SUM(toNullable(&quot;AMOUNT&quot;)) OVER (ORDER BY &quot;ID&quot; ASC)
+    END AS &quot;RUNNING&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;ID&quot;
+  FROM step_amount__w0
+), step_by_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(SUM(toNullable(&quot;AMOUNT&quot;)) OVER (PARTITION BY &quot;CATEGORY&quot;))
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature BY_CAT. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE SUM(toNullable(&quot;AMOUNT&quot;)) OVER (PARTITION BY &quot;CATEGORY&quot;)
+    END AS &quot;BY_CAT&quot;,
+    &quot;AMOUNT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_running__w0
+), step_rn__w0 AS (
+  SELECT
+    CAST(RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS Nullable(Int64)) AS &quot;RN&quot;,
+    &quot;BY_CAT&quot;,
+    &quot;ID&quot;,
+    &quot;RUNNING&quot;
+  FROM step_by_cat__w0
+)
+SELECT
+  &quot;ID&quot; AS &quot;ID&quot;,
+  &quot;RUNNING&quot; AS &quot;RUNNING&quot;,
+  &quot;BY_CAT&quot; AS &quot;BY_CAT&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;
+FROM step_rn__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_2njd5ruq__w0 as (
+  select
+    &quot;id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;id&quot;
+  ) as t
+), step_id__w0 as (
+  select
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;
+  from keys_unnamed_2njd5ruq__w0
+), step_amount__w0 as (
+  select
+    case
+      when &quot;id&quot; = cast(1 as bigint)
+      then cast(&#x27;10.0&#x27; as double)
+      else case
+        when case when &quot;id&quot; = cast(1 as bigint) then cast(1 as bigint) else cast(2 as bigint) end = cast(2 as bigint)
+        then case
+          when case
+            when case when &quot;id&quot; = cast(1 as bigint) then cast(1 as bigint) else cast(2 as bigint) end = cast(2 as bigint)
+            then &quot;id&quot; = cast(2 as bigint)
+            else null
+          end
+          then cast(&#x27;20.0&#x27; as double)
+          else cast(&#x27;15.0&#x27; as double)
+        end
+        else null
+      end
+    end as &quot;amount&quot;,
+    case when &quot;id&quot; &lt;= cast(2 as bigint) then &#x27;A&#x27; else &#x27;B&#x27; end as &quot;category&quot;,
+    &quot;id&quot;
+  from step_id__w0
+), step_running__w0 as (
+  select
+    case
+      when isnan(cast(sum(&quot;amount&quot;) over (order by &quot;id&quot; asc) as double))
+      or isinf(cast(sum(&quot;amount&quot;) over (order by &quot;id&quot; asc) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature RUNNING. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;amount&quot;) over (order by &quot;id&quot; asc) as double)
+    end as &quot;running&quot;,
+    &quot;amount&quot;,
+    &quot;category&quot;,
+    &quot;id&quot;
+  from step_amount__w0
+), step_by_cat__w0 as (
+  select
+    case
+      when isnan(cast(sum(&quot;amount&quot;) over (partition by &quot;category&quot;) as double))
+      or isinf(cast(sum(&quot;amount&quot;) over (partition by &quot;category&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature BY_CAT. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;amount&quot;) over (partition by &quot;category&quot;) as double)
+    end as &quot;by_cat&quot;,
+    &quot;amount&quot;,
+    &quot;id&quot;,
+    &quot;running&quot;
+  from step_running__w0
+), step_rn__w0 as (
+  select
+    cast(rank() over (order by &quot;amount&quot; desc nulls last) as bigint) as &quot;rn&quot;,
+    &quot;by_cat&quot;,
+    &quot;id&quot;,
+    &quot;running&quot;
+  from step_by_cat__w0
+)
+select
+  &quot;id&quot; as &quot;id&quot;,
+  &quot;running&quot; as &quot;running&quot;,
+  &quot;by_cat&quot; as &quot;by_cat&quot;,
+  &quot;rn&quot; as &quot;rn&quot;
+from step_rn__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_window_ytd_reset"><h2>help_window_ytd_reset</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#002.help_window_ytd_reset</code>; tags: time_intelligence, ytd, pip_tier1</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    d := INPUT(DATE),
+    total_price := INPUT(DOUBLE),
+    year := DATE_TRUNC(d, &#x27;year&#x27;)
+RETURN
+    d,
+    total_price,
+    ytd := SUM(total_price) OVER (PARTITION BY year ORDER BY d ASC)
+FOR
+    (d, total_price) := BIND_VALUES(
+        ARRAY(
+            ROW(DATE &#x27;2024-12-31&#x27;, 10.0e0),
+            ROW(DATE &#x27;2025-01-01&#x27;, 3.0e0),
+            ROW(DATE &#x27;2025-01-02&#x27;, 2.0e0)
+        )
+    )
+ORDER BY d
+;</pre>
+<h3>Expected result</h3><table><tr><th>D <span class=muted>TIMESTAMP</span></th><th>TOTAL_PRICE <span class=muted>DATE</span></th><th>YTD <span class=muted>DATE</span></th></tr><tr><td>2024-12-31</td><td>10.0</td><td>10.0</td></tr><tr><td>2025-01-01</td><td>3.0</td><td>3.0</td></tr><tr><td>2025-01-02</td><td>2.0</td><td>5.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_p85vhezx__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;D&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;TOTAL_PRICE&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: CAST(&#x27;2024-12-31&#x27; AS DATE), &#x27;field_2&#x27;: CAST(&#x27;10.0&#x27; AS DOUBLE)},
+        {&#x27;field_1&#x27;: CAST(&#x27;2025-01-01&#x27; AS DATE), &#x27;field_2&#x27;: CAST(&#x27;3.0&#x27; AS DOUBLE)},
+        {&#x27;field_1&#x27;: CAST(&#x27;2025-01-02&#x27; AS DATE), &#x27;field_2&#x27;: CAST(&#x27;2.0&#x27; AS DOUBLE)}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_d__w0 AS (
+  SELECT
+    CAST(&quot;D&quot; AS DATE) AS &quot;D&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature TOTAL_PRICE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE)
+    END AS &quot;TOTAL_PRICE&quot;
+  FROM keys_unnamed_p85vhezx__w0
+), step_year__w0 AS (
+  SELECT
+    CAST(DATE_TRUNC(&#x27;YEAR&#x27;, &quot;D&quot;) AS DATE) AS &quot;YEAR&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_d__w0
+), step_ytd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature YTD. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC) AS DOUBLE)
+    END AS &quot;YTD&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_year__w0
+)
+SELECT
+  &quot;D&quot; AS &quot;D&quot;,
+  &quot;TOTAL_PRICE&quot; AS &quot;TOTAL_PRICE&quot;,
+  &quot;YTD&quot; AS &quot;YTD&quot;
+FROM step_ytd__w0
+ORDER BY
+  &quot;D&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_p85vhezx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;D&quot; AS DATE) AS &quot;D&quot;,
+    CAST(&quot;t&quot;.&quot;TOTAL_PRICE&quot; AS DOUBLE PRECISION) AS &quot;TOTAL_PRICE&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-12-31&#x27; AS DATE), CAST(&#x27;10.0&#x27; AS DOUBLE PRECISION)),
+    (CAST(&#x27;2025-01-01&#x27; AS DATE), CAST(&#x27;3.0&#x27; AS DOUBLE PRECISION)),
+    (CAST(&#x27;2025-01-02&#x27; AS DATE), CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION))) AS &quot;t&quot;(&quot;D&quot;, &quot;TOTAL_PRICE&quot;)
+), step_d__w0 AS (
+  SELECT
+    CAST(&quot;D&quot; AS DATE) AS &quot;D&quot;,
+    CASE
+      WHEN CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature TOTAL_PRICE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE PRECISION)
+    END AS &quot;TOTAL_PRICE&quot;
+  FROM keys_unnamed_p85vhezx__w0
+), step_year__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(DATE_TRUNC(&#x27;YEAR&#x27;, &quot;D&quot;) AS DATE) AS &quot;YEAR&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_d__w0
+), step_ytd__w0 AS (
+  SELECT
+    CASE
+      WHEN SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature YTD. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC)
+    END AS &quot;YTD&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_year__w0
+)
+SELECT
+  &quot;D&quot; AS &quot;D&quot;,
+  &quot;TOTAL_PRICE&quot; AS &quot;TOTAL_PRICE&quot;,
+  &quot;YTD&quot; AS &quot;YTD&quot;
+FROM step_ytd__w0
+ORDER BY
+  &quot;D&quot; ASC</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_p85vhezx__w0 AS (
+  SELECT
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(&#x27;2024-12-31&#x27; AS DATE), CAST(&#x27;10.0&#x27; AS DOUBLE)) AS ROW(field_1 DATE, field_2 DOUBLE)), CAST(ROW(CAST(&#x27;2025-01-01&#x27; AS DATE), CAST(&#x27;3.0&#x27; AS DOUBLE)) AS ROW(field_1 DATE, field_2 DOUBLE)), CAST(ROW(CAST(&#x27;2025-01-02&#x27; AS DATE), CAST(&#x27;2.0&#x27; AS DOUBLE)) AS ROW(field_1 DATE, field_2 DOUBLE))] AS ARRAY(ROW(field_1 DATE, field_2 DOUBLE)))) AS t(&quot;D&quot;, &quot;TOTAL_PRICE&quot;)
+), step_d__w0 AS (
+  SELECT
+    CAST(&quot;D&quot; AS DATE) AS &quot;D&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature TOTAL_PRICE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;TOTAL_PRICE&quot; AS DOUBLE)
+    END AS &quot;TOTAL_PRICE&quot;
+  FROM keys_unnamed_p85vhezx__w0
+), step_year__w0 AS (
+  SELECT
+    CAST(DATE_TRUNC(&#x27;YEAR&#x27;, &quot;D&quot;) AS DATE) AS &quot;YEAR&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_d__w0
+), step_ytd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature YTD. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE SUM(&quot;TOTAL_PRICE&quot;) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC)
+    END AS &quot;YTD&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_year__w0
+)
+SELECT
+  &quot;D&quot; AS &quot;D&quot;,
+  &quot;TOTAL_PRICE&quot; AS &quot;TOTAL_PRICE&quot;,
+  &quot;YTD&quot; AS &quot;YTD&quot;
+FROM step_ytd__w0
+ORDER BY
+  &quot;D&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_p85vhezx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;D&quot; AS Nullable(Date32)) AS &quot;D&quot;,
+    CAST(&quot;t&quot;.&quot;TOTAL_PRICE&quot; AS Nullable(Float64)) AS &quot;TOTAL_PRICE&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;D&quot;,
+      tupleElement(_fm_t, 2) AS &quot;TOTAL_PRICE&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(CAST(&#x27;2024-12-31&#x27; AS Nullable(Date32)), CAST(&#x27;10.0&#x27; AS Nullable(Float64))),
+            tuple(CAST(&#x27;2025-01-01&#x27; AS Nullable(Date32)), CAST(&#x27;3.0&#x27; AS Nullable(Float64))),
+            tuple(CAST(&#x27;2025-01-02&#x27; AS Nullable(Date32)), CAST(&#x27;2.0&#x27; AS Nullable(Float64)))
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_d__w0 AS (
+  SELECT
+    CAST(keys_unnamed_p85vhezx__w0.&quot;D&quot; AS Nullable(Date32)) AS &quot;D&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(keys_unnamed_p85vhezx__w0.&quot;TOTAL_PRICE&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature TOTAL_PRICE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(keys_unnamed_p85vhezx__w0.&quot;TOTAL_PRICE&quot; AS Nullable(Float64))
+    END AS &quot;TOTAL_PRICE&quot;
+  FROM keys_unnamed_p85vhezx__w0
+), step_year__w0 AS (
+  SELECT
+    CAST(dateTrunc(&#x27;YEAR&#x27;, &quot;D&quot;) AS Nullable(DATE)) AS &quot;YEAR&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_d__w0
+), step_ytd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(SUM(toNullable(&quot;TOTAL_PRICE&quot;)) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC))
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature YTD. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE SUM(toNullable(&quot;TOTAL_PRICE&quot;)) OVER (PARTITION BY &quot;YEAR&quot; ORDER BY &quot;D&quot; ASC)
+    END AS &quot;YTD&quot;,
+    &quot;D&quot;,
+    &quot;TOTAL_PRICE&quot;
+  FROM step_year__w0
+)
+SELECT
+  &quot;D&quot; AS &quot;D&quot;,
+  &quot;TOTAL_PRICE&quot; AS &quot;TOTAL_PRICE&quot;,
+  &quot;YTD&quot; AS &quot;YTD&quot;
+FROM step_ytd__w0
+ORDER BY
+  &quot;D&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_p85vhezx__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;d&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;total_price&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(&#x27;field_1&#x27;, cast(&#x27;2024-12-31&#x27; as date), &#x27;field_2&#x27;, cast(&#x27;10.0&#x27; as double)),
+        named_struct(&#x27;field_1&#x27;, cast(&#x27;2025-01-01&#x27; as date), &#x27;field_2&#x27;, cast(&#x27;3.0&#x27; as double)),
+        named_struct(&#x27;field_1&#x27;, cast(&#x27;2025-01-02&#x27; as date), &#x27;field_2&#x27;, cast(&#x27;2.0&#x27; as double))
+      )) as &quot;t&quot;
+  ) as _bind
+), step_d__w0 as (
+  select
+    cast(&quot;d&quot; as date) as &quot;d&quot;,
+    case
+      when isnan(cast(&quot;total_price&quot; as double)) or isinf(cast(&quot;total_price&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature TOTAL_PRICE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;total_price&quot; as double)
+    end as &quot;total_price&quot;
+  from keys_unnamed_p85vhezx__w0
+), step_year__w0 as (
+  select
+    cast(date_trunc(&#x27;YEAR&#x27;, &quot;d&quot;) as date) as &quot;year&quot;,
+    &quot;d&quot;,
+    &quot;total_price&quot;
+  from step_d__w0
+), step_ytd__w0 as (
+  select
+    case
+      when isnan(cast(sum(&quot;total_price&quot;) over (partition by &quot;year&quot; order by &quot;d&quot; asc) as double))
+      or isinf(cast(sum(&quot;total_price&quot;) over (partition by &quot;year&quot; order by &quot;d&quot; asc) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature YTD. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;total_price&quot;) over (partition by &quot;year&quot; order by &quot;d&quot; asc) as double)
+    end as &quot;ytd&quot;,
+    &quot;d&quot;,
+    &quot;total_price&quot;
+  from step_year__w0
+)
+select
+  &quot;d&quot; as &quot;d&quot;,
+  &quot;total_price&quot; as &quot;total_price&quot;,
+  &quot;ytd&quot; as &quot;ytd&quot;
+from step_ytd__w0
+order by
+  &quot;d&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_window_ranking_ties"><h2>help_window_ranking_ties</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#003.help_window_ranking_ties</code>; tags: ranking</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    cust := INPUT(VARCHAR),
+    amt := INPUT(BIGINT)
+RETURN
+    cust,
+    amt,
+    rk := RANK() OVER (ORDER BY amt DESC),
+    drk := DENSE_RANK() OVER (ORDER BY amt DESC),
+    rn := ROW_NUMBER() OVER (ORDER BY amt DESC, cust),
+    nt := NTILE(2) OVER (ORDER BY amt DESC, cust),
+    pr := PERCENT_RANK() OVER (ORDER BY amt DESC),
+    cd := CUME_DIST() OVER (ORDER BY amt DESC)
+FOR
+    (cust, amt) := BIND_VALUES(ARRAY(ROW(&#x27;a&#x27;, 10), ROW(&#x27;b&#x27;, 8), ROW(&#x27;c&#x27;, 8)))
+ORDER BY
+    amt DESC,
+    cust
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUST <span class=muted>VARCHAR</span></th><th>AMT <span class=muted>BIGINT</span></th><th>RK <span class=muted>BIGINT</span></th><th>DRK <span class=muted>BIGINT</span></th><th>RN <span class=muted>BIGINT</span></th><th>NT <span class=muted>BIGINT</span></th><th>PR <span class=muted>DATE</span></th><th>CD <span class=muted>DATE</span></th></tr><tr><td>a</td><td>10</td><td>1</td><td>1</td><td>1</td><td>1</td><td>0.0</td><td>0.3333333333333333</td></tr><tr><td>b</td><td>8</td><td>2</td><td>2</td><td>2</td><td>1</td><td>0.5</td><td>1.0</td></tr><tr><td>c</td><td>8</td><td>2</td><td>2</td><td>3</td><td>2</td><td>0.5</td><td>1.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_e7h3n6h2__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;CUST&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;AMT&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: &#x27;a&#x27;, &#x27;field_2&#x27;: CAST(10 AS BIGINT)},
+        {&#x27;field_1&#x27;: &#x27;b&#x27;, &#x27;field_2&#x27;: CAST(8 AS BIGINT)},
+        {&#x27;field_1&#x27;: &#x27;c&#x27;, &#x27;field_2&#x27;: CAST(8 AS BIGINT)}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_amt__w0 AS (
+  SELECT
+    CAST(&quot;AMT&quot; AS BIGINT) AS &quot;AMT&quot;,
+    CAST(&quot;CUST&quot; AS TEXT) AS &quot;CUST&quot;
+  FROM keys_unnamed_e7h3n6h2__w0
+), step_rk__w0 AS (
+  SELECT
+    CAST(RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS BIGINT) AS &quot;RK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;
+  FROM step_amt__w0
+), step_drk__w0 AS (
+  SELECT
+    CAST(DENSE_RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS BIGINT) AS &quot;DRK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;RK&quot;
+  FROM step_rk__w0
+), step_rn__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS BIGINT) AS &quot;RN&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;
+  FROM step_drk__w0
+), step_nt__w0 AS (
+  SELECT
+    CAST(NTILE(CAST(2 AS BIGINT)) OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS BIGINT) AS &quot;NT&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_rn__w0
+), step_pr__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PR. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS DOUBLE)
+    END AS &quot;PR&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_nt__w0
+), step_cd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature CD. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC) AS DOUBLE)
+    END AS &quot;CD&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;PR&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_pr__w0
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;AMT&quot; AS &quot;AMT&quot;,
+  &quot;RK&quot; AS &quot;RK&quot;,
+  &quot;DRK&quot; AS &quot;DRK&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;,
+  &quot;NT&quot; AS &quot;NT&quot;,
+  &quot;PR&quot; AS &quot;PR&quot;,
+  &quot;CD&quot; AS &quot;CD&quot;
+FROM step_cd__w0
+ORDER BY
+  &quot;AMT&quot; DESC,
+  &quot;CUST&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_e7h3n6h2__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;,
+    CAST(&quot;t&quot;.&quot;AMT&quot; AS BIGINT) AS &quot;AMT&quot;
+  FROM (VALUES
+    (&#x27;a&#x27;, CAST(10 AS BIGINT)),
+    (&#x27;b&#x27;, CAST(8 AS BIGINT)),
+    (&#x27;c&#x27;, CAST(8 AS BIGINT))) AS &quot;t&quot;(&quot;CUST&quot;, &quot;AMT&quot;)
+), step_amt__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AMT&quot; AS BIGINT) AS &quot;AMT&quot;,
+    CAST(&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;
+  FROM keys_unnamed_e7h3n6h2__w0
+), step_rk__w0 AS (
+  SELECT
+    RANK() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST) AS &quot;RK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;
+  FROM step_amt__w0
+), step_drk__w0 AS (
+  SELECT
+    DENSE_RANK() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST) AS &quot;DRK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;RK&quot;
+  FROM step_rk__w0
+), step_rn__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST, &quot;CUST&quot; ASC) AS &quot;RN&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;
+  FROM step_drk__w0
+), step_nt__w0 AS (
+  SELECT
+    NTILE(CAST(CAST(2 AS BIGINT) AS INT)) OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST, &quot;CUST&quot; ASC) AS &quot;NT&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_rn__w0
+), step_pr__w0 AS (
+  SELECT
+    CASE
+      WHEN PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PR. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST)
+    END AS &quot;PR&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_nt__w0
+), step_cd__w0 AS (
+  SELECT
+    CASE
+      WHEN CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature CD. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC NULLS LAST)
+    END AS &quot;CD&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;PR&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_pr__w0
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;AMT&quot; AS &quot;AMT&quot;,
+  &quot;RK&quot; AS &quot;RK&quot;,
+  &quot;DRK&quot; AS &quot;DRK&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;,
+  &quot;NT&quot; AS &quot;NT&quot;,
+  &quot;PR&quot; AS &quot;PR&quot;,
+  &quot;CD&quot; AS &quot;CD&quot;
+FROM step_cd__w0
+ORDER BY
+  &quot;AMT&quot; DESC NULLS LAST,
+  &quot;CUST&quot; ASC</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_e7h3n6h2__w0 AS (
+  SELECT
+    &quot;CUST&quot;,
+    &quot;AMT&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(&#x27;a&#x27;, CAST(10 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 BIGINT)), CAST(ROW(&#x27;b&#x27;, CAST(8 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 BIGINT)), CAST(ROW(&#x27;c&#x27;, CAST(8 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 BIGINT))] AS ARRAY(ROW(field_1 VARCHAR, field_2 BIGINT)))) AS t(&quot;CUST&quot;, &quot;AMT&quot;)
+), step_amt__w0 AS (
+  SELECT
+    CAST(&quot;AMT&quot; AS BIGINT) AS &quot;AMT&quot;,
+    CAST(&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;
+  FROM keys_unnamed_e7h3n6h2__w0
+), step_rk__w0 AS (
+  SELECT
+    RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS &quot;RK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;
+  FROM step_amt__w0
+), step_drk__w0 AS (
+  SELECT
+    DENSE_RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS &quot;DRK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;RK&quot;
+  FROM step_rk__w0
+), step_rn__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS &quot;RN&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;
+  FROM step_drk__w0
+), step_nt__w0 AS (
+  SELECT
+    NTILE(CAST(2 AS BIGINT)) OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS &quot;NT&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_rn__w0
+), step_pr__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PR. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC)
+    END AS &quot;PR&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_nt__w0
+), step_cd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature CD. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CUME_DIST() OVER (ORDER BY &quot;AMT&quot; DESC)
+    END AS &quot;CD&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;PR&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_pr__w0
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;AMT&quot; AS &quot;AMT&quot;,
+  &quot;RK&quot; AS &quot;RK&quot;,
+  &quot;DRK&quot; AS &quot;DRK&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;,
+  &quot;NT&quot; AS &quot;NT&quot;,
+  &quot;PR&quot; AS &quot;PR&quot;,
+  &quot;CD&quot; AS &quot;CD&quot;
+FROM step_cd__w0
+ORDER BY
+  &quot;AMT&quot; DESC,
+  &quot;CUST&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_e7h3n6h2__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUST&quot; AS Nullable(String)) AS &quot;CUST&quot;,
+    CAST(&quot;t&quot;.&quot;AMT&quot; AS Nullable(Int64)) AS &quot;AMT&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;CUST&quot;,
+      tupleElement(_fm_t, 2) AS &quot;AMT&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(&#x27;a&#x27;, CAST(10 AS Nullable(Int64))),
+            tuple(&#x27;b&#x27;, CAST(8 AS Nullable(Int64))),
+            tuple(&#x27;c&#x27;, CAST(8 AS Nullable(Int64)))
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_amt__w0 AS (
+  SELECT
+    CAST(keys_unnamed_e7h3n6h2__w0.&quot;AMT&quot; AS Nullable(Int64)) AS &quot;AMT&quot;,
+    CAST(keys_unnamed_e7h3n6h2__w0.&quot;CUST&quot; AS Nullable(String)) AS &quot;CUST&quot;
+  FROM keys_unnamed_e7h3n6h2__w0
+), step_rk__w0 AS (
+  SELECT
+    CAST(RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS Nullable(Int64)) AS &quot;RK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;
+  FROM step_amt__w0
+), step_drk__w0 AS (
+  SELECT
+    CAST(DENSE_RANK() OVER (ORDER BY &quot;AMT&quot; DESC) AS Nullable(Int64)) AS &quot;DRK&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;RK&quot;
+  FROM step_rk__w0
+), step_rn__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS Nullable(Int64)) AS &quot;RN&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;
+  FROM step_drk__w0
+), step_nt__w0 AS (
+  SELECT
+    NTILE(2) OVER (ORDER BY &quot;AMT&quot; DESC, &quot;CUST&quot; ASC) AS &quot;NT&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_rn__w0
+), step_pr__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC))
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature PR. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE PERCENT_RANK() OVER (ORDER BY &quot;AMT&quot; DESC)
+    END AS &quot;PR&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_nt__w0
+), step_cd__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(toFloat64(COUNT(*) OVER (ORDER BY &quot;AMT&quot; DESC)) / COUNT(*) OVER ())
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature CD. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE toFloat64(COUNT(*) OVER (ORDER BY &quot;AMT&quot; DESC)) / COUNT(*) OVER ()
+    END AS &quot;CD&quot;,
+    &quot;AMT&quot;,
+    &quot;CUST&quot;,
+    &quot;DRK&quot;,
+    &quot;NT&quot;,
+    &quot;PR&quot;,
+    &quot;RK&quot;,
+    &quot;RN&quot;
+  FROM step_pr__w0
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;AMT&quot; AS &quot;AMT&quot;,
+  &quot;RK&quot; AS &quot;RK&quot;,
+  &quot;DRK&quot; AS &quot;DRK&quot;,
+  &quot;RN&quot; AS &quot;RN&quot;,
+  &quot;NT&quot; AS &quot;NT&quot;,
+  &quot;PR&quot; AS &quot;PR&quot;,
+  &quot;CD&quot; AS &quot;CD&quot;
+FROM step_cd__w0
+ORDER BY
+  &quot;AMT&quot; DESC,
+  &quot;CUST&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_e7h3n6h2__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;cust&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;amt&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;a&#x27;, &#x27;field_2&#x27;, cast(10 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;b&#x27;, &#x27;field_2&#x27;, cast(8 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;c&#x27;, &#x27;field_2&#x27;, cast(8 as bigint))
+      )) as &quot;t&quot;
+  ) as _bind
+), step_amt__w0 as (
+  select
+    cast(&quot;amt&quot; as bigint) as &quot;amt&quot;,
+    cast(&quot;cust&quot; as varchar) as &quot;cust&quot;
+  from keys_unnamed_e7h3n6h2__w0
+), step_rk__w0 as (
+  select
+    cast(rank() over (order by &quot;amt&quot; desc nulls last) as bigint) as &quot;rk&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;
+  from step_amt__w0
+), step_drk__w0 as (
+  select
+    cast(dense_rank() over (order by &quot;amt&quot; desc nulls last) as bigint) as &quot;drk&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;,
+    &quot;rk&quot;
+  from step_rk__w0
+), step_rn__w0 as (
+  select
+    cast(row_number() over (order by &quot;amt&quot; desc nulls last, &quot;cust&quot; asc) as bigint) as &quot;rn&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;,
+    &quot;drk&quot;,
+    &quot;rk&quot;
+  from step_drk__w0
+), step_nt__w0 as (
+  select
+    cast(ntile(cast(2 as bigint)) over (order by &quot;amt&quot; desc nulls last, &quot;cust&quot; asc) as bigint) as &quot;nt&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;,
+    &quot;drk&quot;,
+    &quot;rk&quot;,
+    &quot;rn&quot;
+  from step_rn__w0
+), step_pr__w0 as (
+  select
+    case
+      when isnan(cast(percent_rank() over (order by &quot;amt&quot; desc nulls last) as double))
+      or isinf(cast(percent_rank() over (order by &quot;amt&quot; desc nulls last) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PR. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(percent_rank() over (order by &quot;amt&quot; desc nulls last) as double)
+    end as &quot;pr&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;,
+    &quot;drk&quot;,
+    &quot;nt&quot;,
+    &quot;rk&quot;,
+    &quot;rn&quot;
+  from step_nt__w0
+), step_cd__w0 as (
+  select
+    case
+      when isnan(cast(cume_dist() over (order by &quot;amt&quot; desc nulls last) as double))
+      or isinf(cast(cume_dist() over (order by &quot;amt&quot; desc nulls last) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature CD. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(cume_dist() over (order by &quot;amt&quot; desc nulls last) as double)
+    end as &quot;cd&quot;,
+    &quot;amt&quot;,
+    &quot;cust&quot;,
+    &quot;drk&quot;,
+    &quot;nt&quot;,
+    &quot;pr&quot;,
+    &quot;rk&quot;,
+    &quot;rn&quot;
+  from step_pr__w0
+)
+select
+  &quot;cust&quot; as &quot;cust&quot;,
+  &quot;amt&quot; as &quot;amt&quot;,
+  &quot;rk&quot; as &quot;rk&quot;,
+  &quot;drk&quot; as &quot;drk&quot;,
+  &quot;rn&quot; as &quot;rn&quot;,
+  &quot;nt&quot; as &quot;nt&quot;,
+  &quot;pr&quot; as &quot;pr&quot;,
+  &quot;cd&quot; as &quot;cd&quot;
+from step_cd__w0
+order by
+  &quot;amt&quot; desc nulls last,
+  &quot;cust&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_window_in_transform"><h2>help_window_in_transform</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#004.help_window_in_transform</code>; tags: window_functions, transform_window, rank</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT) AS id,
+        ARRAY(50::BIGINT, 120::BIGINT, 80::BIGINT) AS amount
+    ),
+    ranked := orders.TRANSFORM(
+        RETURN
+            id,
+            amount,
+            rnk := RANK() OVER (ORDER BY amount DESC)
+        ORDER BY id
+    )
+RETURN
+    ranked
+;</pre>
+<h3>Expected result</h3><table><tr><th>RANKED <span class=muted>Q</span></th></tr><tr><td>[{id: 1, amount: 50, rnk: 3}, {id: 2, amount: 120, rnk: 1}, {id: 3, amount: 80, rnk: 2}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])),
+            ARRAY_LENGTH(CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[]))
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;amount&quot; BIGINT)[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_RANKED__w0 AS (
+  SELECT
+    t.st.&quot;id&quot; AS &quot;id&quot;,
+    t.st.&quot;amount&quot; AS &quot;amount&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ANY_VALUE(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, [])) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_RANKED__w0
+    ) AS t2
+  ), step_amount__w1 AS (
+    SELECT
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_rnk__w1 AS (
+    SELECT
+      CAST(RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS BIGINT) AS &quot;RNK&quot;,
+      &quot;AMOUNT&quot;,
+      &quot;ID&quot;,
+      &quot;XORD&quot;
+    FROM step_amount__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    &quot;RNK&quot; AS &quot;RNK&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_rnk__w1
+  ORDER BY
+    &quot;ID&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_SLICE(
+      LIST_TRANSFORM(
+        LIST_SORT(
+          ARRAY_AGG({&#x27;k0&#x27;: &quot;ID&quot;, &#x27;k1&#x27;: &quot;XORD&quot;, &#x27;v&#x27;: {&#x27;id&#x27;: &quot;ID&quot;, &#x27;amount&#x27;: &quot;AMOUNT&quot;, &#x27;rnk&#x27;: &quot;RNK&quot;}})
+        ),
+        LAMBDA _fm_e : _fm_e.v
+      ),
+      1,
+      9999999
+    ) AS &quot;RANKED&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;ORDERS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;RANKED&quot;, []) END AS &quot;RANKED&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;RANKED&quot; AS &quot;RANKED&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_orders__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;amount&#x27;,
+          (
+            CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_RANKED__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;id&#x27; AS &quot;id&quot;,
+    t.st -&gt;&gt; &#x27;amount&#x27; AS &quot;amount&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_RANKED__w0
+    ) AS t2
+  ), step_amount__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_rnk__w1 AS (
+    SELECT
+      RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC NULLS LAST) AS &quot;RNK&quot;,
+      &quot;AMOUNT&quot;,
+      &quot;ID&quot;,
+      &quot;XORD&quot;
+    FROM step_amount__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    &quot;RNK&quot; AS &quot;RNK&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_rnk__w1
+  ORDER BY
+    &quot;ID&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;id&#x27;, &quot;ID&quot;, &#x27;amount&#x27;, &quot;AMOUNT&quot;, &#x27;rnk&#x27;, &quot;RNK&quot;) ORDER BY &quot;ID&quot; ASC, &quot;XORD&quot; ASC
+    ) AS &quot;RANKED&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;ORDERS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;RANKED&quot;, &#x27;{}&#x27;) END AS &quot;RANKED&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  CASE
+    WHEN &quot;RANKED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;),
+          &#x27;amount&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;),
+          &#x27;rnk&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;rnk&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;RANKED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;RANKED&quot;
+FROM CTE_1__w0</pre>
+<p>Trino:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      OR CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+          ),
+          CARDINALITY(
+            CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+              ),
+              CARDINALITY(
+                CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(80 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(id BIGINT, amount BIGINT)))
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_RANKED__w0 AS (
+  SELECT
+    t.id AS &quot;id&quot;,
+    t.amount AS &quot;amount&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;ORDERS&quot;) WITH ORDINALITY AS t(id, amount, xord)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_RANKED__w0
+    ) AS t2
+  ), step_amount__w1 AS (
+    SELECT
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_rnk__w1 AS (
+    SELECT
+      RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS &quot;RNK&quot;,
+      &quot;AMOUNT&quot;,
+      &quot;ID&quot;,
+      &quot;XORD&quot;
+    FROM step_amount__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    &quot;RNK&quot; AS &quot;RNK&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_rnk__w1
+  ORDER BY
+    &quot;ID&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;ID&quot;, &quot;AMOUNT&quot;, &quot;RNK&quot;) AS ROW(id BIGINT, amount BIGINT, rnk BIGINT)) ORDER BY &quot;ID&quot; ASC, &quot;XORD&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;RANKED&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;ORDERS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;RANKED&quot;, ARRAY[]) END AS &quot;RANKED&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;RANKED&quot; AS &quot;RANKED&quot;
+FROM CTE_1__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(50 AS Nullable(Int64)),
+            CAST(120 AS Nullable(Int64)),
+            CAST(80 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(50 AS Nullable(Int64)),
+                  CAST(120 AS Nullable(Int64)),
+                  CAST(80 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64))))) AS &quot;ORDERS&quot;
+), CTE_SOURCE_RANKED__w0 AS (
+  SELECT
+    st.&quot;id&quot; AS &quot;id&quot;,
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_orders__w0.&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+      END
+    ) AS ordinality
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_RANKED__w0
+    ) AS t2
+  ), step_amount__w1 AS (
+    SELECT
+      CAST(keys_source_import__w1.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+      CAST(keys_source_import__w1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_rnk__w1 AS (
+    SELECT
+      CAST(RANK() OVER (ORDER BY &quot;AMOUNT&quot; DESC) AS Nullable(Int64)) AS &quot;RNK&quot;,
+      &quot;AMOUNT&quot;,
+      &quot;ID&quot;,
+      &quot;XORD&quot;
+    FROM step_amount__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    &quot;RNK&quot; AS &quot;RNK&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_rnk__w1
+  ORDER BY
+    &quot;ID&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;ID&quot; AS &quot;id&quot;, &quot;AMOUNT&quot; AS &quot;amount&quot;, &quot;RNK&quot; AS &quot;rnk&quot;),
+            isNull(&quot;ID&quot;),
+            &quot;ID&quot;,
+            isNull(&quot;XORD&quot;),
+            &quot;XORD&quot;
+          )
+        )
+      )
+    ) AS &quot;RANKED&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;RANKED&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64), rnk Nullable(Int64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64), rnk Nullable(Int64)))))
+      )
+    END AS &quot;RANKED&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;ORDERS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;RANKED&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;RANKED&quot; AS &quot;RANKED&quot;
+FROM CTE_1__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_orders__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;id&#x27;),
+      array_to_structs(make_array(cast(50 as bigint), cast(120 as bigint), cast(80 as bigint)), &#x27;amount&#x27;)
+    ) as &quot;orders&quot;
+), cte_source_ranked__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys.&quot;orders&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;orders&quot;) ignore nulls as &quot;orders&quot;
+      from step_orders__w0
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w1 as (
+  select
+    t2.&quot;id&quot; as &quot;id&quot;,
+    t2.&quot;amount&quot; as &quot;amount&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;amount&quot;,
+      &quot;xord&quot;
+    from cte_source_ranked__w0
+  ) as t2
+), step_amount__w1 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), step_rnk__w1 as (
+  select
+    cast(rank() over (order by &quot;amount&quot; desc nulls last) as bigint) as &quot;rnk&quot;,
+    &quot;amount&quot;,
+    &quot;id&quot;,
+    &quot;xord&quot;
+  from step_amount__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;id&quot; as &quot;id&quot;,
+    &quot;amount&quot; as &quot;amount&quot;,
+    &quot;rnk&quot; as &quot;rnk&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_rnk__w1
+  order by
+    &quot;id&quot; asc
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;id&quot;,
+              &#x27;k1_0&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;amount&#x27;, &quot;amount&quot;, &#x27;rnk&#x27;, &quot;rnk&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;ranked&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;orders&quot; is null
+      then null
+      else coalesce(
+        p.&quot;ranked&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;id&#x27;, cast(null as bigint), &#x27;amount&#x27;, cast(null as bigint), &#x27;rnk&#x27;, cast(null as bigint))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;ranked&quot;
+  from step_orders__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+)
+select
+  &quot;ranked&quot; as &quot;ranked&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_window_per_key"><h2>help_window_per_key</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#005.help_window_per_key</code>; tags: window_functions, window_per</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    txn_id := INPUT(BIGINT),
+    cust := INPUT(VARCHAR#customers)
+RETURN
+    cust,
+    w_per_key := COUNT() PER cust OVER (),
+    w_per_row := COUNT() PER ROW OVER ()
+FOR
+    (txn_id, cust) := BIND_VALUES(
+        ARRAY(ROW(1, &#x27;c1&#x27;), ROW(2, &#x27;c1&#x27;), ROW(3, &#x27;c2&#x27;))
+    )
+ORDER BY txn_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUST <span class=muted>VARCHAR</span></th><th>W_PER_KEY <span class=muted>BIGINT</span></th><th>W_PER_ROW <span class=muted>BIGINT</span></th></tr><tr><td>c1</td><td>2</td><td>3</td></tr><tr><td>c1</td><td>2</td><td>3</td></tr><tr><td>c2</td><td>2</td><td>3</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2a3z1sap__w0 AS MATERIALIZED (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;TXN_ID&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;CUST&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: &#x27;c1&#x27;},
+        {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: &#x27;c1&#x27;},
+        {&#x27;field_1&#x27;: CAST(3 AS BIGINT), &#x27;field_2&#x27;: &#x27;c2&#x27;}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_w_per_row__w0 AS (
+  SELECT
+    CAST(_fm_global_1.&quot;_fm_global_0&quot; AS BIGINT) AS &quot;W_PER_ROW&quot;,
+    &quot;TXN_ID&quot;,
+    &quot;CUST&quot;
+  FROM keys_unnamed_2a3z1sap__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM keys_unnamed_2a3z1sap__w0
+  ) AS _fm_global_1
+), step_cust__w0 AS (
+  SELECT
+    CAST(&quot;CUST&quot; AS TEXT) AS &quot;CUST&quot;,
+    CAST(&quot;TXN_ID&quot; AS BIGINT) AS &quot;TXN_ID&quot;,
+    &quot;W_PER_ROW&quot;
+  FROM step_w_per_row__w0
+), CTE_3_wp_dedup__w0 AS MATERIALIZED (
+  SELECT DISTINCT
+    &quot;CUST&quot;
+  FROM step_cust__w0
+  WHERE
+    (&quot;CUST&quot; IS NOT NULL)
+), CTE_3_wp_win__w0 AS (
+  SELECT
+    CAST(_fm_global_2.&quot;_fm_global_0&quot; AS BIGINT) AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_dedup__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM CTE_3_wp_dedup__w0
+  ) AS _fm_global_2
+), CTE_3_wp_unique__w0 AS (
+  SELECT
+    MAX(&quot;W_PER_KEY&quot;) AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_win__w0
+), CTE_3__w0 AS (
+  SELECT
+    p.&quot;CUST&quot; AS &quot;CUST&quot;,
+    p.&quot;TXN_ID&quot; AS &quot;TXN_ID&quot;,
+    p.&quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;,
+    w.&quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;
+  FROM step_cust__w0 AS p
+  LEFT JOIN CTE_3_wp_unique__w0 AS w
+    ON TRUE
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;,
+  &quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;TXN_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2a3z1sap__w0 AS MATERIALIZED (
+  SELECT
+    CAST(&quot;t&quot;.&quot;TXN_ID&quot; AS BIGINT) AS &quot;TXN_ID&quot;,
+    CAST(&quot;t&quot;.&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT), &#x27;c1&#x27;),
+    (CAST(2 AS BIGINT), &#x27;c1&#x27;),
+    (CAST(3 AS BIGINT), &#x27;c2&#x27;)) AS &quot;t&quot;(&quot;TXN_ID&quot;, &quot;CUST&quot;)
+), step_w_per_row__w0 AS (
+  SELECT
+    _fm_global_1.&quot;_fm_global_0&quot; AS &quot;W_PER_ROW&quot;,
+    &quot;TXN_ID&quot;,
+    &quot;CUST&quot;
+  FROM keys_unnamed_2a3z1sap__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM keys_unnamed_2a3z1sap__w0
+  ) AS _fm_global_1
+), step_cust__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;,
+    CAST(&quot;TXN_ID&quot; AS BIGINT) AS &quot;TXN_ID&quot;,
+    &quot;W_PER_ROW&quot;
+  FROM step_w_per_row__w0
+), CTE_3_wp_dedup__w0 AS MATERIALIZED (
+  SELECT DISTINCT
+    &quot;CUST&quot;
+  FROM step_cust__w0
+  WHERE
+    (&quot;CUST&quot; IS NOT NULL)
+), CTE_3_wp_win__w0 AS (
+  SELECT
+    _fm_global_2.&quot;_fm_global_0&quot; AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_dedup__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM CTE_3_wp_dedup__w0
+  ) AS _fm_global_2
+), CTE_3_wp_unique__w0 AS (
+  SELECT
+    MAX(&quot;W_PER_KEY&quot;) AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_win__w0
+), CTE_3__w0 AS (
+  SELECT
+    p.&quot;CUST&quot; AS &quot;CUST&quot;,
+    p.&quot;TXN_ID&quot; AS &quot;TXN_ID&quot;,
+    p.&quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;,
+    w.&quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;
+  FROM step_cust__w0 AS p
+  LEFT JOIN CTE_3_wp_unique__w0 AS w
+    ON TRUE
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;,
+  &quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;TXN_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_2a3z1sap__w0 AS (
+  SELECT
+    &quot;TXN_ID&quot;,
+    &quot;CUST&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(1 AS BIGINT), &#x27;c1&#x27;) AS ROW(field_1 BIGINT, field_2 VARCHAR)), CAST(ROW(CAST(2 AS BIGINT), &#x27;c1&#x27;) AS ROW(field_1 BIGINT, field_2 VARCHAR)), CAST(ROW(CAST(3 AS BIGINT), &#x27;c2&#x27;) AS ROW(field_1 BIGINT, field_2 VARCHAR))] AS ARRAY(ROW(field_1 BIGINT, field_2 VARCHAR)))) AS t(&quot;TXN_ID&quot;, &quot;CUST&quot;)
+), step_w_per_row__w0 AS (
+  SELECT
+    _fm_global_1.&quot;_fm_global_0&quot; AS &quot;W_PER_ROW&quot;,
+    &quot;TXN_ID&quot;,
+    &quot;CUST&quot;
+  FROM keys_unnamed_2a3z1sap__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM keys_unnamed_2a3z1sap__w0
+  ) AS _fm_global_1
+), step_cust__w0 AS (
+  SELECT
+    CAST(&quot;CUST&quot; AS VARCHAR) AS &quot;CUST&quot;,
+    CAST(&quot;TXN_ID&quot; AS BIGINT) AS &quot;TXN_ID&quot;,
+    &quot;W_PER_ROW&quot;
+  FROM step_w_per_row__w0
+), CTE_3_wp_dedup__w0 AS (
+  SELECT DISTINCT
+    &quot;CUST&quot;
+  FROM step_cust__w0
+  WHERE
+    (&quot;CUST&quot; IS NOT NULL)
+), CTE_3_wp_win__w0 AS (
+  SELECT
+    _fm_global_2.&quot;_fm_global_0&quot; AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_dedup__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM CTE_3_wp_dedup__w0
+  ) AS _fm_global_2
+), CTE_3_wp_unique__w0 AS (
+  SELECT
+    MAX(&quot;W_PER_KEY&quot;) AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_win__w0
+), CTE_3__w0 AS (
+  SELECT
+    p.&quot;CUST&quot; AS &quot;CUST&quot;,
+    p.&quot;TXN_ID&quot; AS &quot;TXN_ID&quot;,
+    p.&quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;,
+    w.&quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;
+  FROM step_cust__w0 AS p
+  LEFT JOIN CTE_3_wp_unique__w0 AS w
+    ON TRUE
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;,
+  &quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;TXN_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_2a3z1sap__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;TXN_ID&quot; AS Nullable(Int64)) AS &quot;TXN_ID&quot;,
+    CAST(&quot;t&quot;.&quot;CUST&quot; AS Nullable(String)) AS &quot;CUST&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;TXN_ID&quot;,
+      tupleElement(_fm_t, 2) AS &quot;CUST&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(CAST(1 AS Nullable(Int64)), &#x27;c1&#x27;),
+            tuple(CAST(2 AS Nullable(Int64)), &#x27;c1&#x27;),
+            tuple(CAST(3 AS Nullable(Int64)), &#x27;c2&#x27;)
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_w_per_row__w0 AS (
+  SELECT
+    _fm_global_1.&quot;_fm_global_0&quot; AS &quot;W_PER_ROW&quot;,
+    &quot;TXN_ID&quot;,
+    &quot;CUST&quot;
+  FROM keys_unnamed_2a3z1sap__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM keys_unnamed_2a3z1sap__w0
+  ) AS _fm_global_1
+), step_cust__w0 AS (
+  SELECT
+    CAST(step_w_per_row__w0.&quot;CUST&quot; AS Nullable(String)) AS &quot;CUST&quot;,
+    CAST(step_w_per_row__w0.&quot;TXN_ID&quot; AS Nullable(Int64)) AS &quot;TXN_ID&quot;,
+    &quot;W_PER_ROW&quot;
+  FROM step_w_per_row__w0
+), CTE_3_wp_dedup__w0 AS (
+  SELECT DISTINCT
+    &quot;CUST&quot;
+  FROM step_cust__w0
+  WHERE
+    (&quot;CUST&quot; IS NOT NULL)
+), CTE_3_wp_win__w0 AS (
+  SELECT
+    _fm_global_2.&quot;_fm_global_0&quot; AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_dedup__w0
+  CROSS JOIN (
+    SELECT
+      COUNT(*) AS &quot;_fm_global_0&quot;
+    FROM CTE_3_wp_dedup__w0
+  ) AS _fm_global_2
+), CTE_3_wp_unique__w0 AS (
+  SELECT
+    MAX(CTE_3_wp_win__w0.&quot;W_PER_KEY&quot;) AS &quot;W_PER_KEY&quot;
+  FROM CTE_3_wp_win__w0
+), CTE_3__w0 AS (
+  SELECT
+    p.&quot;CUST&quot; AS &quot;CUST&quot;,
+    p.&quot;TXN_ID&quot; AS &quot;TXN_ID&quot;,
+    p.&quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;,
+    w.&quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;
+  FROM step_cust__w0 AS p
+  LEFT JOIN CTE_3_wp_unique__w0 AS w
+    ON ifNull(cityHash64(toString(p.&quot;CUST&quot;)), 0) * 0 = ifNull(cityHash64(toString(w.&quot;W_PER_KEY&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;CUST&quot; AS &quot;CUST&quot;,
+  &quot;W_PER_KEY&quot; AS &quot;W_PER_KEY&quot;,
+  &quot;W_PER_ROW&quot; AS &quot;W_PER_ROW&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;TXN_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_2a3z1sap__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;txn_id&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;cust&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, &#x27;c1&#x27;),
+        named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, &#x27;c1&#x27;),
+        named_struct(&#x27;field_1&#x27;, cast(3 as bigint), &#x27;field_2&#x27;, &#x27;c2&#x27;)
+      )) as &quot;t&quot;
+  ) as _bind
+), step_w_per_row__w0 as (
+  select
+    cast(_fm_global_1.&quot;_fm_global_0&quot; as bigint) as &quot;w_per_row&quot;,
+    &quot;txn_id&quot;,
+    &quot;cust&quot;
+  from keys_unnamed_2a3z1sap__w0
+  cross join (
+    select
+      count(*) as &quot;_fm_global_0&quot;
+    from keys_unnamed_2a3z1sap__w0
+  ) as _fm_global_1
+), step_cust__w0 as (
+  select
+    cast(&quot;cust&quot; as varchar) as &quot;cust&quot;,
+    cast(&quot;txn_id&quot; as bigint) as &quot;txn_id&quot;,
+    &quot;w_per_row&quot;
+  from step_w_per_row__w0
+), cte_3_wp_dedup__w0 as (
+  select distinct
+    &quot;cust&quot;
+  from step_cust__w0
+  where
+    (&quot;cust&quot; is not null)
+), cte_3_wp_win__w0 as (
+  select
+    cast(_fm_global_2.&quot;_fm_global_0&quot; as bigint) as &quot;w_per_key&quot;
+  from cte_3_wp_dedup__w0
+  cross join (
+    select
+      count(*) as &quot;_fm_global_0&quot;
+    from cte_3_wp_dedup__w0
+  ) as _fm_global_2
+), cte_3_wp_unique__w0 as (
+  select
+    max(&quot;w_per_key&quot;) as &quot;w_per_key&quot;
+  from cte_3_wp_win__w0
+), cte_3__w0 as (
+  select
+    p.&quot;cust&quot; as &quot;cust&quot;,
+    p.&quot;txn_id&quot; as &quot;txn_id&quot;,
+    p.&quot;w_per_row&quot; as &quot;w_per_row&quot;,
+    w.&quot;w_per_key&quot; as &quot;w_per_key&quot;
+  from step_cust__w0 as p
+  left join cte_3_wp_unique__w0 as w
+    on true
+)
+select
+  &quot;cust&quot; as &quot;cust&quot;,
+  &quot;w_per_key&quot; as &quot;w_per_key&quot;,
+  &quot;w_per_row&quot; as &quot;w_per_row&quot;
+from cte_3__w0
+order by
+  &quot;txn_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_window_lag_vs_calendar"><h2>help_window_lag_vs_calendar</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/window_functions.slt#006.help_window_lag_vs_calendar</code>; tags: window_functions, lead_lag, year_over_year</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    months := ENTITY(),
+    month := INPUT(DATE#months),
+    month_d := KEY_TO_SCALAR(month),
+    ord := INLINE_COLUMNS(
+        o_month DATE#months BIND TO month,
+        o_totalprice DOUBLE
+        FROM CSV(
+            o_month,o_totalprice
+            2024-01-01,100
+            2024-02-01,200
+            2024-04-01,150
+        )
+    ),
+    total := month.RELATED(SUM(ord[o_totalprice]) GROUP BY (ord[o_month])),
+    prev_month := UNSAFE_CAST(DATE_ADD(month_d, -1, &#x27;month&#x27;) AS _#months),
+    via_key := RELATED(total VIA prev_month),
+    via_lag := LAG(total, 1) OVER (ORDER BY month_d)
+RETURN
+    month_d,
+    total,
+    via_key,
+    via_lag
+FOR
+    month := BIND_VALUES(
+        ARRAY(DATE &#x27;2024-01-01&#x27;, DATE &#x27;2024-02-01&#x27;, DATE &#x27;2024-04-01&#x27;)
+    )
+ORDER BY month_d
+;</pre>
+<h3>Expected result</h3><table><tr><th>MONTH_D <span class=muted>TIMESTAMP</span></th><th>TOTAL <span class=muted>DATE</span></th><th>VIA_KEY <span class=muted>DATE</span></th><th>VIA_LAG <span class=muted>DATE</span></th></tr><tr><td>2024-01-01</td><td>100.0</td><td>NULL</td><td>NULL</td></tr><tr><td>2024-02-01</td><td>200.0</td><td>100.0</td><td>100.0</td></tr><tr><td>2024-04-01</td><td>150.0</td><td>NULL</td><td>200.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;o_totalprice&quot; - &quot;o_totalprice&quot; = 0 THEN &quot;o_totalprice&quot; END AS &quot;final_row__o_totalprice&quot;,
+    &quot;o_month&quot; AS &quot;final_row__o_month&quot;
+  FROM (
+    SELECT
+      CAST(&quot;O_MONTH&quot; AS DATE) AS &quot;O_MONTH&quot;,
+      CASE
+        WHEN CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE) - CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE)
+      END AS &quot;O_TOTALPRICE&quot;
+    FROM (VALUES
+      (&#x27;2024-01-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2024-02-01&#x27;, &#x27;200&#x27;),
+      (&#x27;2024-04-01&#x27;, &#x27;150&#x27;)) AS _source_2(&quot;O_MONTH&quot;, &quot;O_TOTALPRICE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_sp982u6m__w7 AS (
+  SELECT
+    &quot;MONTH&quot;
+  FROM UNNEST(CAST([
+    CAST(&#x27;2024-01-01&#x27; AS DATE),
+    CAST(&#x27;2024-02-01&#x27; AS DATE),
+    CAST(&#x27;2024-04-01&#x27; AS DATE)
+  ] AS DATE[])) AS t(&quot;MONTH&quot;)
+), step_month__w7 AS (
+  SELECT
+    CAST(&quot;MONTH&quot; AS DATE) AS &quot;MONTH&quot;
+  FROM keys_unnamed_sp982u6m__w7
+), CTE_2_aggregation__w4 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS DATE) AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS DOUBLE)) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;MONTH&quot; AS &quot;MONTH&quot;
+      FROM step_month__w7
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_SP982U6M_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w5&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;O_MONTH&quot; = source_UNNAMED_SP982U6M_2.&quot;MONTH&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS DATE)
+), CTE_2__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2_aggregation__w4
+), CTE_2_base_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2__w4
+), step_month_d__w0 AS (
+  SELECT
+    prev.&quot;MONTH&quot; AS &quot;MONTH_D&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;TOTAL&quot;
+  FROM step_month__w7 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON prev.&quot;MONTH&quot; = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), step_via_lag__w0 AS (
+  SELECT
+    CAST(LAG(&quot;TOTAL&quot;, CAST(1 AS BIGINT)) OVER (ORDER BY &quot;MONTH_D&quot; ASC) AS DOUBLE) AS &quot;VIA_LAG&quot;,
+    &quot;MONTH_D&quot;,
+    &quot;TOTAL&quot;
+  FROM step_month_d__w0
+), CTE_6__w0 AS (
+  SELECT
+    CAST(step_via_lag__w0.&quot;MONTH_D&quot; AS DATE) AS &quot;MONTH_D&quot;,
+    CAST(step_via_lag__w0.&quot;TOTAL&quot; AS DOUBLE) AS &quot;TOTAL&quot;,
+    CAST(step_via_lag__w0.&quot;VIA_LAG&quot; AS DOUBLE) AS &quot;VIA_LAG&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;VIA_KEY&quot;
+  FROM step_via_lag__w0
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON CAST(step_via_lag__w0.&quot;MONTH_D&quot; + INTERVAL (CAST(CAST(-1 AS BIGINT) AS TEXT) || &#x27; month&#x27;) AS DATE) = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+)
+SELECT
+  &quot;MONTH_D&quot; AS &quot;MONTH_D&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+  &quot;VIA_KEY&quot; AS &quot;VIA_KEY&quot;,
+  &quot;VIA_LAG&quot; AS &quot;VIA_LAG&quot;
+FROM CTE_6__w0
+ORDER BY
+  &quot;MONTH_D&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;O_TOTALPRICE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;O_TOTALPRICE&quot;
+    END AS &quot;final_row__o_totalprice&quot;,
+    &quot;O_MONTH&quot; AS &quot;final_row__o_month&quot;
+  FROM (
+    SELECT
+      CAST(&quot;O_MONTH&quot; AS DATE) AS &quot;O_MONTH&quot;,
+      CASE
+        WHEN CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE PRECISION)
+      END AS &quot;O_TOTALPRICE&quot;
+    FROM (VALUES
+      (&#x27;2024-01-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2024-02-01&#x27;, &#x27;200&#x27;),
+      (&#x27;2024-04-01&#x27;, &#x27;150&#x27;)) AS _source_2(&quot;O_MONTH&quot;, &quot;O_TOTALPRICE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_sp982u6m__w7 AS (
+  SELECT
+    CAST(t_3.&quot;MONTH&quot; AS DATE) AS &quot;MONTH&quot;
+  FROM (VALUES
+    (CAST(&#x27;2024-01-01&#x27; AS DATE)),
+    (CAST(&#x27;2024-02-01&#x27; AS DATE)),
+    (CAST(&#x27;2024-04-01&#x27; AS DATE))) AS t_3(&quot;MONTH&quot;)
+), step_month__w7 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;MONTH&quot; AS DATE) AS &quot;MONTH&quot;
+  FROM keys_unnamed_sp982u6m__w7
+), step_month__w4 AS (
+  SELECT
+    CAST(source_UNNAMED_SP982U6M_2.&quot;MONTH&quot; AS DATE) AS &quot;MONTH&quot;,
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_2MH57B&quot;,
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS DATE) AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;MONTH&quot; AS &quot;MONTH&quot;
+      FROM step_month__w7
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_SP982U6M_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w5&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;O_MONTH&quot; = source_UNNAMED_SP982U6M_2.&quot;MONTH&quot;
+), CTE_2_aggregation__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    CASE
+      WHEN CAST(SUM(&quot;UNNAMED_FEATURE_2MH57B&quot;) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_2MH57B&quot;) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM step_month__w4
+  GROUP BY
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    CASE
+      WHEN CAST(SUM(&quot;UNNAMED_FEATURE_2MH57B&quot;) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(&quot;UNNAMED_FEATURE_2MH57B&quot;) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM step_month__w4 AS step_month__w1
+  GROUP BY
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), CTE_2__w4 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2_aggregation__w4
+), CTE_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2__w4
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2__w1
+), step_month_d__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;MONTH&quot; AS &quot;MONTH_D&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;TOTAL&quot;
+  FROM step_month__w7 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;MONTH&quot; = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), step_via_lag__w0 AS (
+  SELECT
+    LAG(&quot;TOTAL&quot;, CAST(CAST(1 AS BIGINT) AS INT)) OVER (ORDER BY &quot;MONTH_D&quot; ASC) AS &quot;VIA_LAG&quot;,
+    &quot;MONTH_D&quot;,
+    &quot;TOTAL&quot;
+  FROM step_month_d__w0
+), CTE_6__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(step_via_lag__w0.&quot;MONTH_D&quot; AS DATE) AS &quot;MONTH_D&quot;,
+    CAST(step_via_lag__w0.&quot;TOTAL&quot; AS DOUBLE PRECISION) AS &quot;TOTAL&quot;,
+    CAST(step_via_lag__w0.&quot;VIA_LAG&quot; AS DOUBLE PRECISION) AS &quot;VIA_LAG&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;VIA_KEY&quot;
+  FROM step_via_lag__w0
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON CAST(step_via_lag__w0.&quot;MONTH_D&quot; + (
+      CAST(-1 AS BIGINT) * CAST(&#x27;1 month&#x27; AS INTERVAL)
+    ) AS DATE) = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+)
+SELECT
+  &quot;MONTH_D&quot; AS &quot;MONTH_D&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+  &quot;VIA_KEY&quot; AS &quot;VIA_KEY&quot;,
+  &quot;VIA_LAG&quot; AS &quot;VIA_LAG&quot;
+FROM CTE_6__w0
+ORDER BY
+  &quot;MONTH_D&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN IS_NAN(&quot;o_totalprice&quot;) OR IS_INFINITE(&quot;o_totalprice&quot;)
+      THEN NULL
+      ELSE &quot;o_totalprice&quot;
+    END AS &quot;final_row__o_totalprice&quot;,
+    &quot;o_month&quot; AS &quot;final_row__o_month&quot;
+  FROM (
+    SELECT
+      CAST(SUBSTR(REPLACE(&quot;O_MONTH&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;O_MONTH&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE))
+        OR IS_INFINITE(CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;O_TOTALPRICE&quot; AS DOUBLE)
+      END AS &quot;O_TOTALPRICE&quot;
+    FROM (VALUES
+      (&#x27;2024-01-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2024-02-01&#x27;, &#x27;200&#x27;),
+      (&#x27;2024-04-01&#x27;, &#x27;150&#x27;)) AS _source_2(&quot;O_MONTH&quot;, &quot;O_TOTALPRICE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_sp982u6m__w7 AS (
+  SELECT
+    &quot;MONTH&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE), CAST(&#x27;2024-04-01&#x27; AS DATE)] AS ARRAY(DATE))) AS t(&quot;MONTH&quot;)
+), step_month__w7 AS (
+  SELECT
+    CAST(&quot;MONTH&quot; AS DATE) AS &quot;MONTH&quot;
+  FROM keys_unnamed_sp982u6m__w7
+), CTE_2_aggregation__w4 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS DATE) AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS DOUBLE)) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;MONTH&quot; AS &quot;MONTH&quot;
+      FROM step_month__w7
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_SP982U6M_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w5&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;O_MONTH&quot; = source_UNNAMED_SP982U6M_2.&quot;MONTH&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS DATE)
+), CTE_2__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2_aggregation__w4
+), CTE_2_base_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2__w4
+), step_month_d__w0 AS (
+  SELECT
+    prev.&quot;MONTH&quot; AS &quot;MONTH_D&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;TOTAL&quot;
+  FROM step_month__w7 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON prev.&quot;MONTH&quot; = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), step_via_lag__w0 AS (
+  SELECT
+    LAG(&quot;TOTAL&quot;, CAST(1 AS BIGINT)) OVER (ORDER BY &quot;MONTH_D&quot; ASC) AS &quot;VIA_LAG&quot;,
+    &quot;MONTH_D&quot;,
+    &quot;TOTAL&quot;
+  FROM step_month_d__w0
+), CTE_6__w0 AS (
+  SELECT
+    CAST(step_via_lag__w0.&quot;MONTH_D&quot; AS DATE) AS &quot;MONTH_D&quot;,
+    CAST(step_via_lag__w0.&quot;TOTAL&quot; AS DOUBLE) AS &quot;TOTAL&quot;,
+    CAST(step_via_lag__w0.&quot;VIA_LAG&quot; AS DOUBLE) AS &quot;VIA_LAG&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;VIA_KEY&quot;
+  FROM step_via_lag__w0
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON CAST(DATE_ADD(&#x27;MONTH&#x27;, CAST(-1 AS BIGINT), step_via_lag__w0.&quot;MONTH_D&quot;) AS DATE) = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+)
+SELECT
+  &quot;MONTH_D&quot; AS &quot;MONTH_D&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+  &quot;VIA_KEY&quot; AS &quot;VIA_KEY&quot;,
+  &quot;VIA_LAG&quot; AS &quot;VIA_LAG&quot;
+FROM CTE_6__w0
+ORDER BY
+  &quot;MONTH_D&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORD_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;O_TOTALPRICE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;O_TOTALPRICE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__o_totalprice&quot;,
+    toNullable(&quot;O_MONTH&quot;) AS &quot;final_row__o_month&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;O_MONTH&quot; AS Nullable(Date32)) AS &quot;O_MONTH&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;O_TOTALPRICE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;O_TOTALPRICE&quot; AS Nullable(Float64))
+      END AS &quot;O_TOTALPRICE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;O_MONTH&quot;,
+        tupleElement(_fm_t, 2) AS &quot;O_TOTALPRICE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;2024-01-01&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;2024-02-01&#x27;, &#x27;200&#x27;),
+              tuple(&#x27;2024-04-01&#x27;, &#x27;150&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_sp982u6m__w7 AS (
+  SELECT
+    &quot;MONTH&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+          CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32)),
+          CAST(&#x27;2024-04-01&#x27; AS Nullable(Date32))
+        ] AS Array(Nullable(Date32)))
+      ) AS &quot;MONTH&quot;
+  ) AS t_2
+), keys_unnamed_sp982u6m__w0 AS (
+  SELECT
+    &quot;MONTH&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+          CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32)),
+          CAST(&#x27;2024-04-01&#x27; AS Nullable(Date32))
+        ] AS Array(Nullable(Date32)))
+      ) AS &quot;MONTH&quot;
+  ) AS t
+), step_month__w7 AS (
+  SELECT
+    CAST(keys_unnamed_sp982u6m__w7.&quot;MONTH&quot; AS Nullable(Date32)) AS &quot;MONTH&quot;
+  FROM keys_unnamed_sp982u6m__w7
+), CTE_2_aggregation__w4 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS Nullable(Date32)) AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(
+          toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS Nullable(Float64)))
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(
+        toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_totalprice&quot; AS Nullable(Float64)))
+      ) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;MONTH&quot; AS &quot;MONTH&quot;
+      FROM step_month__w7
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_SP982U6M_2
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w5&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;O_MONTH&quot; = source_UNNAMED_SP982U6M_2.&quot;MONTH&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__o_month&quot; AS Nullable(Date32))
+), CTE_2__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2_aggregation__w4
+), CTE_2_base_aggregation__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_ZZZ3QK&quot; AS &quot;UNNAMED_FEATURE_ZZZ3QK&quot;,
+    &quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;UNNAMED_FEATURE_27UT41&quot;
+  FROM CTE_2__w4
+), step_month_d__w0 AS (
+  SELECT
+    CAST(keys_unnamed_sp982u6m__w0.&quot;MONTH&quot; AS Nullable(Date32)) AS &quot;MONTH_D&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;TOTAL&quot;
+  FROM keys_unnamed_sp982u6m__w0
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON CAST(keys_unnamed_sp982u6m__w0.&quot;MONTH&quot; AS Nullable(Date32)) = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+), step_via_lag__w0 AS (
+  SELECT
+    lagInFrame(&quot;TOTAL&quot;, 1) OVER (ORDER BY &quot;MONTH_D&quot; ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS &quot;VIA_LAG&quot;,
+    &quot;MONTH_D&quot;,
+    &quot;TOTAL&quot;
+  FROM step_month_d__w0
+), CTE_6__w0 AS (
+  SELECT
+    CAST(step_via_lag__w0.&quot;MONTH_D&quot; AS Nullable(Date32)) AS &quot;MONTH_D&quot;,
+    CAST(step_via_lag__w0.&quot;TOTAL&quot; AS Nullable(Float64)) AS &quot;TOTAL&quot;,
+    CAST(step_via_lag__w0.&quot;VIA_LAG&quot; AS Nullable(Float64)) AS &quot;VIA_LAG&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_27UT41&quot; AS &quot;VIA_KEY&quot;
+  FROM step_via_lag__w0
+  LEFT JOIN CTE_2_base_aggregation__w2 AS base_agg
+    ON CAST(CAST(dateAdd(MONTH, CAST(-1 AS Nullable(Int64)), step_via_lag__w0.&quot;MONTH_D&quot;) AS Nullable(DATE)) AS Nullable(Date32)) = base_agg.&quot;UNNAMED_FEATURE_ZZZ3QK&quot;
+)
+SELECT
+  &quot;MONTH_D&quot; AS &quot;MONTH_D&quot;,
+  &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+  &quot;VIA_KEY&quot; AS &quot;VIA_KEY&quot;,
+  &quot;VIA_LAG&quot; AS &quot;VIA_LAG&quot;
+FROM CTE_6__w0
+ORDER BY
+  &quot;MONTH_D&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ord_query__w5&quot; as (
+  select
+    *,
+    case
+      when isnan(&quot;o_totalprice&quot;) or isinf(&quot;o_totalprice&quot;)
+      then null
+      else &quot;o_totalprice&quot;
+    end as &quot;final_row__o_totalprice&quot;,
+    &quot;o_month&quot; as &quot;final_row__o_month&quot;
+  from (
+    select
+      cast(&quot;o_month&quot; as date) as &quot;o_month&quot;,
+      case
+        when isnan(cast(&quot;o_totalprice&quot; as double)) or isinf(cast(&quot;o_totalprice&quot; as double))
+        then null
+        else cast(&quot;o_totalprice&quot; as double)
+      end as &quot;o_totalprice&quot;
+    from (values
+      (&#x27;2024-01-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2024-02-01&#x27;, &#x27;200&#x27;),
+      (&#x27;2024-04-01&#x27;, &#x27;150&#x27;)) as _source_1(&quot;o_month&quot;, &quot;o_totalprice&quot;)
+  ) as _wrapped_1
+), keys_unnamed_sp982u6m__w7 as (
+  select
+    &quot;month&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(&#x27;2024-01-01&#x27; as date), cast(&#x27;2024-02-01&#x27; as date), cast(&#x27;2024-04-01&#x27; as date))
+      ) as &quot;month&quot;
+  ) as t_1
+), step_month__w7 as (
+  select
+    cast(&quot;month&quot; as date) as &quot;month&quot;
+  from keys_unnamed_sp982u6m__w7
+), source_external_with_bindings_29dng84k__w4 as (
+  select
+    &quot;source_ord_query&quot;.&quot;final_row__o_totalprice&quot; as &quot;unnamed_feature_2mh57b&quot;, /*  */
+    &quot;source_ord_query&quot;.&quot;final_row__o_month&quot; as &quot;unnamed_feature_zzz3qk&quot;,
+    source_unnamed_sp982u6m_1.&quot;month&quot; as &quot;month&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;month&quot; as &quot;month&quot;
+      from step_month__w7
+    ) as _distinct_keys_1
+  ) as source_unnamed_sp982u6m_1
+  left join &quot;_fm_isolated_ord_query__w5&quot; as &quot;source_ord_query&quot;
+    on &quot;source_ord_query&quot;.&quot;o_month&quot; = source_unnamed_sp982u6m_1.&quot;month&quot;
+), step_month__w4 as (
+  select
+    cast(&quot;month&quot; as date) as &quot;month&quot;,
+    cast(&quot;unnamed_feature_2mh57b&quot; as double) as &quot;unnamed_feature_2mh57b&quot;,
+    cast(&quot;unnamed_feature_zzz3qk&quot; as date) as &quot;unnamed_feature_zzz3qk&quot;
+  from source_external_with_bindings_29dng84k__w4
+), cte_2_aggregation__w4 as (
+  select
+    &quot;unnamed_feature_zzz3qk&quot; as &quot;unnamed_feature_zzz3qk&quot;,
+    case
+      when isnan(cast(sum(&quot;unnamed_feature_2mh57b&quot;) as double))
+      or isinf(cast(sum(&quot;unnamed_feature_2mh57b&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with SUM(ORD[o_totalprice]) GROUP BY (ORD[o_month]). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;unnamed_feature_2mh57b&quot;) as double)
+    end as &quot;unnamed_feature_27ut41&quot;
+  from step_month__w4
+  group by
+    &quot;unnamed_feature_zzz3qk&quot;
+), cte_2__w4 as (
+  select
+    &quot;unnamed_feature_zzz3qk&quot;,
+    &quot;unnamed_feature_27ut41&quot;
+  from cte_2_aggregation__w4
+), cte_2_base_aggregation__w2 as (
+  select
+    &quot;unnamed_feature_zzz3qk&quot; as &quot;unnamed_feature_zzz3qk&quot;,
+    &quot;unnamed_feature_27ut41&quot; as &quot;unnamed_feature_27ut41&quot;
+  from cte_2__w4
+), cte_2__w0 as (
+  select
+    prev.&quot;month&quot; as &quot;month&quot;,
+    base_agg.&quot;unnamed_feature_27ut41&quot; as &quot;total&quot;
+  from step_month__w7 as prev
+  left join cte_2_base_aggregation__w2 as base_agg
+    on prev.&quot;month&quot; = base_agg.&quot;unnamed_feature_zzz3qk&quot;
+), step_month_d__w0 as (
+  select
+    &quot;month&quot; as &quot;month_d&quot;,
+    &quot;total&quot;
+  from cte_2__w0
+), step_via_lag__w0 as (
+  select
+    cast(lag(&quot;total&quot;, cast(1 as bigint)) over (order by &quot;month_d&quot; asc) as double) as &quot;via_lag&quot;,
+    &quot;month_d&quot;,
+    &quot;total&quot;
+  from step_month_d__w0
+), step_prev_month__w0 as (
+  select
+    cast(&quot;month_d&quot; + interval &#x27;-1&#x27; month as date) as &quot;prev_month&quot;,
+    &quot;month_d&quot;,
+    &quot;total&quot;,
+    &quot;via_lag&quot;
+  from step_via_lag__w0
+), keys_sql_overwrite__w2 as (
+  select
+    t2.&quot;month_d&quot; as &quot;month_d&quot;,
+    t2.&quot;via_lag&quot; as &quot;via_lag&quot;,
+    t2.&quot;xouter_total&quot; as &quot;xouter_total&quot;,
+    t2.&quot;month&quot; as &quot;month&quot;
+  from (
+    select
+      step_prev_month__w0.&quot;month_d&quot;,
+      step_prev_month__w0.&quot;via_lag&quot;,
+      step_prev_month__w0.&quot;total&quot; as &quot;xouter_total&quot;,
+      step_prev_month__w0.&quot;prev_month&quot; as &quot;month&quot;
+    from step_prev_month__w0
+  ) as t2
+), step_month__w2 as (
+  select
+    cast(&quot;month&quot; as date) as &quot;month&quot;,
+    cast(&quot;month_d&quot; as date) as &quot;month_d&quot;,
+    cast(&quot;via_lag&quot; as double) as &quot;via_lag&quot;,
+    cast(&quot;xouter_total&quot; as double) as &quot;xouter_total&quot;
+  from keys_sql_overwrite__w2
+), cte_2__w2 as (
+  select
+    prev.&quot;month&quot; as &quot;month&quot;,
+    prev.&quot;month_d&quot; as &quot;month_d&quot;,
+    prev.&quot;via_lag&quot; as &quot;via_lag&quot;,
+    prev.&quot;xouter_total&quot; as &quot;xouter_total&quot;,
+    base_agg.&quot;unnamed_feature_27ut41&quot; as &quot;total&quot;
+  from step_month__w2 as prev
+  left join cte_2_base_aggregation__w2 as base_agg
+    on prev.&quot;month&quot; = base_agg.&quot;unnamed_feature_zzz3qk&quot;
+), cte_6_base_related__w0 as (
+  select
+    &quot;month_d&quot; as &quot;month_d&quot;,
+    &quot;via_lag&quot; as &quot;via_lag&quot;,
+    &quot;xouter_total&quot; as &quot;xouter_total&quot;,
+    &quot;month&quot; as &quot;month&quot;,
+    &quot;total&quot; as &quot;total&quot;
+  from cte_2__w2
+), cte_6__w0 as (
+  select
+    cte_6_base_related__w0.&quot;month_d&quot; as &quot;month_d&quot;,
+    cte_6_base_related__w0.&quot;xouter_total&quot; as &quot;total&quot;,
+    cte_6_base_related__w0.&quot;via_lag&quot; as &quot;via_lag&quot;,
+    cte_6_base_related__w0.&quot;total&quot; as &quot;via_key&quot;
+  from cte_6_base_related__w0
+)
+select
+  &quot;month_d&quot; as &quot;month_d&quot;,
+  &quot;total&quot; as &quot;total&quot;,
+  &quot;via_key&quot; as &quot;via_key&quot;,
+  &quot;via_lag&quot; as &quot;via_lag&quot;
+from cte_6__w0
+order by
+  &quot;month_d&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

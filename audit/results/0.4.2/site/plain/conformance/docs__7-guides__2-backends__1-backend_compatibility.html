@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backend compatibility (docs/7-guides/2-backends/1-backend_compatibility.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/2-backends/1-backend_compatibility.slt</code></p><h1>Backend compatibility</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/backends/backend_compatibility">https://docs.featuremesh.com/docs/guides/backends/backend_compatibility</a>. 2 snippets.</p><ul><li><a href="#backends_portable_rewrite">backends_portable_rewrite</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#backends_typeof_vs_sqltypeof">backends_typeof_vs_sqltypeof</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="backends_portable_rewrite"><h2>backends_portable_rewrite</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/1-backend_compatibility.slt#001.backends_portable_rewrite</code>; tags: backend_compatibility, backend_particularities</p>
+<h3>FeatureQL</h3><pre>RETURN
+    iso := TO_ISO8601(DATE &#x27;2024-03-15&#x27;),
+    ts := FROM_ISO8601_TIMESTAMP(&#x27;2024-03-15T10:30:00&#x27;),
+    name := JSON_EXTRACT_SCALAR(
+        JSON_PARSE(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;),
+        &#x27;$.name&#x27;
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>ISO <span class=muted>VARCHAR</span></th><th>TS <span class=muted>TIMESTAMP</span></th><th>NAME <span class=muted>VARCHAR</span></th></tr><tr><td>2024-03-15T00:00:00</td><td>2024-03-15T10:30:00</td><td>Alice</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_iso__w0 AS (
+  SELECT
+    REGEXP_REPLACE(STRFTIME(CAST(&#x27;2024-03-15&#x27; AS DATE), &#x27;%Y-%m-%dT%H:%M:%S.%f&#x27;), &#x27;\.?0+$&#x27;, &#x27;&#x27;, &#x27;g&#x27;) AS &quot;ISO&quot;,
+    CASE
+      WHEN JSON_TYPE(CAST(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; AS JSON) -&gt; &#x27;$.name&#x27;) IN (&#x27;OBJECT&#x27;, &#x27;ARRAY&#x27;)
+      THEN NULL
+      ELSE CAST(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; AS JSON) -&gt;&gt; &#x27;$.name&#x27;
+    END AS &quot;NAME&quot;,
+    CASE
+      WHEN REGEXP_MATCHES(&#x27;2024-03-15T10:30:00&#x27;, &#x27;(?:Z|[+-][0-9]{2}:?[0-9]{2})\s*$&#x27;)
+      THEN CAST(&#x27;2024-03-15T10:30:00&#x27; AS TIMESTAMPTZ) AT TIME ZONE &#x27;UTC&#x27;
+      ELSE CAST(&#x27;2024-03-15T10:30:00&#x27; AS TIMESTAMP)
+    END AS &quot;TS&quot;
+)
+SELECT
+  &quot;ISO&quot; AS &quot;ISO&quot;,
+  &quot;TS&quot; AS &quot;TS&quot;,
+  &quot;NAME&quot; AS &quot;NAME&quot;
+FROM step_iso__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_iso__w0 AS (
+  SELECT
+    TO_CHAR(CAST(&#x27;2024-03-15&#x27; AS DATE), &#x27;YYYY-MM-DD&quot;T00:00:00&quot;&#x27;) AS &quot;ISO&quot;,
+    CASE
+      WHEN JSONB_TYPEOF(
+        JSONB_PATH_QUERY_FIRST(
+          CAST(CAST(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; AS JSON) AS JSONB),
+          CAST(&#x27;$.name&#x27; AS JSONPATH)
+        )
+      ) IN (&#x27;object&#x27;, &#x27;array&#x27;)
+      THEN NULL
+      ELSE JSONB_PATH_QUERY_FIRST(
+        CAST(CAST(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; AS JSON) AS JSONB),
+        CAST(&#x27;$.name&#x27; AS JSONPATH)
+      ) #&gt;&gt; &#x27;{}&#x27;
+    END AS &quot;NAME&quot;,
+    CASE
+      WHEN &#x27;2024-03-15T10:30:00&#x27; ~ &#x27;(Z|[+-][0-9]{2}:?[0-9]{2})\s*$&#x27;
+      THEN CAST(&#x27;2024-03-15T10:30:00&#x27; AS TIMESTAMPTZ) AT TIME ZONE &#x27;UTC&#x27;
+      ELSE CAST(&#x27;2024-03-15T10:30:00&#x27; AS TIMESTAMP)
+    END AS &quot;TS&quot;
+)
+SELECT
+  &quot;ISO&quot; AS &quot;ISO&quot;,
+  &quot;TS&quot; AS &quot;TS&quot;,
+  &quot;NAME&quot; AS &quot;NAME&quot;
+FROM step_iso__w0</pre>
+<p>Trino:</p><pre>WITH step_iso__w0 AS (
+  SELECT
+    REGEXP_REPLACE(
+      REGEXP_REPLACE(
+        DATE_FORMAT(CAST(CAST(&#x27;2024-03-15&#x27; AS DATE) AS TIMESTAMP), &#x27;%Y-%m-%dT%H:%i:%s.%f&#x27;),
+        &#x27;(\.\d*?)0+$&#x27;,
+        &#x27;$1&#x27;
+      ),
+      &#x27;\.$&#x27;,
+      &#x27;&#x27;
+    ) AS &quot;ISO&quot;,
+    JSON_EXTRACT_SCALAR(JSON_PARSE(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;), &#x27;$.name&#x27;) AS &quot;NAME&quot;,
+    CASE
+      WHEN REGEXP_LIKE(REPLACE(&#x27;2024-03-15T10:30:00&#x27;, &#x27; &#x27;, &#x27;T&#x27;), &#x27;(?:Z|[+-][0-9]{2}:?[0-9]{2})\s*$&#x27;)
+      THEN CAST(AT_TIMEZONE(FROM_ISO8601_TIMESTAMP(REPLACE(&#x27;2024-03-15T10:30:00&#x27;, &#x27; &#x27;, &#x27;T&#x27;)), &#x27;UTC&#x27;) AS TIMESTAMP)
+      ELSE CAST(FROM_ISO8601_TIMESTAMP(REPLACE(&#x27;2024-03-15T10:30:00&#x27;, &#x27; &#x27;, &#x27;T&#x27;)) AS TIMESTAMP)
+    END AS &quot;TS&quot;
+)
+SELECT
+  &quot;ISO&quot; AS &quot;ISO&quot;,
+  &quot;TS&quot; AS &quot;TS&quot;,
+  &quot;NAME&quot; AS &quot;NAME&quot;
+FROM step_iso__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_iso__w0 AS (
+  SELECT
+    REGEXP_REPLACE(
+      formatDateTime(CAST(&#x27;2024-03-15&#x27; AS Nullable(Date32)), &#x27;%Y-%m-%dT%H:%i:%S.%f&#x27;),
+      &#x27;\\.?0+$&#x27;,
+      &#x27;&#x27;
+    ) AS &quot;ISO&quot;,
+    CASE
+      WHEN JSON_QUERY(
+        CASE
+          WHEN (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+          AND NOT (
+            (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+            AND isValidJSON(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) = 1
+          )
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(String)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(String)&#x27;))
+          END
+          ELSE &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+        END,
+        &#x27;$.name&#x27;
+      ) = &#x27;&#x27;
+      OR SUBSTRING(
+        JSON_QUERY(
+          CASE
+            WHEN (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+            AND NOT (
+              (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+              AND isValidJSON(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) = 1
+            )
+            THEN CASE
+              WHEN throwIf(
+                4,
+                &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(String)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(String)&#x27;))
+            END
+            ELSE &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+          END,
+          &#x27;$.name&#x27;
+        ),
+        2,
+        1
+      ) IN (&#x27;{&#x27;, &#x27;[&#x27;)
+      OR SUBSTRING(
+        JSON_QUERY(
+          CASE
+            WHEN (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+            AND NOT (
+              (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+              AND isValidJSON(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) = 1
+            )
+            THEN CASE
+              WHEN throwIf(
+                3,
+                &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(String)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(String)&#x27;))
+            END
+            ELSE &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+          END,
+          &#x27;$.name&#x27;
+        ),
+        2,
+        4
+      ) = &#x27;null&#x27;
+      THEN NULL
+      ELSE JSON_VALUE(
+        CASE
+          WHEN (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+          AND NOT (
+            (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; IS NOT NULL)
+            AND isValidJSON(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) = 1
+          )
+          THEN CASE
+            WHEN throwIf(
+              1,
+              &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(String)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(String)&#x27;))
+          END
+          ELSE &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+        END,
+        &#x27;$.name&#x27;
+      )
+    END AS &quot;NAME&quot;,
+    CAST(parseDateTime64BestEffortOrNull(&#x27;2024-03-15T10:30:00&#x27;, 6, &#x27;UTC&#x27;) AS Nullable(DateTime64(3))) AS &quot;TS&quot;
+)
+SELECT
+  &quot;ISO&quot; AS &quot;ISO&quot;,
+  &quot;TS&quot; AS &quot;TS&quot;,
+  &quot;NAME&quot; AS &quot;NAME&quot;
+FROM step_iso__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_iso__w0 as (
+  select
+    regexp_replace(
+      to_char(cast(&#x27;2024-03-15&#x27; as date), &#x27;%Y-%m-%dT%H:%M:%S%.f&#x27;),
+      &#x27;(\.[0-9]*[1-9])0+$&#x27;,
+      &#x27;\1&#x27;,
+      &#x27;g&#x27;
+    ) as &quot;iso&quot;,
+    case
+      when json_get_json(
+        case
+          when (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; is not null)
+          and not (
+            (json_get_json(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) is not null)
+          )
+          then cast(featuremesh_raise(
+            &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          ) as varchar)
+          else &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+        end,
+        &#x27;name&#x27;
+      ) like &#x27;{%&#x27;
+      or json_get_json(
+        case
+          when (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; is not null)
+          and not (
+            (json_get_json(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) is not null)
+          )
+          then cast(featuremesh_raise(
+            &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          ) as varchar)
+          else &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+        end,
+        &#x27;name&#x27;
+      ) like &#x27;[%&#x27;
+      then null
+      else json_as_text(
+        case
+          when (&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27; is not null)
+          and not (
+            (json_get_json(&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;) is not null)
+          )
+          then cast(featuremesh_raise(
+            &#x27;JSON-PARSE-INVALID: JSON_PARSE() requires valid JSON text at runtime when computing the unnamed feature defined with JSON_PARSE(&#x27;&#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;&#x27;). Please check your data or adapt the definition.&#x27;
+          ) as varchar)
+          else &#x27;{&quot;name&quot;:&quot;Alice&quot;,&quot;age&quot;:30}&#x27;
+        end,
+        &#x27;name&#x27;
+      )
+    end as &quot;name&quot;,
+    to_timestamp(&#x27;2024-03-15T10:30:00&#x27;) as &quot;ts&quot;
+)
+select
+  &quot;iso&quot; as &quot;iso&quot;,
+  &quot;ts&quot; as &quot;ts&quot;,
+  &quot;name&quot; as &quot;name&quot;
+from step_iso__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="backends_typeof_vs_sqltypeof"><h2>backends_typeof_vs_sqltypeof</h2>
+<p class=muted>Id <code>docs/7-guides/2-backends/1-backend_compatibility.slt#002.backends_typeof_vs_sqltypeof</code>; tags: backend_compatibility, backend_particularities</p>
+<h3>FeatureQL</h3><pre>RETURN
+    FQL := TYPEOF(1),
+    SQL := SQLTYPEOF(1)
+;</pre>
+<h3>Expected result</h3><table><tr><th>FQL <span class=muted>VARCHAR</span></th><th>SQL <span class=muted>VARCHAR</span></th></tr><tr><td>{% set names = {&quot;duckdb&quot;: &quot;BIGINT&quot;, &quot;trino&quot;: &quot;BIGINT&quot;, &quot;postgres&quot;: &quot;bigint&quot;, &quot;clickhouse&quot;: &quot;Nullable(Int64)&quot;, &quot;bigquery&quot;: &quot;INT64&quot;, &quot;snowflake&quot;: &quot;INTEGER&quot;, &quot;databricks&quot;: &quot;bigint&quot;, &quot;serving&quot;: &quot;Int64&quot;} -%}</td></tr><tr><td>BIGINT</td><td>{{ names.get(backend, &quot;BIGINT&quot;) }}</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE SQLTYPEOF()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_fql__w0 AS (
+  SELECT
+    &#x27;BIGINT&#x27; AS &quot;FQL&quot;,
+    TYPEOF((
+      CAST(1 AS BIGINT)
+    )) AS &quot;SQL&quot;
+)
+SELECT
+  &quot;FQL&quot; AS &quot;FQL&quot;,
+  &quot;SQL&quot; AS &quot;SQL&quot;
+FROM step_fql__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_fql__w0 AS (
+  SELECT
+    CAST(&#x27;BIGINT&#x27; AS VARCHAR) AS &quot;FQL&quot;,
+    CAST(PG_TYPEOF((
+      CAST(1 AS BIGINT)
+    )) AS TEXT) AS &quot;SQL&quot;
+)
+SELECT
+  &quot;FQL&quot; AS &quot;FQL&quot;,
+  &quot;SQL&quot; AS &quot;SQL&quot;
+FROM step_fql__w0</pre>
+<p>Trino:</p><pre>WITH step_fql__w0 AS (
+  SELECT
+    &#x27;BIGINT&#x27; AS &quot;FQL&quot;,
+    UPPER(TYPEOF((
+      CAST(1 AS BIGINT)
+    ))) AS &quot;SQL&quot;
+)
+SELECT
+  &quot;FQL&quot; AS &quot;FQL&quot;,
+  &quot;SQL&quot; AS &quot;SQL&quot;
+FROM step_fql__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_fql__w0 AS (
+  SELECT
+    &#x27;BIGINT&#x27; AS &quot;FQL&quot;,
+    toTypeName((
+      CAST(1 AS Nullable(Int64))
+    )) AS &quot;SQL&quot;
+)
+SELECT
+  &quot;FQL&quot; AS &quot;FQL&quot;,
+  &quot;SQL&quot; AS &quot;SQL&quot;
+FROM step_fql__w0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_fql__w0 as (
+  select
+    &#x27;BIGINT&#x27; as &quot;fql&quot;,
+    typeof((
+      cast(1 as bigint)
+    )) as &quot;sql&quot;
+)
+select
+  &quot;fql&quot; as &quot;fql&quot;,
+  &quot;sql&quot; as &quot;sql&quot;
+from step_fql__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

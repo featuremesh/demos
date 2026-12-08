@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Degenerate dimension (llms/5-cross_entity_patterns/degenerate_dimension.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/degenerate_dimension.slt</code></p><h1>Degenerate dimension</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/degenerate_dimension.md">https://docs.featuremesh.com/llms/degenerate_dimension.md</a>. 1 snippets.</p><ul><li><a href="#help_degenerate_dimension">help_degenerate_dimension</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_degenerate_dimension"><h2>help_degenerate_dimension</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/degenerate_dimension.slt#001.help_degenerate_dimension</code>; tags: degenerate_dimension, fact_only_id, no_dimension_table</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    invoices := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    fct_orders := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        invoice_id BIGINT#invoices,
+        amount DOUBLE
+        FROM CSV(
+            order_id,invoice_id,amount
+            1,5000,10.0
+            2,5000,20.0
+            3,5001,30.0
+        )
+    ),
+    -- the invoice id is its own entity but has no dimension table; read it off the fact
+    invoice_id := fct_orders[invoice_id],
+    order_amount := fct_orders[amount]
+RETURN
+    order_id,
+    invoice_id,
+    order_amount
+FOR
+    order_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY order_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>ORDER_ID <span class=muted>BIGINT</span></th><th>INVOICE_ID <span class=muted>BIGINT</span></th><th>ORDER_AMOUNT <span class=muted>DATE</span></th></tr><tr><td>1</td><td>5000</td><td>10</td></tr><tr><td>2</td><td>5000</td><td>20</td></tr><tr><td>3</td><td>5001</td><td>30</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;invoice_id&quot; AS &quot;final_row__invoice_id&quot;,
+    CASE WHEN &quot;amount&quot; - &quot;amount&quot; = 0 THEN &quot;amount&quot; END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;INVOICE_ID&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;5000&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;5000&#x27;, &#x27;20.0&#x27;),
+      (&#x27;3&#x27;, &#x27;5001&#x27;, &#x27;30.0&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;INVOICE_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_3y96md33__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), step_invoice_id__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__invoice_id&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS &quot;ORDER_AMOUNT&quot;,
+    CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_3y96md33__w2
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS &quot;source_FCT_ORDERS_QUERY&quot;
+    ON &quot;source_FCT_ORDERS_QUERY&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+  &quot;INVOICE_ID&quot; AS &quot;INVOICE_ID&quot;,
+  &quot;ORDER_AMOUNT&quot; AS &quot;ORDER_AMOUNT&quot;
+FROM step_invoice_id__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;INVOICE_ID&quot; AS &quot;final_row__invoice_id&quot;,
+    CASE
+      WHEN &quot;AMOUNT&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;AMOUNT&quot;
+    END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;INVOICE_ID&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;5000&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;5000&#x27;, &#x27;20.0&#x27;),
+      (&#x27;3&#x27;, &#x27;5001&#x27;, &#x27;30.0&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;INVOICE_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_3y96md33__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;ORDER_ID&quot;)
+), step_invoice_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__invoice_id&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE PRECISION) AS &quot;ORDER_AMOUNT&quot;,
+    CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_3y96md33__w2
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS &quot;source_FCT_ORDERS_QUERY&quot;
+    ON &quot;source_FCT_ORDERS_QUERY&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+  &quot;INVOICE_ID&quot; AS &quot;INVOICE_ID&quot;,
+  &quot;ORDER_AMOUNT&quot; AS &quot;ORDER_AMOUNT&quot;
+FROM step_invoice_id__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;invoice_id&quot; AS &quot;final_row__invoice_id&quot;,
+    CASE WHEN IS_NAN(&quot;amount&quot;) OR IS_INFINITE(&quot;amount&quot;) THEN NULL ELSE &quot;amount&quot; END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;INVOICE_ID&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;5000&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;5000&#x27;, &#x27;20.0&#x27;),
+      (&#x27;3&#x27;, &#x27;5001&#x27;, &#x27;30.0&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;INVOICE_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_3y96md33__w2 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), step_invoice_id__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__invoice_id&quot; AS BIGINT) AS &quot;INVOICE_ID&quot;,
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS DOUBLE) AS &quot;ORDER_AMOUNT&quot;,
+    CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_3y96md33__w2
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS &quot;source_FCT_ORDERS_QUERY&quot;
+    ON &quot;source_FCT_ORDERS_QUERY&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_3y96md33__w2.&quot;ORDER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+  &quot;INVOICE_ID&quot; AS &quot;INVOICE_ID&quot;,
+  &quot;ORDER_AMOUNT&quot; AS &quot;ORDER_AMOUNT&quot;
+FROM step_invoice_id__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;INVOICE_ID&quot;) AS &quot;final_row__invoice_id&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;INVOICE_ID&quot; AS Nullable(Int64)) AS &quot;INVOICE_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;INVOICE_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;5000&#x27;, &#x27;10.0&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;5000&#x27;, &#x27;20.0&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;5001&#x27;, &#x27;30.0&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_invoice_id__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__invoice_id&quot; AS Nullable(Int64)) AS &quot;INVOICE_ID&quot;,
+    CAST(&quot;source_FCT_ORDERS_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Float64)) AS &quot;ORDER_AMOUNT&quot;,
+    CAST(t.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_FCT_ORDERS_QUERY__w1&quot; AS &quot;source_FCT_ORDERS_QUERY&quot;
+    ON &quot;source_FCT_ORDERS_QUERY&quot;.&quot;ORDER_ID&quot; = CAST(t.&quot;ORDER_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+  &quot;INVOICE_ID&quot; AS &quot;INVOICE_ID&quot;,
+  &quot;ORDER_AMOUNT&quot; AS &quot;ORDER_AMOUNT&quot;
+FROM step_invoice_id__w0
+ORDER BY
+  &quot;ORDER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fct_orders_query__w1&quot; as (
+  select
+    *,
+    &quot;invoice_id&quot; as &quot;final_row__invoice_id&quot;,
+    case when isnan(&quot;amount&quot;) or isinf(&quot;amount&quot;) then null else &quot;amount&quot; end as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;invoice_id&quot; as bigint) as &quot;invoice_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;5000&#x27;, &#x27;10.0&#x27;),
+      (&#x27;2&#x27;, &#x27;5000&#x27;, &#x27;20.0&#x27;),
+      (&#x27;3&#x27;, &#x27;5001&#x27;, &#x27;30.0&#x27;)) as _source(&quot;order_id&quot;, &quot;invoice_id&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), keys_unnamed_3y96md33__w2 as (
+  select
+    &quot;order_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;order_id&quot;
+  ) as t
+), step_order_id__w2 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from keys_unnamed_3y96md33__w2
+), source_external_with_bindings_t2dhys7m__w0 as (
+  select
+    &quot;source_unnamed_3y96md33&quot;.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_fct_orders_query&quot;.&quot;final_row__invoice_id&quot; as &quot;invoice_id&quot;,
+    &quot;source_fct_orders_query&quot;.&quot;final_row__amount&quot; as &quot;order_amount&quot;
+  from (
+    select
+      &quot;order_id&quot; as &quot;order_id&quot;
+    from step_order_id__w2
+  ) as &quot;source_unnamed_3y96md33&quot;
+  left join &quot;_fm_isolated_fct_orders_query__w1&quot; as &quot;source_fct_orders_query&quot;
+    on &quot;source_fct_orders_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_3y96md33&quot;.&quot;order_id&quot;
+), step_invoice_id__w0 as (
+  select
+    cast(&quot;invoice_id&quot; as bigint) as &quot;invoice_id&quot;,
+    cast(&quot;order_amount&quot; as double) as &quot;order_amount&quot;,
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from source_external_with_bindings_t2dhys7m__w0
+)
+select
+  &quot;order_id&quot; as &quot;order_id&quot;,
+  &quot;invoice_id&quot; as &quot;invoice_id&quot;,
+  &quot;order_amount&quot; as &quot;order_amount&quot;
+from step_invoice_id__w0
+order by
+  &quot;order_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic modeling (llms/12-semantic_modeling/semantic_modeling.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Semantic modeling · <code>llms/12-semantic_modeling/semantic_modeling.slt</code></p><h1>Semantic modeling</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/semantic_modeling.md">https://docs.featuremesh.com/llms/semantic_modeling.md</a>. 2 snippets.</p><ul><li><a href="#help_semantic_modeling_axes">help_semantic_modeling_axes</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_semantic_profile_explain">help_semantic_profile_explain</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_semantic_modeling_axes"><h2>help_semantic_modeling_axes</h2>
+<p class=muted>Id <code>llms/12-semantic_modeling/semantic_modeling.slt#001.help_semantic_modeling_axes</code>; tags: semantic_modeling, entity_annotations, feature_units, per_aggregation, metric_additivity</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ENTITY(),
+    days := ENTITY(),
+    items := ENTITY(),
+    order_day_key := INPUT(ROW&lt;order_id BIGINT#orders, day_id DATE#days&gt;),
+    order_id := INPUT(BIGINT#orders),
+    facts := INLINE_COLUMNS(
+        order_day_key ROW(order_id BIGINT#orders, day_id DATE#days) BIND TO order_day_key,
+        order_total BIGINT@CURRENCY.USD_CENT DETERMINED BY (ORDER_ID),
+        daily_stock BIGINT@ITEMS NOT ADDITIVE ACROSS (ORDER_DAY_KEY[DAY_ID])
+        FROM JSON([
+            {
+                &quot;order_day_key&quot;: {&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;},
+                &quot;order_total&quot;: 3000,
+                &quot;daily_stock&quot;: 10
+            },
+            {
+                &quot;order_day_key&quot;: {&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;},
+                &quot;order_total&quot;: 3000,
+                &quot;daily_stock&quot;: 12
+            },
+            {
+                &quot;order_day_key&quot;: {&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;},
+                &quot;order_total&quot;: 2000,
+                &quot;daily_stock&quot;: 5
+            }
+        ])
+    ),
+    day_id := order_day_key[day_id],
+    order_total := facts[order_total],
+    daily_stock := facts[daily_stock]
+RETURN
+    booked_revenue := SUM(order_total) PER order_id,
+    latest_stock := MAX_BY(daily_stock, day_id)
+FOR
+    (order_day_key, order_id) := BIND_COLUMNS(
+        order_day_key,
+        order_id
+        FROM JSON([
+        {&quot;order_day_key&quot;: {&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;}, &quot;order_id&quot;: 10},
+        {&quot;order_day_key&quot;: {&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;}, &quot;order_id&quot;: 10},
+        {&quot;order_day_key&quot;: {&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;}, &quot;order_id&quot;: 20}
+    ])
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>BOOKED_REVENUE <span class=muted>BIGINT</span></th><th>LATEST_STOCK <span class=muted>BIGINT</span></th></tr><tr><td>5000</td><td>5</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE_2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_total&quot; AS &quot;final_row__order_total&quot;,
+    &quot;daily_stock&quot; AS &quot;final_row__daily_stock&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;,
+      CAST(&quot;DAILY_STOCK&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;
+    FROM (VALUES
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;}&#x27;, &#x27;3000&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;}&#x27;, &#x27;3000&#x27;, &#x27;12&#x27;),
+      (&#x27;{&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;}&#x27;, &#x27;2000&#x27;, &#x27;5&#x27;)) AS _source_2(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_TOTAL&quot;, &quot;DAILY_STOCK&quot;)
+  ) AS _wrapped
+), step_daily_stock__w0 AS (
+  SELECT
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__daily_stock&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;,
+    CAST(t2.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+    CAST(t2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__order_total&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM (VALUES
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;}&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;}&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;}&#x27;, &#x27;20&#x27;)) AS _source_1(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_ID&quot;)
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS &quot;source_FACTS_QUERY&quot;
+    ON CASE
+      WHEN CAST(&quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) IS NULL
+      OR CAST(t2.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        CAST(&quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)).&quot;order_id&quot; IS NULL
+        OR CAST(&quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)).&quot;day_id&quot; IS NULL
+      )
+      OR (
+        CAST(t2.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)).&quot;order_id&quot; IS NULL
+        OR CAST(t2.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)).&quot;day_id&quot; IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(&quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE)) = CAST(t2.&quot;ORDER_DAY_KEY&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;day_id&quot; DATE))
+    END
+), step_unnamed_per_rn_yzf2hjca__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS BIGINT) AS &quot;UNNAMED_PER_RN_YZF2HJCA&quot;,
+    &quot;DAILY_STOCK&quot;,
+    &quot;ORDER_DAY_KEY&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;
+  FROM step_daily_stock__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      TRY_CAST(SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+        (
+          (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+        )) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+          )) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature BOOKED_REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    CAST(ARG_MAX_NULL(&quot;DAILY_STOCK&quot;, CAST(&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot; AS DATE)) AS BIGINT) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM step_unnamed_per_rn_yzf2hjca__w0
+), CTE_3__w0 AS (
+  SELECT
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3_aggregation__w0
+), step_booked_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS BIGINT) AS &quot;BOOKED_REVENUE&quot;,
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS BIGINT) AS &quot;LATEST_STOCK&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;BOOKED_REVENUE&quot; AS &quot;BOOKED_REVENUE&quot;,
+  &quot;LATEST_STOCK&quot; AS &quot;LATEST_STOCK&quot;
+FROM step_booked_revenue__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ORDER_TOTAL&quot; AS &quot;final_row__order_total&quot;,
+    &quot;DAILY_STOCK&quot; AS &quot;final_row__daily_stock&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_DAY_KEY&quot; AS JSONB) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;,
+      CAST(&quot;DAILY_STOCK&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;
+    FROM (VALUES
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-01&#x27; AS DATE)),
+        &#x27;3000&#x27;,
+        &#x27;10&#x27;
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-02&#x27; AS DATE)),
+        &#x27;3000&#x27;,
+        &#x27;12&#x27;
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;20&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-03&#x27; AS DATE)),
+        &#x27;2000&#x27;,
+        &#x27;5&#x27;
+      )) AS _source_2(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_TOTAL&quot;, &quot;DAILY_STOCK&quot;)
+  ) AS _wrapped
+), step_daily_stock__w0 AS (
+  SELECT
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__daily_stock&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;,
+    CAST(t2.&quot;ORDER_DAY_KEY&quot; AS JSONB) AS &quot;ORDER_DAY_KEY&quot;,
+    CAST(t2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__order_total&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_DAY_KEY&quot; AS JSONB) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM (VALUES
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-01&#x27; AS DATE)),
+        &#x27;10&#x27;
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-02&#x27; AS DATE)),
+        &#x27;10&#x27;
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(&#x27;20&#x27; AS BIGINT), &#x27;day_id&#x27;, CAST(&#x27;2026-01-03&#x27; AS DATE)),
+        &#x27;20&#x27;
+      )) AS _source_1(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_ID&quot;)
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS &quot;source_FACTS_QUERY&quot;
+    ON CASE
+      WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; IS NULL OR t2.&quot;ORDER_DAY_KEY&quot; IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; -&gt;&gt; &#x27;order_id&#x27; IS NULL
+        OR &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; -&gt;&gt; &#x27;day_id&#x27; IS NULL
+      )
+      OR (
+        t2.&quot;ORDER_DAY_KEY&quot; -&gt;&gt; &#x27;order_id&#x27; IS NULL
+        OR t2.&quot;ORDER_DAY_KEY&quot; -&gt;&gt; &#x27;day_id&#x27; IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; = t2.&quot;ORDER_DAY_KEY&quot;
+    END
+), step_unnamed_per_rn_yzf2hjca__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_YZF2HJCA&quot;,
+    &quot;DAILY_STOCK&quot;,
+    &quot;ORDER_DAY_KEY&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;
+  FROM step_daily_stock__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+          )) &gt;= -9223372036854775808
+        AND SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+          )) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature BOOKED_REVENUE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+          ))
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    CAST((
+      ARRAY_AGG(
+        &quot;DAILY_STOCK&quot; ORDER BY CAST(&quot;ORDER_DAY_KEY&quot; -&gt;&gt; &#x27;day_id&#x27; AS DATE) DESC NULLS LAST
+      )
+    )[1] AS BIGINT) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM step_unnamed_per_rn_yzf2hjca__w0
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3_aggregation__w0
+), step_booked_revenue__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS BIGINT) AS &quot;BOOKED_REVENUE&quot;,
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS BIGINT) AS &quot;LATEST_STOCK&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;BOOKED_REVENUE&quot; AS &quot;BOOKED_REVENUE&quot;,
+  &quot;LATEST_STOCK&quot; AS &quot;LATEST_STOCK&quot;
+FROM step_booked_revenue__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_total&quot; AS &quot;final_row__order_total&quot;,
+    &quot;daily_stock&quot; AS &quot;final_row__daily_stock&quot;
+  FROM (
+    SELECT
+      CAST(ROW(
+        CAST(JSON_EXTRACT_SCALAR(JSON_PARSE(&quot;ORDER_DAY_KEY&quot;), &#x27;$.order_id&#x27;) AS BIGINT),
+        CAST(SUBSTR(
+          REPLACE(JSON_EXTRACT_SCALAR(JSON_PARSE(&quot;ORDER_DAY_KEY&quot;), &#x27;$.day_id&#x27;), &#x27;T&#x27;, &#x27; &#x27;),
+          1,
+          10
+        ) AS DATE)
+      ) AS ROW(order_id BIGINT, day_id DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;,
+      CAST(&quot;DAILY_STOCK&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;
+    FROM (VALUES
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;}&#x27;, &#x27;3000&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;}&#x27;, &#x27;3000&#x27;, &#x27;12&#x27;),
+      (&#x27;{&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;}&#x27;, &#x27;2000&#x27;, &#x27;5&#x27;)) AS _source_2(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_TOTAL&quot;, &quot;DAILY_STOCK&quot;)
+  ) AS _wrapped
+), step_daily_stock__w0 AS (
+  SELECT
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__daily_stock&quot; AS BIGINT) AS &quot;DAILY_STOCK&quot;,
+    CAST(t2.&quot;ORDER_DAY_KEY&quot; AS ROW(order_id BIGINT, day_id DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+    CAST(t2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__order_total&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+  FROM (
+    SELECT
+      CAST(ROW(
+        CAST(JSON_EXTRACT_SCALAR(JSON_PARSE(&quot;ORDER_DAY_KEY&quot;), &#x27;$.order_id&#x27;) AS BIGINT),
+        CAST(SUBSTR(
+          REPLACE(JSON_EXTRACT_SCALAR(JSON_PARSE(&quot;ORDER_DAY_KEY&quot;), &#x27;$.day_id&#x27;), &#x27;T&#x27;, &#x27; &#x27;),
+          1,
+          10
+        ) AS DATE)
+      ) AS ROW(order_id BIGINT, day_id DATE)) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM (VALUES
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-01&quot;}&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 10, &quot;day_id&quot;: &quot;2026-01-02&quot;}&#x27;, &#x27;10&#x27;),
+      (&#x27;{&quot;order_id&quot;: 20, &quot;day_id&quot;: &quot;2026-01-03&quot;}&#x27;, &#x27;20&#x27;)) AS _source_1(&quot;ORDER_DAY_KEY&quot;, &quot;ORDER_ID&quot;)
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS &quot;source_FACTS_QUERY&quot;
+    ON CASE
+      WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot; IS NULL OR t2.&quot;ORDER_DAY_KEY&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id IS NULL
+          OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot; IS NULL
+          THEN NULL
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot;
+          THEN -1
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot;
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id IS NULL
+            OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN -1
+            WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id IS NULL
+          OR t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot; IS NULL
+          THEN NULL
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id &lt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot;
+          THEN -1
+          WHEN &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id &gt; t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot;
+          THEN 1
+          ELSE 0
+        END
+      END
+    END = 0
+), step_unnamed_per_rn_yzf2hjca__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_YZF2HJCA&quot;,
+    &quot;DAILY_STOCK&quot;,
+    &quot;ORDER_DAY_KEY&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;
+  FROM step_daily_stock__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature BOOKED_REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+              )) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+              )) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS BIGINT)
+            ))
+        END AS BIGINT)
+      END,
+      CAST(MAX_BY(&quot;DAILY_STOCK&quot;, CAST(&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot; AS DATE)) AS BIGINT)
+    ) AS ROW(feature_or_field_wjkdgftk BIGINT, feature_or_field_3189hbwr BIGINT)) AS &quot;AGGREGATE_THA2H1DY&quot;
+  FROM step_unnamed_per_rn_yzf2hjca__w0
+), CTE_3__w0 AS (
+  SELECT
+    &quot;AGGREGATE_THA2H1DY&quot;
+  FROM CTE_3_aggregation__w0
+), step_booked_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_wjkdgftk&quot; AS BIGINT) AS &quot;BOOKED_REVENUE&quot;,
+    CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_3189hbwr&quot; AS BIGINT) AS &quot;LATEST_STOCK&quot;,
+    &quot;AGGREGATE_THA2H1DY&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;BOOKED_REVENUE&quot; AS &quot;BOOKED_REVENUE&quot;,
+  &quot;LATEST_STOCK&quot; AS &quot;LATEST_STOCK&quot;
+FROM step_booked_revenue__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ORDER_TOTAL&quot;) AS &quot;final_row__order_total&quot;,
+    toNullable(&quot;DAILY_STOCK&quot;) AS &quot;final_row__daily_stock&quot;
+  FROM (
+    SELECT
+      CAST(CAST(_source_2.&quot;ORDER_DAY_KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(&quot;order_id&quot; Nullable(Int64), &quot;day_id&quot; Nullable(Date32)))) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(_source_2.&quot;ORDER_TOTAL&quot; AS Nullable(Int64)) AS &quot;ORDER_TOTAL&quot;,
+      CAST(_source_2.&quot;DAILY_STOCK&quot; AS Nullable(Int64)) AS &quot;DAILY_STOCK&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_DAY_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ORDER_TOTAL&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAILY_STOCK&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;10&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-01&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;3000&#x27;,
+                &#x27;10&#x27;
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;10&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-02&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;3000&#x27;,
+                &#x27;12&#x27;
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;20&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-03&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;2000&#x27;,
+                &#x27;5&#x27;
+              )
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped
+), step_daily_stock__w0 AS (
+  SELECT
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__daily_stock&quot; AS Nullable(Int64)) AS &quot;DAILY_STOCK&quot;,
+    CAST(CAST(t2.&quot;ORDER_DAY_KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))) AS &quot;ORDER_DAY_KEY&quot;,
+    CAST(t2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_FACTS_QUERY&quot;.&quot;final_row__order_total&quot; AS Nullable(Int64)) AS &quot;ORDER_TOTAL&quot;
+  FROM (
+    SELECT
+      CAST(CAST(_source_1.&quot;ORDER_DAY_KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(&quot;order_id&quot; Nullable(Int64), &quot;day_id&quot; Nullable(Date32)))) AS &quot;ORDER_DAY_KEY&quot;,
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_DAY_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ORDER_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;10&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-01&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;10&#x27;
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;10&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-02&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;10&#x27;
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;20&#x27; AS Nullable(Int64)), CAST(&#x27;2026-01-03&#x27; AS Nullable(Date32))) AS Nullable(Tuple(Nullable(Int64), Nullable(Date32)))) AS Nullable(Tuple(order_id Nullable(Int64), day_id Nullable(Date32)))),
+                &#x27;20&#x27;
+              )
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_FACTS_QUERY__w1&quot; AS &quot;source_FACTS_QUERY&quot;
+    ON &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.order_id = t2.&quot;ORDER_DAY_KEY&quot;.&quot;order_id&quot;
+    AND &quot;source_FACTS_QUERY&quot;.&quot;ORDER_DAY_KEY&quot;.day_id = t2.&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot;
+), step_unnamed_per_rn_yzf2hjca__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_YZF2HJCA&quot;,
+    &quot;DAILY_STOCK&quot;,
+    &quot;ORDER_DAY_KEY&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;
+  FROM step_daily_stock__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS Nullable(Int64))
+          )) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS Nullable(Int64))
+          )) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature BOOKED_REVENUE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS Nullable(Int64))
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS Nullable(Int64))
+            )) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_YZF2HJCA&quot; = CAST(1 AS Nullable(Int64))
+          )) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    CAST(tupleElement(
+      argMax(tuple(&quot;DAILY_STOCK&quot;), CAST(&quot;ORDER_DAY_KEY&quot;.&quot;day_id&quot; AS Nullable(Date32))),
+      1
+    ) AS Nullable(Int64)) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM step_unnamed_per_rn_yzf2hjca__w0
+), CTE_3__w0 AS (
+  SELECT
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3_aggregation__w0
+), step_booked_revenue__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS Nullable(Int64)) AS &quot;BOOKED_REVENUE&quot;,
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS Nullable(Int64)) AS &quot;LATEST_STOCK&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_wjkdgftk&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_3189hbwr&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;BOOKED_REVENUE&quot; AS &quot;BOOKED_REVENUE&quot;,
+  &quot;LATEST_STOCK&quot; AS &quot;LATEST_STOCK&quot;
+FROM step_booked_revenue__w0
+SETTINGS enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_facts_query__w1&quot; as (
+  select
+    *,
+    &quot;order_total&quot; as &quot;final_row__order_total&quot;,
+    &quot;daily_stock&quot; as &quot;final_row__daily_stock&quot;
+  from (
+    select
+      &quot;order_day_key&quot;,
+      cast(&quot;order_total&quot; as bigint) as &quot;order_total&quot;,
+      cast(&quot;daily_stock&quot; as bigint) as &quot;daily_stock&quot;
+    from (values
+      (named_struct(&#x27;order_id&#x27;, 10, &#x27;day_id&#x27;, cast(&#x27;2026-01-01&#x27; as date)), &#x27;3000&#x27;, &#x27;10&#x27;),
+      (named_struct(&#x27;order_id&#x27;, 10, &#x27;day_id&#x27;, cast(&#x27;2026-01-02&#x27; as date)), &#x27;3000&#x27;, &#x27;12&#x27;),
+      (named_struct(&#x27;order_id&#x27;, 20, &#x27;day_id&#x27;, cast(&#x27;2026-01-03&#x27; as date)), &#x27;2000&#x27;, &#x27;5&#x27;)) as _source_1(&quot;order_day_key&quot;, &quot;order_total&quot;, &quot;daily_stock&quot;)
+  ) as _wrapped
+), source_external_with_bindings_t5cc8jje__w0 as (
+  select
+    &quot;source_unnamed_2juw6ake&quot;.&quot;order_day_key&quot; as &quot;order_day_key&quot;, /*  */
+    &quot;source_unnamed_2juw6ake&quot;.&quot;order_id&quot; as &quot;order_id&quot;,
+    &quot;source_facts_query&quot;.&quot;final_row__order_total&quot; as &quot;order_total&quot;,
+    &quot;source_facts_query&quot;.&quot;final_row__daily_stock&quot; as &quot;daily_stock&quot;
+  from (
+    select
+      t2.&quot;order_day_key&quot; as &quot;order_day_key&quot;,
+      t2.&quot;order_id&quot; as &quot;order_id&quot;
+    from (
+      select
+        &quot;order_day_key&quot;,
+        cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+      from (values
+        (named_struct(&#x27;order_id&#x27;, 10, &#x27;day_id&#x27;, cast(&#x27;2026-01-01&#x27; as date)), &#x27;10&#x27;),
+        (named_struct(&#x27;order_id&#x27;, 10, &#x27;day_id&#x27;, cast(&#x27;2026-01-02&#x27; as date)), &#x27;10&#x27;),
+        (named_struct(&#x27;order_id&#x27;, 20, &#x27;day_id&#x27;, cast(&#x27;2026-01-03&#x27; as date)), &#x27;20&#x27;)) as _source_2(&quot;order_day_key&quot;, &quot;order_id&quot;)
+    ) as t2
+  ) as &quot;source_unnamed_2juw6ake&quot;
+  left join &quot;_fm_isolated_facts_query__w1&quot; as &quot;source_facts_query&quot;
+    on case
+      when &quot;source_facts_query&quot;.&quot;order_day_key&quot; is null
+      or &quot;source_unnamed_2juw6ake&quot;.&quot;order_day_key&quot; is null
+      then cast(null as boolean)
+      when (
+        extract_field(&quot;source_facts_query&quot;.&quot;order_day_key&quot;, named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;)) is null
+        or extract_field(&quot;source_facts_query&quot;.&quot;order_day_key&quot;, named_struct(&#x27;day_id&#x27;, &#x27;_&#x27;)) is null
+      )
+      or (
+        extract_field(&quot;source_unnamed_2juw6ake&quot;.&quot;order_day_key&quot;, named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;)) is null
+        or extract_field(&quot;source_unnamed_2juw6ake&quot;.&quot;order_day_key&quot;, named_struct(&#x27;day_id&#x27;, &#x27;_&#x27;)) is null
+      )
+      then cast(null as boolean)
+      else &quot;source_facts_query&quot;.&quot;order_day_key&quot; = &quot;source_unnamed_2juw6ake&quot;.&quot;order_day_key&quot;
+    end
+), step_daily_stock__w0 as (
+  select
+    cast(&quot;daily_stock&quot; as bigint) as &quot;daily_stock&quot;,
+    &quot;order_day_key&quot; as &quot;order_day_key&quot;,
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;order_total&quot; as bigint) as &quot;order_total&quot;
+  from source_external_with_bindings_t5cc8jje__w0
+), step_unnamed_per_rn_yzf2hjca__w0 as (
+  select
+    cast(row_number() over (partition by &quot;order_id&quot;, &quot;order_total&quot; order by &quot;order_id&quot; asc) as bigint) as &quot;unnamed_per_rn_yzf2hjca&quot;,
+    &quot;daily_stock&quot;,
+    &quot;order_day_key&quot;,
+    &quot;order_id&quot;,
+    &quot;order_total&quot;
+  from step_daily_stock__w0
+), cte_3_aggregation__w0 as (
+  select
+    case
+      when not (
+        sum(
+          case
+            when (
+              (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_yzf2hjca&quot; = cast(1 as bigint))
+            )
+            then cast(&quot;order_total&quot; as decimal(38, 0))
+            else null
+          end
+        ) &gt;= -9223372036854775808
+        and sum(
+          case
+            when (
+              (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_yzf2hjca&quot; = cast(1 as bigint))
+            )
+            then cast(&quot;order_total&quot; as decimal(38, 0))
+            else null
+          end
+        ) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature BOOKED_REVENUE. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(
+        case
+          when (
+            (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_yzf2hjca&quot; = cast(1 as bigint))
+          )
+          then cast(&quot;order_total&quot; as decimal(38, 0))
+          else null
+        end
+      ) as bigint)
+    end as &quot;feature_or_field_wjkdgftk&quot;,
+    cast(first_value(&quot;daily_stock&quot; order by &quot;order_day_key&quot;[&#x27;day_id&#x27;] desc nulls last) as bigint) as &quot;feature_or_field_3189hbwr&quot;
+  from step_unnamed_per_rn_yzf2hjca__w0
+), cte_3_aggregation_pack__w0 as (
+  select
+    named_struct(
+      &#x27;feature_or_field_wjkdgftk&#x27;,
+      &quot;feature_or_field_wjkdgftk&quot;,
+      &#x27;feature_or_field_3189hbwr&#x27;,
+      &quot;feature_or_field_3189hbwr&quot;
+    ) as &quot;aggregate_tha2h1dy&quot;
+  from cte_3_aggregation__w0
+), cte_3__w0 as (
+  select
+    &quot;aggregate_tha2h1dy&quot;
+  from cte_3_aggregation_pack__w0
+), step_booked_revenue__w0 as (
+  select
+    &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_wjkdgftk&#x27;] as &quot;booked_revenue&quot;,
+    &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_3189hbwr&#x27;] as &quot;latest_stock&quot;,
+    &quot;aggregate_tha2h1dy&quot;
+  from cte_3__w0
+)
+select
+  &quot;booked_revenue&quot; as &quot;booked_revenue&quot;,
+  &quot;latest_stock&quot; as &quot;latest_stock&quot;
+from step_booked_revenue__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_semantic_profile_explain"><h2>help_semantic_profile_explain</h2>
+<p class=muted>Id <code>llms/12-semantic_modeling/semantic_modeling.slt#002.help_semantic_profile_explain</code>; tags: semantic_modeling, semantic_profile, explain</p>
+<h3>FeatureQL</h3><pre>EXPLAIN (FIELDS (FEATURES))
+RETURN F := 1;</pre>
+<h3>Expected result</h3><table><tr><th>OUTPUT <span class=muted>VARCHAR</span></th></tr><tr><td>features[?name==&#x27;F&#x27;].semantic_profile.determined_by.kind | [0]</td><td>&quot;GLOBAL&quot;</td></tr><tr><td>features[?name==&#x27;F&#x27;].semantic_profile.population_effect.kind | [0]</td><td>&quot;ROW_LOCAL&quot;</td></tr><tr><td>features[?name==&#x27;F&#x27;].semantic_profile.order_effect | [0]</td><td>&quot;NONE&quot;</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+</body>
+</html>

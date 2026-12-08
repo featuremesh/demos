@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Index lookup (llms/3-array_patterns/index_lookup.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Array patterns · <code>llms/3-array_patterns/index_lookup.slt</code></p><h1>Index lookup</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/index_lookup.md">https://docs.featuremesh.com/llms/index_lookup.md</a>. 2 snippets.</p><ul><li><a href="#help_index_unique">help_index_unique</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_index_multi">help_index_multi</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_index_unique"><h2>help_index_unique</h2>
+<p class=muted>Id <code>llms/3-array_patterns/index_lookup.slt#001.help_index_unique</code>; tags: index_lookup, index_unique, element_at_key</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    base := ARRAY(
+        ROW(10 AS order_id, 100e0 AS amount),
+        ROW(11 AS order_id, 50e0 AS amount)
+    ),
+    idx := INDEX_UNIQUE(base BY order_id)
+RETURN
+    one := ELEMENT_AT_KEY(idx, 10),
+    missing := ELEMENT_AT_KEY(idx, 99)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ONE <span class=muted>DOUBLE</span></th><th>MISSING <span class=muted>DOUBLE</span></th></tr><tr><td>{order_id: 10, amount: 100.0}</td><td>NULL</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE ELEMENT_AT_KEY(), INDEX_UNIQUE()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_idx__w0 AS (
+  SELECT
+    (
+      SELECT
+        MAP(
+          LIST_SORT(ARRAY_AGG(key), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          LIST_TRANSFORM(LIST_SORT(ARRAY_AGG({&#x27;k0&#x27;: key, &#x27;v&#x27;: val})), LAMBDA _fm_e : _fm_e.v)
+        )
+      FROM (
+        SELECT
+          key,
+          MAX(idx) AS val
+        FROM (
+          SELECT
+            LIST_ELEMENT(
+              LIST_VALUE(
+                {&#x27;order_id&#x27;: CAST(10 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;100.0&#x27; AS DOUBLE)},
+                {&#x27;order_id&#x27;: CAST(11 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;50.0&#x27; AS DOUBLE)}
+              ),
+              idx
+            ).&quot;order_id&quot; AS key,
+            idx AS idx
+          FROM GENERATE_SERIES(
+            1,
+            LENGTH(
+              LIST_VALUE(
+                {&#x27;order_id&#x27;: CAST(10 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;100.0&#x27; AS DOUBLE)},
+                {&#x27;order_id&#x27;: CAST(11 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;50.0&#x27; AS DOUBLE)}
+              )
+            )
+          ) AS g(idx)
+          WHERE
+            (LIST_ELEMENT(
+              LIST_VALUE(
+                {&#x27;order_id&#x27;: CAST(10 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;100.0&#x27; AS DOUBLE)},
+                {&#x27;order_id&#x27;: CAST(11 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;50.0&#x27; AS DOUBLE)}
+              ),
+              idx
+            ).&quot;order_id&quot; IS NOT NULL)
+        )
+        GROUP BY
+          key
+      )
+    ) AS &quot;IDX&quot;
+), step_missing__w0 AS (
+  SELECT
+    LIST_ELEMENT(&quot;_FM_SHARED_1&quot;, &quot;IDX&quot;[CAST(99 AS BIGINT)]) AS &quot;MISSING&quot;,
+    LIST_ELEMENT(&quot;_FM_SHARED_1&quot;, &quot;IDX&quot;[CAST(10 AS BIGINT)]) AS &quot;ONE&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_VALUE(
+        {&#x27;order_id&#x27;: CAST(10 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;100.0&#x27; AS DOUBLE)},
+        {&#x27;order_id&#x27;: CAST(11 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;50.0&#x27; AS DOUBLE)}
+      ) AS &quot;_FM_SHARED_1&quot;
+    FROM step_idx__w0
+  ) AS step_idx__w0
+)
+SELECT
+  &quot;ONE&quot; AS &quot;ONE&quot;,
+  &quot;MISSING&quot; AS &quot;MISSING&quot;
+FROM step_missing__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_idx__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(10 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)),
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(11 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION))
+      ] AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        CAST(_fm_x -&gt;&gt; &#x27;order_id&#x27; AS BIGINT)
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(10 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)),
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(11 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION))
+      ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;IDX&quot;
+), step_missing__w0 AS MATERIALIZED (
+  SELECT
+    (
+      CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(10 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)),
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(11 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION))
+      ] AS JSONB[])
+    )[(
+      SELECT
+        MAX(_fm_t._fm_o)
+      FROM UNNEST(&quot;IDX&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+      WHERE
+        _fm_t._fm_k = CAST(99 AS BIGINT)
+    )] AS &quot;MISSING&quot;,
+    (
+      CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(10 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)),
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(11 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION))
+      ] AS JSONB[])
+    )[(
+      SELECT
+        MAX(_fm_t._fm_o)
+      FROM UNNEST(&quot;IDX&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+      WHERE
+        _fm_t._fm_k = CAST(10 AS BIGINT)
+    )] AS &quot;ONE&quot;
+  FROM step_idx__w0
+)
+SELECT
+  CASE
+    WHEN &quot;ONE&quot; IS NULL OR JSONB_TYPEOF(&quot;ONE&quot;) = &#x27;null&#x27;
+    THEN NULL
+    ELSE JSON_BUILD_OBJECT(
+      &#x27;order_id&#x27;,
+      JSONB_EXTRACT_PATH(&quot;ONE&quot;, &#x27;order_id&#x27;),
+      &#x27;amount&#x27;,
+      CASE
+        WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(&quot;ONE&quot;, &#x27;amount&#x27;)) = &#x27;number&#x27;
+        AND NOT CAST(JSONB_EXTRACT_PATH(&quot;ONE&quot;, &#x27;amount&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+        THEN CAST(CAST(JSONB_EXTRACT_PATH(&quot;ONE&quot;, &#x27;amount&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+        ELSE JSONB_EXTRACT_PATH(&quot;ONE&quot;, &#x27;amount&#x27;)
+      END
+    )
+  END AS &quot;ONE&quot;,
+  CASE
+    WHEN &quot;MISSING&quot; IS NULL OR JSONB_TYPEOF(&quot;MISSING&quot;) = &#x27;null&#x27;
+    THEN NULL
+    ELSE JSON_BUILD_OBJECT(
+      &#x27;order_id&#x27;,
+      JSONB_EXTRACT_PATH(&quot;MISSING&quot;, &#x27;order_id&#x27;),
+      &#x27;amount&#x27;,
+      CASE
+        WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(&quot;MISSING&quot;, &#x27;amount&#x27;)) = &#x27;number&#x27;
+        AND NOT CAST(JSONB_EXTRACT_PATH(&quot;MISSING&quot;, &#x27;amount&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+        THEN CAST(CAST(JSONB_EXTRACT_PATH(&quot;MISSING&quot;, &#x27;amount&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+        ELSE JSONB_EXTRACT_PATH(&quot;MISSING&quot;, &#x27;amount&#x27;)
+      END
+    )
+  END AS &quot;MISSING&quot;
+FROM step_missing__w0</pre>
+<p>Trino:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(CAST(10 AS BIGINT), CAST(&#x27;100.0&#x27; AS DOUBLE)) AS ROW(order_id BIGINT, amount DOUBLE)), CAST(ROW(CAST(11 AS BIGINT), CAST(&#x27;50.0&#x27; AS DOUBLE)) AS ROW(order_id BIGINT, amount DOUBLE))] AS ARRAY(ROW(order_id BIGINT, amount DOUBLE))) AS &quot;BASE&quot;
+), step_idx__w0 AS (
+  SELECT
+    CASE
+      WHEN CARDINALITY(&quot;BASE&quot;) &gt; 0
+      THEN TRANSFORM_VALUES(
+        MULTIMAP_FROM_ENTRIES(
+          TRANSFORM(
+            FILTER(
+              SEQUENCE(1, CARDINALITY(&quot;BASE&quot;)),
+              _fm_idx -&gt; (ELEMENT_AT(&quot;BASE&quot;, _fm_idx).order_id IS NOT NULL)
+            ),
+            _fm_idx -&gt; ROW(ELEMENT_AT(&quot;BASE&quot;, _fm_idx).order_id, _fm_idx)
+          )
+        ),
+        (_fm_k, _fm_v) -&gt; ARRAY_MAX(_fm_v)
+      )
+    END AS &quot;IDX&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_missing__w0 AS (
+  SELECT
+    TRY(ELEMENT_AT(&quot;BASE&quot;, ELEMENT_AT(&quot;IDX&quot;, CAST(99 AS BIGINT)))) AS &quot;MISSING&quot;,
+    TRY(ELEMENT_AT(&quot;BASE&quot;, ELEMENT_AT(&quot;IDX&quot;, CAST(10 AS BIGINT)))) AS &quot;ONE&quot;
+  FROM step_idx__w0
+)
+SELECT
+  &quot;ONE&quot; AS &quot;ONE&quot;,
+  &quot;MISSING&quot; AS &quot;MISSING&quot;
+FROM step_missing__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_idx__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; _fm_x.order_id,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+            [CAST(10 AS Nullable(Int64))],
+            [CAST(&#x27;100.0&#x27; AS Nullable(Float64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+            [CAST(11 AS Nullable(Int64))],
+            [CAST(&#x27;50.0&#x27; AS Nullable(Float64))]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), amount Nullable(Float64)))))
+    ) AS &quot;IDX&quot;
+), step_missing__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;) OR isNull(&quot;IDX&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;_FM_SHARED_1&quot;,
+          replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        CASE
+          WHEN empty(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+                    _fm_i
+                  ) = CAST(99 AS Nullable(Int64)),
+                  0
+                ),
+                arrayEnumerate(CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+              )
+            )
+          )
+          THEN NULL
+          ELSE arrayMax(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+                    _fm_i
+                  ) = CAST(99 AS Nullable(Int64)),
+                  0
+                ),
+                arrayEnumerate(CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+              )
+            )
+          )
+        END
+      )
+    END AS &quot;MISSING&quot;,
+    CASE
+      WHEN isNull(&quot;_FM_SHARED_1&quot;) OR isNull(&quot;IDX&quot;)
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(
+          &quot;_FM_SHARED_1&quot;,
+          replaceRegexpOne(toTypeName(&quot;_FM_SHARED_1&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        ),
+        CASE
+          WHEN empty(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+                    _fm_i
+                  ) = CAST(10 AS Nullable(Int64)),
+                  0
+                ),
+                arrayEnumerate(CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+              )
+            )
+          )
+          THEN NULL
+          ELSE arrayMax(
+            arrayMap(
+              _fm_i -&gt; toInt64(_fm_i),
+              arrayFilter(
+                _fm_i -&gt; ifNull(
+                  arrayElementOrNull(
+                    CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+                    _fm_i
+                  ) = CAST(10 AS Nullable(Int64)),
+                  0
+                ),
+                arrayEnumerate(CAST(&quot;IDX&quot;, replaceRegexpOne(toTypeName(&quot;IDX&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+              )
+            )
+          )
+        END
+      )
+    END AS &quot;ONE&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+            [CAST(10 AS Nullable(Int64))],
+            [CAST(&#x27;100.0&#x27; AS Nullable(Float64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+            [CAST(11 AS Nullable(Int64))],
+            [CAST(&#x27;50.0&#x27; AS Nullable(Float64))]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), amount Nullable(Float64))))) AS &quot;_FM_SHARED_1&quot;
+    FROM step_idx__w0
+  ) AS step_idx__w0
+)
+SELECT
+  &quot;ONE&quot; AS &quot;ONE&quot;,
+  &quot;MISSING&quot; AS &quot;MISSING&quot;
+FROM step_missing__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_idx__w0 as (
+  select
+    index_unique(
+      make_array(
+        named_struct(&#x27;order_id&#x27;, cast(10 as bigint), &#x27;amount&#x27;, cast(&#x27;100.0&#x27; as double)),
+        named_struct(&#x27;order_id&#x27;, cast(11 as bigint), &#x27;amount&#x27;, cast(&#x27;50.0&#x27; as double))
+      ),
+      &#x27;order_id&#x27;
+    ) as &quot;idx&quot;
+), step_missing__w0 as (
+  select
+    element_at_key(&quot;idx&quot;, arrow_cast(cast(cast(99 as bigint) as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;) as &quot;missing&quot;,
+    element_at_key(&quot;idx&quot;, arrow_cast(cast(cast(10 as bigint) as varchar), &#x27;Utf8&#x27;), &quot;_fm_shared_1&quot;) as &quot;one&quot;
+  from (
+    select
+      *,
+      make_array(
+        named_struct(&#x27;order_id&#x27;, cast(10 as bigint), &#x27;amount&#x27;, cast(&#x27;100.0&#x27; as double)),
+        named_struct(&#x27;order_id&#x27;, cast(11 as bigint), &#x27;amount&#x27;, cast(&#x27;50.0&#x27; as double))
+      ) as &quot;_fm_shared_1&quot;
+    from step_idx__w0
+  ) as step_idx__w0
+)
+select
+  &quot;one&quot; as &quot;one&quot;,
+  &quot;missing&quot; as &quot;missing&quot;
+from step_missing__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_index_multi"><h2>help_index_multi</h2>
+<p class=muted>Id <code>llms/3-array_patterns/index_lookup.slt#002.help_index_multi</code>; tags: index_lookup, index_multi, elements_at_key</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    base := ARRAY(
+        ROW(10 AS order_id, 100e0 AS amount),
+        ROW(11 AS order_id, 50e0 AS amount)
+    ),
+    idxm := INDEX_MULTI(base BY amount)
+RETURN
+    many := ELEMENTS_AT_KEY(idxm, 50e0)
+;</pre>
+<h3>Expected result</h3><table><tr><th>MANY <span class=muted>Q</span></th></tr><tr><td>[{order_id: 11, amount: 50.0}]</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/FUNCTION-NOT-AVAILABLE ELEMENTS_AT_KEY(), INDEX_MULTI()</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;order_id&#x27;: CAST(10 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;100.0&#x27; AS DOUBLE)},
+      {&#x27;order_id&#x27;: CAST(11 AS BIGINT), &#x27;amount&#x27;: CAST(&#x27;50.0&#x27; AS DOUBLE)}
+    ) AS &quot;BASE&quot;
+), step_idxm__w0 AS (
+  SELECT
+    (
+      SELECT
+        MAP(
+          LIST_SORT(ARRAY_AGG(key), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          LIST_TRANSFORM(LIST_SORT(ARRAY_AGG({&#x27;k0&#x27;: key, &#x27;v&#x27;: val})), LAMBDA _fm_e : _fm_e.v)
+        )
+      FROM (
+        SELECT
+          key,
+          LIST_SORT(ARRAY_AGG(idx), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;) AS val
+        FROM (
+          SELECT
+            LIST_ELEMENT(&quot;BASE&quot;, idx).&quot;amount&quot; AS key,
+            idx AS idx
+          FROM GENERATE_SERIES(1, LENGTH(&quot;BASE&quot;)) AS g(idx)
+          WHERE
+            (LIST_ELEMENT(&quot;BASE&quot;, idx).&quot;amount&quot; IS NOT NULL)
+        )
+        GROUP BY
+          key
+      )
+    ) AS &quot;IDXM&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_many__w0 AS (
+  SELECT
+    LIST_TRANSFORM(
+      COALESCE(&quot;IDXM&quot;[CAST(&#x27;50.0&#x27; AS DOUBLE)], []),
+      LAMBDA _fm_x : LIST_ELEMENT(&quot;BASE&quot;, _fm_x)
+    ) AS &quot;MANY&quot;
+  FROM step_idxm__w0
+)
+SELECT
+  &quot;MANY&quot; AS &quot;MANY&quot;
+FROM step_many__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[
+      JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(10 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)),
+      JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, CAST(11 AS BIGINT), &#x27;amount&#x27;, CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION))
+    ] AS JSONB[]) AS &quot;BASE&quot;
+), step_idxm__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;BASE&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        CAST(_fm_x -&gt;&gt; &#x27;amount&#x27; AS DOUBLE PRECISION)
+      FROM UNNEST(&quot;BASE&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;IDXM&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_many__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;IDXM&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION)
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      ) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        (
+          &quot;BASE&quot;
+        )[_fm_x]
+      FROM UNNEST(COALESCE(
+        ARRAY(SELECT
+          _fm_t._fm_o
+        FROM UNNEST(&quot;IDXM&quot;) WITH ORDINALITY AS _fm_t(_fm_k, _fm_o)
+        WHERE
+          _fm_t._fm_k = CAST(&#x27;50.0&#x27; AS DOUBLE PRECISION)
+        ORDER BY
+          _fm_t._fm_o),
+        CAST(ARRAY[] AS BIGINT[])
+      )) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;MANY&quot;
+  FROM step_idxm__w0
+)
+SELECT
+  CASE
+    WHEN &quot;MANY&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;order_id&#x27;),
+          &#x27;amount&#x27;,
+          CASE
+            WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;)) = &#x27;number&#x27;
+            AND NOT CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+            THEN CAST(CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+            ELSE JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;)
+          END
+        )
+      END
+    FROM UNNEST(&quot;MANY&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;MANY&quot;
+FROM step_many__w0</pre>
+<p>Trino:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(CAST(10 AS BIGINT), CAST(&#x27;100.0&#x27; AS DOUBLE)) AS ROW(order_id BIGINT, amount DOUBLE)), CAST(ROW(CAST(11 AS BIGINT), CAST(&#x27;50.0&#x27; AS DOUBLE)) AS ROW(order_id BIGINT, amount DOUBLE))] AS ARRAY(ROW(order_id BIGINT, amount DOUBLE))) AS &quot;BASE&quot;
+), step_idxm__w0 AS (
+  SELECT
+    CASE
+      WHEN CARDINALITY(&quot;BASE&quot;) &gt; 0
+      THEN MULTIMAP_FROM_ENTRIES(
+        TRANSFORM(
+          FILTER(
+            SEQUENCE(1, CARDINALITY(&quot;BASE&quot;)),
+            _fm_idx -&gt; (ELEMENT_AT(&quot;BASE&quot;, _fm_idx).amount IS NOT NULL)
+          ),
+          _fm_idx -&gt; ROW(ELEMENT_AT(&quot;BASE&quot;, _fm_idx).amount, _fm_idx)
+        )
+      )
+    END AS &quot;IDXM&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_many__w0 AS (
+  SELECT
+    TRY(
+      TRANSFORM(
+        COALESCE(ELEMENT_AT(&quot;IDXM&quot;, CAST(&#x27;50.0&#x27; AS DOUBLE)), ARRAY[]),
+        _fm_x -&gt; ELEMENT_AT(&quot;BASE&quot;, _fm_x)
+      )
+    ) AS &quot;MANY&quot;
+  FROM step_idxm__w0
+)
+SELECT
+  &quot;MANY&quot; AS &quot;MANY&quot;
+FROM step_many__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_base__w0 AS (
+  SELECT
+    CAST(CAST([
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+          [CAST(10 AS Nullable(Int64))],
+          [CAST(&#x27;100.0&#x27; AS Nullable(Float64))]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;order_id&quot;, _fm_tuple_1 AS &quot;amount&quot;),
+          [CAST(11 AS Nullable(Int64))],
+          [CAST(&#x27;50.0&#x27; AS Nullable(Float64))]
+        ),
+        1
+      )
+    ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), amount Nullable(Float64))))) AS &quot;BASE&quot;
+), step_idxm__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;BASE&quot;)
+      THEN NULL
+      ELSE arrayMap(
+        _fm_x -&gt; _fm_x.amount,
+        CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+      )
+    END AS &quot;IDXM&quot;,
+    &quot;BASE&quot;
+  FROM step_base__w0
+), step_many__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; arrayElementOrNull(
+        CAST(&quot;BASE&quot;, replaceRegexpOne(toTypeName(&quot;BASE&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+        _fm_x
+      ),
+      COALESCE(
+        arrayMap(
+          _fm_i -&gt; toInt64(_fm_i),
+          arrayFilter(
+            _fm_i -&gt; ifNull(
+              arrayElementOrNull(
+                CAST(&quot;IDXM&quot;, replaceRegexpOne(toTypeName(&quot;IDXM&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+                _fm_i
+              ) = CAST(&#x27;50.0&#x27; AS Nullable(Float64)),
+              0
+            ),
+            arrayEnumerate(CAST(&quot;IDXM&quot;, replaceRegexpOne(toTypeName(&quot;IDXM&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)))
+          )
+        ),
+        CAST([] AS Array(Nullable(Int64)))
+      )
+    ) AS &quot;MANY&quot;
+  FROM step_idxm__w0
+)
+SELECT
+  &quot;MANY&quot; AS &quot;MANY&quot;
+FROM step_many__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_idxm__w0 as (
+  select
+    index_multi(
+      make_array(
+        named_struct(&#x27;order_id&#x27;, cast(10 as bigint), &#x27;amount&#x27;, cast(&#x27;100.0&#x27; as double)),
+        named_struct(&#x27;order_id&#x27;, cast(11 as bigint), &#x27;amount&#x27;, cast(&#x27;50.0&#x27; as double))
+      ),
+      &#x27;amount&#x27;
+    ) as &quot;idxm&quot;
+), step_many__w0 as (
+  select
+    coalesce(
+      elements_at_key(
+        &quot;idxm&quot;,
+        arrow_cast(cast(cast(cast(&#x27;50.0&#x27; as double) as bigint) as varchar), &#x27;Utf8&#x27;),
+        make_array(
+          named_struct(&#x27;order_id&#x27;, cast(10 as bigint), &#x27;amount&#x27;, cast(&#x27;100.0&#x27; as double)),
+          named_struct(&#x27;order_id&#x27;, cast(11 as bigint), &#x27;amount&#x27;, cast(&#x27;50.0&#x27; as double))
+        )
+      ),
+      make_array()
+    ) as &quot;many&quot;
+  from step_idxm__w0
+)
+select
+  &quot;many&quot; as &quot;many&quot;
+from step_many__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

@@ -1,0 +1,1792 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chained transform (llms/2-transform_patterns/chained_transform.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/chained_transform.slt</code></p><h1>Chained transform</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/chained_transform.md">https://docs.featuremesh.com/llms/chained_transform.md</a>. 2 snippets.</p><ul><li><a href="#help_chained_transform_top">help_chained_transform_top</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_chained_transform_filter">help_chained_transform_filter</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_chained_transform_top"><h2>help_chained_transform_top</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/chained_transform.slt#001.help_chained_transform_top</code>; tags: chained_transform, nested_aggregation, successive_aggregation, transform_limit</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ZIP(
+        ARRAY(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;) AS category,
+        ARRAY(100::BIGINT, 200::BIGINT, 50::BIGINT, 300::BIGINT) AS amount
+    ),
+    revenue_by_category := orders.TRANSFORM(
+        RETURN
+            category,
+            total := SUM(amount) GROUP BY (category)
+        ORDER BY total DESC
+    ),
+    top_category := revenue_by_category.TRANSFORM(
+        RETURN
+            category,
+            total
+        ORDER BY total DESC
+        LIMIT 1
+    )
+RETURN
+    top := top_category
+;</pre>
+<h3>Expected result</h3><table><tr><th>TOP <span class=muted>Q</span></th></tr><tr><td>[{category: C, total: 300}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS TEXT[]) IS NULL
+      OR CAST([
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(50 AS BIGINT),
+        CAST(300 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(50 AS BIGINT),
+                CAST(300 AS BIGINT)
+              ] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(50 AS BIGINT),
+              CAST(300 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;category&quot; TEXT, &quot;amount&quot; BIGINT)[])
+    END AS &quot;ORDERS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SORT(
+          LIST_TRANSFORM(
+            LIST_TRANSFORM(
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    LIST_DISTINCT(&quot;_fm_r0&quot;),
+                    LAMBDA _fm_g : {&#x27;p&#x27;: LIST_POSITION(&quot;_fm_r0&quot;, _fm_g), &#x27;g&#x27;: _fm_g}
+                  )
+                ),
+                LAMBDA _fm_x : _fm_x.g
+              ),
+              LAMBDA _fm_g : {&#x27;category&#x27;: _fm_g.k0, &#x27;total&#x27;: CAST(COALESCE(
+                TRY_CAST(LIST_SUM(
+                  LIST_TRANSFORM(
+                    LIST_FILTER(
+                      &quot;ORDERS&quot;,
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                    ),
+                    LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                  )
+                ) AS BIGINT),
+                CASE
+                  WHEN (LIST_SUM(
+                    LIST_TRANSFORM(
+                      LIST_FILTER(
+                        &quot;ORDERS&quot;,
+                        LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                      ),
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                    )
+                  ) IS NOT NULL)
+                  THEN ERROR(
+                    &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+                  )
+                END
+              ) AS BIGINT)}
+            ),
+            LAMBDA _fm_v, _fm_i : {&#x27;s0&#x27;: (_fm_v.&quot;total&quot; IS NOT NULL), &#x27;s1&#x27;: _fm_v.&quot;total&quot;, &#x27;s2&#x27;: -_fm_i, &#x27;v&#x27;: _fm_v}
+          ),
+          &#x27;DESC&#x27;
+        ),
+        LAMBDA _fm_v : _fm_v.v
+      )
+    END AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;ORDERS&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;category&quot; AS TEXT)}) AS &quot;_fm_r0&quot;
+    FROM step_orders__w0
+  ) AS s
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;REVENUE_BY_CATEGORY&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY_SLICE(
+        LIST_SELECT(
+          &quot;REVENUE_BY_CATEGORY&quot;,
+          LIST_TRANSFORM(
+            LIST_SORT(
+              LIST_TRANSFORM(
+                &quot;REVENUE_BY_CATEGORY&quot;,
+                LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: (CAST(_fm_t.&quot;total&quot; AS BIGINT) IS NOT NULL), &#x27;k1&#x27;: CAST(_fm_t.&quot;total&quot; AS BIGINT), &#x27;k2&#x27;: -_fm_i, &#x27;p&#x27;: _fm_i}
+              ),
+              &#x27;DESC&#x27;
+            ),
+            LAMBDA _fm_e : _fm_e.p
+          )
+        ),
+        1,
+        CAST(1 AS BIGINT)
+      )
+    END AS &quot;TOP_CATEGORY&quot;
+  FROM CTE_1__w0 AS s
+), step_top__w0 AS (
+  SELECT
+    &quot;TOP_CATEGORY&quot; AS &quot;TOP&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;TOP&quot; AS &quot;TOP&quot;
+FROM step_top__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_orders__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(50 AS BIGINT),
+        CAST(300 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;amount&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(50 AS BIGINT),
+              CAST(300 AS BIGINT)
+            ] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(50 AS BIGINT),
+                CAST(300 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;category&#x27; AS &quot;category&quot;,
+    t.st -&gt;&gt; &#x27;amount&#x27; AS &quot;amount&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;category&quot; AS &quot;CATEGORY&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+    ) AS t2
+  ), step_amount__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), CTE_2_aggregation__w1 AS (
+    SELECT
+      &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;AMOUNT&quot;)
+        END AS BIGINT)
+      END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM step_amount__w1
+    GROUP BY
+      &quot;CATEGORY&quot;
+  ), CTE_2__w1 AS NOT MATERIALIZED (
+    SELECT
+      &quot;CATEGORY&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM CTE_2_aggregation__w1
+  ), step_total__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+      CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+      &quot;CATEGORY&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM CTE_2__w1
+  )
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC NULLS LAST
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;category&#x27;, &quot;CATEGORY&quot;, &#x27;total&#x27;, &quot;TOTAL&quot;) ORDER BY &quot;TOTAL&quot; DESC NULLS LAST, &quot;XORD_FIRST&quot; ASC
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, &#x27;{}&#x27;)
+    END AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;REVENUE_BY_CATEGORY&quot; IS NULL
+      THEN NULL
+      ELSE (
+        ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;category&#x27;,
+            CAST(_fm_t -&gt;&gt; &#x27;category&#x27; AS VARCHAR),
+            &#x27;total&#x27;,
+            CAST(CAST(_fm_t -&gt;&gt; &#x27;total&#x27; AS BIGINT) AS BIGINT)
+          )
+        FROM UNNEST(&quot;REVENUE_BY_CATEGORY&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+        ORDER BY
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;total&#x27; AS BIGINT) AS BIGINT) DESC NULLS LAST,
+          _fm_o)
+      )[1:CAST(1 AS BIGINT)]
+    END AS &quot;TOP_CATEGORY&quot;
+  FROM CTE_1__w0 AS s
+), step_top__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;TOP_CATEGORY&quot; AS &quot;TOP&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  CASE
+    WHEN &quot;TOP&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;category&#x27;),
+          &#x27;total&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;total&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;TOP&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;TOP&quot;
+FROM step_top__w0</pre>
+<p>Trino:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS ARRAY(VARCHAR)) IS NULL
+      OR CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT), CAST(300 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(
+            CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT), CAST(300 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(
+                CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT), CAST(300 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT), CAST(300 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(category VARCHAR, amount BIGINT)))
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    t.category AS &quot;category&quot;,
+    t.amount AS &quot;amount&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;ORDERS&quot;) WITH ORDINALITY AS t(category, amount, xord)
+    ON TRUE
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+  ) AS t2
+), step_amount__w1 AS (
+  SELECT
+    CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2bt9hc57 BIGINT, feature_or_field_tydupd1e BIGINT)) AS &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM CTE_2_aggregation__w1
+), step_total__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;CATEGORY&quot;, &quot;TOTAL&quot;) AS ROW(category VARCHAR, total BIGINT)) ORDER BY &quot;TOTAL&quot; DESC, &quot;XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), step_top__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;ORDERS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, ARRAY[])
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE SLICE(
+          TRANSFORM(
+            ARRAY_SORT(
+              (
+                CASE
+                  WHEN s.&quot;ORDERS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, ARRAY[])
+                END
+              ),
+              (_fm_a, _fm_b) -&gt; CASE
+                WHEN CAST(_fm_a.total AS BIGINT) IS NULL AND (CAST(_fm_b.total AS BIGINT) IS NOT NULL)
+                THEN 1
+                WHEN (CAST(_fm_a.total AS BIGINT) IS NOT NULL) AND CAST(_fm_b.total AS BIGINT) IS NULL
+                THEN -1
+                WHEN CAST(_fm_a.total AS BIGINT) &lt; CAST(_fm_b.total AS BIGINT)
+                THEN 1
+                WHEN CAST(_fm_a.total AS BIGINT) &gt; CAST(_fm_b.total AS BIGINT)
+                THEN -1
+                ELSE 0
+              END
+            ),
+            _fm_t -&gt; CAST(ROW(CAST(_fm_t.category AS VARCHAR), CAST(_fm_t.total AS BIGINT)) AS ROW(category VARCHAR, total BIGINT))
+          ),
+          1,
+          CAST(1 AS BIGINT)
+        )
+      END
+    ) AS &quot;TOP&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;TOP&quot; AS &quot;TOP&quot;
+FROM step_top__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(100 AS Nullable(Int64)),
+            CAST(200 AS Nullable(Int64)),
+            CAST(50 AS Nullable(Int64)),
+            CAST(300 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(100 AS Nullable(Int64)),
+                  CAST(200 AS Nullable(Int64)),
+                  CAST(50 AS Nullable(Int64)),
+                  CAST(300 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64))))) AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    st.&quot;category&quot; AS &quot;category&quot;,
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_orders__w0.&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+  ) AS t2
+), step_amount__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+    CAST(keys_source_import__w1.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w1
+), step_total__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          indexOf(
+            arrayReverseSort(
+              arrayMap(
+                _fm_q -&gt; tupleElement(_fm_q, 3),
+                groupArray(
+                  tuple(
+                    tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;TOTAL&quot; AS &quot;total&quot;),
+                    isNull(&quot;TOTAL&quot;),
+                    &quot;TOTAL&quot;,
+                    isNull(&quot;XORD_FIRST&quot;),
+                    &quot;XORD_FIRST&quot;
+                  )
+                )
+              )
+            ),
+            tupleElement(_fm_p, 3)
+          ),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;TOTAL&quot; AS &quot;total&quot;),
+            isNull(&quot;TOTAL&quot;),
+            &quot;TOTAL&quot;,
+            isNull(&quot;XORD_FIRST&quot;),
+            &quot;XORD_FIRST&quot;
+          )
+        )
+      )
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), step_top__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;ORDERS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+              CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+            )
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN s.&quot;ORDERS&quot; IS NULL
+          THEN NULL
+          ELSE arraySlice(
+            arrayMap(
+              _fm_t -&gt; CAST(tuple(CAST(_fm_t.category AS Nullable(String)), CAST(_fm_t.total AS Nullable(Int64))) AS Nullable(Tuple(&quot;category&quot; Nullable(String), &quot;total&quot; Nullable(Int64)))),
+              arraySort(
+                (_fm_t, _fm_i) -&gt; (
+                  CAST(_fm_t.total AS Nullable(Int64)) IS NULL,
+                  CASE
+                    WHEN s.&quot;ORDERS&quot; IS NULL
+                    THEN NULL
+                    ELSE indexOf(
+                      arrayReverseSort(
+                        arrayDistinct(
+                          arrayMap(
+                            _fm_d -&gt; CAST(_fm_d.total AS Nullable(Int64)),
+                            COALESCE(
+                              CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+                              CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+                            )
+                          )
+                        )
+                      ),
+                      CAST(_fm_t.total AS Nullable(Int64))
+                    )
+                  END,
+                  _fm_i
+                ),
+                COALESCE(
+                  CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+                  CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+                ),
+                arrayEnumerate(
+                  COALESCE(
+                    CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+                    CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+                  )
+                )
+              )
+            ),
+            1,
+            CAST(1 AS Nullable(Int64))
+          )
+        END
+      END
+    ) AS &quot;TOP&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;ORDERS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;REVENUE_BY_CATEGORY&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;TOP&quot; AS &quot;TOP&quot;
+FROM step_top__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_orders__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;), &#x27;category&#x27;),
+      array_to_structs(
+        make_array(cast(100 as bigint), cast(200 as bigint), cast(50 as bigint), cast(300 as bigint)),
+        &#x27;amount&#x27;
+      )
+    ) as &quot;orders&quot;
+), cte_source_revenue_by_category__w0 as (
+  select
+    &quot;st&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;orders&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;orders&quot;) ignore nulls as &quot;orders&quot;
+      from step_orders__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), keys_source_import__w1 as (
+  select
+    t2.&quot;category&quot; as &quot;category&quot;,
+    t2.&quot;amount&quot; as &quot;amount&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;category&quot;,
+      &quot;amount&quot;,
+      &quot;xord&quot;
+    from cte_source_revenue_by_category__w0
+  ) as t2
+), step_amount__w1 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    case
+      when not (
+        sum(cast(&quot;amount&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;amount&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;amount&quot; as decimal(38, 0))) as bigint)
+    end as &quot;feature_or_field_2bt9hc57&quot;,
+    cast(min(&quot;xord&quot;) as bigint) as &quot;feature_or_field_tydupd1e&quot;
+  from step_amount__w1
+  group by
+    &quot;category&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;category&quot;,
+    named_struct(
+      &#x27;feature_or_field_2bt9hc57&#x27;,
+      &quot;feature_or_field_2bt9hc57&quot;,
+      &#x27;feature_or_field_tydupd1e&#x27;,
+      &quot;feature_or_field_tydupd1e&quot;
+    ) as &quot;aggregate_2qgxyz9r&quot;
+  from cte_2_aggregation__w1
+), cte_2__w1 as (
+  select
+    &quot;category&quot;,
+    &quot;aggregate_2qgxyz9r&quot;
+  from cte_2_aggregation_pack__w1
+), step_total__w1 as (
+  select
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_2bt9hc57&#x27;] as &quot;total&quot;,
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_tydupd1e&#x27;] as &quot;xord_first&quot;,
+    &quot;category&quot;,
+    &quot;aggregate_2qgxyz9r&quot;
+  from cte_2__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    &quot;total&quot; as &quot;total&quot;,
+    &quot;xord_first&quot; as &quot;xord_first&quot;
+  from step_total__w1
+  order by
+    &quot;total&quot; desc nulls last
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;total&quot;,
+              &#x27;k1_0&#x27;,
+              -(
+                &quot;xord_first&quot;
+              ),
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;category&#x27;, &quot;category&quot;, &#x27;total&#x27;, &quot;total&quot;)
+            )
+          ),
+          &#x27;DESC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;revenue_by_category&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;orders&quot; is null
+      then null
+      else coalesce(
+        p.&quot;revenue_by_category&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;category&#x27;, cast(null as varchar), &#x27;total&#x27;, cast(null as bigint))),
+          1,
+          0
+        )
+      )
+    end as &quot;revenue_by_category&quot;
+  from step_orders__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), cte_source_top_category__w0 as (
+  select
+    &quot;st&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;st&quot;[&#x27;total&#x27;] as &quot;total&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;revenue_by_category&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;revenue_by_category&quot;) ignore nulls as &quot;revenue_by_category&quot;
+      from cte_1__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), keys_source_import__w2 as (
+  select
+    t2.&quot;category&quot; as &quot;category&quot;,
+    t2.&quot;total&quot; as &quot;total&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;category&quot;,
+      &quot;total&quot;,
+      &quot;xord&quot;
+    from cte_source_top_category__w0
+  ) as t2
+), step_category__w2 as (
+  select
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;total&quot; as bigint) as &quot;total&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), cte_2_transformation__w0 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    &quot;total&quot; as &quot;total&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_category__w2
+  order by
+    &quot;total&quot; desc nulls last
+), cte_2_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_1&#x27;,
+              &quot;total&quot;,
+              &#x27;k1_1&#x27;,
+              -(
+                &quot;xord&quot;
+              ),
+              &#x27;v_1&#x27;,
+              named_struct(&#x27;category&#x27;, &quot;category&quot;, &#x27;total&#x27;, &quot;total&quot;)
+            )
+          ),
+          &#x27;DESC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(cast(1 as bigint) as int)
+    ) as &quot;top_category&quot;
+  from cte_2_transformation__w0
+), cte_2__w0 as (
+  select
+    case
+      when s.&quot;revenue_by_category&quot; is null
+      then null
+      else coalesce(
+        p.&quot;top_category&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;category&#x27;, cast(null as varchar), &#x27;total&#x27;, cast(null as bigint))),
+          1,
+          0
+        )
+      )
+    end as &quot;top_category&quot;
+  from cte_1__w0 as s
+  left join cte_2_packing__w0 as p
+    on true
+), step_top__w0 as (
+  select
+    &quot;top_category&quot; as &quot;top&quot;
+  from cte_2__w0
+)
+select
+  &quot;top&quot; as &quot;top&quot;
+from step_top__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_chained_transform_filter"><h2>help_chained_transform_filter</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/chained_transform.slt#002.help_chained_transform_filter</code>; tags: chained_transform, transform_group_by, where_vs_filter</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ZIP(
+        ARRAY(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;) AS category,
+        ARRAY(100::BIGINT, 200::BIGINT, 50::BIGINT) AS amount
+    ),
+    revenue_by_category := orders.TRANSFORM(
+        RETURN
+            category,
+            total := SUM(amount) GROUP BY (category)
+        ORDER BY total DESC
+    ),
+    active_categories := revenue_by_category.TRANSFORM(
+        RETURN *
+        WHERE total &gt; 100
+    )
+RETURN
+    active := active_categories
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACTIVE <span class=muted>Q</span></th></tr><tr><td>[{category: B, total: 200}, {category: A, total: 150}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]) IS NULL
+      OR CAST([CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(CAST([CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[]))
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;category&quot; TEXT, &quot;amount&quot; BIGINT)[])
+    END AS &quot;ORDERS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SORT(
+          LIST_TRANSFORM(
+            LIST_TRANSFORM(
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    LIST_DISTINCT(&quot;_fm_r0&quot;),
+                    LAMBDA _fm_g : {&#x27;p&#x27;: LIST_POSITION(&quot;_fm_r0&quot;, _fm_g), &#x27;g&#x27;: _fm_g}
+                  )
+                ),
+                LAMBDA _fm_x : _fm_x.g
+              ),
+              LAMBDA _fm_g : {&#x27;category&#x27;: _fm_g.k0, &#x27;total&#x27;: CAST(COALESCE(
+                TRY_CAST(LIST_SUM(
+                  LIST_TRANSFORM(
+                    LIST_FILTER(
+                      &quot;ORDERS&quot;,
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                    ),
+                    LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                  )
+                ) AS BIGINT),
+                CASE
+                  WHEN (LIST_SUM(
+                    LIST_TRANSFORM(
+                      LIST_FILTER(
+                        &quot;ORDERS&quot;,
+                        LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                      ),
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                    )
+                  ) IS NOT NULL)
+                  THEN ERROR(
+                    &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+                  )
+                END
+              ) AS BIGINT)}
+            ),
+            LAMBDA _fm_v, _fm_i : {&#x27;s0&#x27;: (_fm_v.&quot;total&quot; IS NOT NULL), &#x27;s1&#x27;: _fm_v.&quot;total&quot;, &#x27;s2&#x27;: -_fm_i, &#x27;v&#x27;: _fm_v}
+          ),
+          &#x27;DESC&#x27;
+        ),
+        LAMBDA _fm_v : _fm_v.v
+      )
+    END AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;ORDERS&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;category&quot; AS TEXT)}) AS &quot;_fm_r0&quot;
+    FROM step_orders__w0
+  ) AS s
+), CTE_2__w0 AS (
+  SELECT
+    LIST_FILTER(
+      &quot;REVENUE_BY_CATEGORY&quot;,
+      LAMBDA _fm_t : CAST(_fm_t.&quot;total&quot; AS BIGINT) &gt; CAST(100 AS BIGINT)
+    ) AS &quot;ACTIVE_CATEGORIES&quot;
+  FROM CTE_1__w0 AS s
+), step_active__w0 AS (
+  SELECT
+    &quot;ACTIVE_CATEGORIES&quot; AS &quot;ACTIVE&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM step_active__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_orders__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;amount&#x27;,
+          (
+            CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;category&#x27; AS &quot;category&quot;,
+    t.st -&gt;&gt; &#x27;amount&#x27; AS &quot;amount&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+      t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;category&quot; AS &quot;CATEGORY&quot;,
+        &quot;amount&quot; AS &quot;AMOUNT&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+    ) AS t2
+  ), step_amount__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), CTE_2_aggregation__w1 AS (
+    SELECT
+      &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;AMOUNT&quot;)
+        END AS BIGINT)
+      END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM step_amount__w1
+    GROUP BY
+      &quot;CATEGORY&quot;
+  ), CTE_2__w1 AS NOT MATERIALIZED (
+    SELECT
+      &quot;CATEGORY&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM CTE_2_aggregation__w1
+  ), step_total__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+      CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+      &quot;CATEGORY&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+      &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+    FROM CTE_2__w1
+  )
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC NULLS LAST
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;category&#x27;, &quot;CATEGORY&quot;, &#x27;total&#x27;, &quot;TOTAL&quot;) ORDER BY &quot;TOTAL&quot; DESC NULLS LAST, &quot;XORD_FIRST&quot; ASC
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, &#x27;{}&#x27;)
+    END AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;REVENUE_BY_CATEGORY&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;category&#x27; AS VARCHAR),
+          &#x27;total&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;total&#x27; AS BIGINT) AS BIGINT)
+        )
+      FROM UNNEST(&quot;REVENUE_BY_CATEGORY&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+      WHERE
+        CAST(CAST(_fm_t -&gt;&gt; &#x27;total&#x27; AS BIGINT) AS BIGINT) &gt; CAST(100 AS BIGINT)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ACTIVE_CATEGORIES&quot;
+  FROM CTE_1__w0 AS s
+), step_active__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ACTIVE_CATEGORIES&quot; AS &quot;ACTIVE&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  CASE
+    WHEN &quot;ACTIVE&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;category&#x27;),
+          &#x27;total&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;total&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ACTIVE&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ACTIVE&quot;
+FROM step_active__w0</pre>
+<p>Trino:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR)) IS NULL
+      OR CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(
+            CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(
+                CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(category VARCHAR, amount BIGINT)))
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    t.category AS &quot;category&quot;,
+    t.amount AS &quot;amount&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;ORDERS&quot;) WITH ORDINALITY AS t(category, amount, xord)
+    ON TRUE
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+  ) AS t2
+), step_amount__w1 AS (
+  SELECT
+    CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2bt9hc57 BIGINT, feature_or_field_tydupd1e BIGINT)) AS &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM CTE_2_aggregation__w1
+), step_total__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;CATEGORY&quot;, &quot;TOTAL&quot;) AS ROW(category VARCHAR, total BIGINT)) ORDER BY &quot;TOTAL&quot; DESC, &quot;XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), step_active__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;ORDERS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, ARRAY[])
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE TRANSFORM(
+          FILTER(
+            (
+              CASE
+                WHEN s.&quot;ORDERS&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(p.&quot;REVENUE_BY_CATEGORY&quot;, ARRAY[])
+              END
+            ),
+            _fm_t -&gt; CAST(_fm_t.total AS BIGINT) &gt; CAST(100 AS BIGINT)
+          ),
+          _fm_t -&gt; CAST(ROW(CAST(_fm_t.category AS VARCHAR), CAST(_fm_t.total AS BIGINT)) AS ROW(category VARCHAR, total BIGINT))
+        )
+      END
+    ) AS &quot;ACTIVE&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM step_active__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(100 AS Nullable(Int64)),
+            CAST(200 AS Nullable(Int64)),
+            CAST(50 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(100 AS Nullable(Int64)),
+                  CAST(200 AS Nullable(Int64)),
+                  CAST(50 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64))))) AS &quot;ORDERS&quot;
+), CTE_SOURCE_REVENUE_BY_CATEGORY__w0 AS (
+  SELECT
+    st.&quot;category&quot; AS &quot;category&quot;,
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_orders__w0.&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_REVENUE_BY_CATEGORY__w0
+  ) AS t2
+), step_amount__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+    CAST(keys_source_import__w1.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w1
+), step_total__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+  ORDER BY
+    &quot;TOTAL&quot; DESC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          indexOf(
+            arrayReverseSort(
+              arrayMap(
+                _fm_q -&gt; tupleElement(_fm_q, 3),
+                groupArray(
+                  tuple(
+                    tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;TOTAL&quot; AS &quot;total&quot;),
+                    isNull(&quot;TOTAL&quot;),
+                    &quot;TOTAL&quot;,
+                    isNull(&quot;XORD_FIRST&quot;),
+                    &quot;XORD_FIRST&quot;
+                  )
+                )
+              )
+            ),
+            tupleElement(_fm_p, 3)
+          ),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;TOTAL&quot; AS &quot;total&quot;),
+            isNull(&quot;TOTAL&quot;),
+            &quot;TOTAL&quot;,
+            isNull(&quot;XORD_FIRST&quot;),
+            &quot;XORD_FIRST&quot;
+          )
+        )
+      )
+    ) AS &quot;REVENUE_BY_CATEGORY&quot;
+  FROM CTE_1_transformation__w0
+), step_active__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;ORDERS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+              CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+            )
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN s.&quot;ORDERS&quot; IS NULL
+          THEN NULL
+          ELSE arrayMap(
+            _fm_t -&gt; CAST(tuple(CAST(_fm_t.category AS Nullable(String)), CAST(_fm_t.total AS Nullable(Int64))) AS Nullable(Tuple(&quot;category&quot; Nullable(String), &quot;total&quot; Nullable(Int64)))),
+            arrayFilter(
+              _fm_t -&gt; CAST(_fm_t.total AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64)),
+              COALESCE(
+                CAST(CAST(p.&quot;REVENUE_BY_CATEGORY&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+                CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+              )
+            )
+          )
+        END
+      END
+    ) AS &quot;ACTIVE&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;ORDERS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;REVENUE_BY_CATEGORY&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM step_active__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_orders__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;), &#x27;category&#x27;),
+      array_to_structs(make_array(cast(100 as bigint), cast(200 as bigint), cast(50 as bigint)), &#x27;amount&#x27;)
+    ) as &quot;orders&quot;
+), cte_source_revenue_by_category__w0 as (
+  select
+    &quot;st&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys.&quot;orders&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;orders&quot;) ignore nulls as &quot;orders&quot;
+      from step_orders__w0
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w1 as (
+  select
+    t2.&quot;category&quot; as &quot;category&quot;,
+    t2.&quot;amount&quot; as &quot;amount&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;category&quot;,
+      &quot;amount&quot;,
+      &quot;xord&quot;
+    from cte_source_revenue_by_category__w0
+  ) as t2
+), step_amount__w1 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    case
+      when not (
+        sum(cast(&quot;amount&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;amount&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;amount&quot; as decimal(38, 0))) as bigint)
+    end as &quot;feature_or_field_2bt9hc57&quot;,
+    cast(min(&quot;xord&quot;) as bigint) as &quot;feature_or_field_tydupd1e&quot;
+  from step_amount__w1
+  group by
+    &quot;category&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;category&quot;,
+    named_struct(
+      &#x27;feature_or_field_2bt9hc57&#x27;,
+      &quot;feature_or_field_2bt9hc57&quot;,
+      &#x27;feature_or_field_tydupd1e&#x27;,
+      &quot;feature_or_field_tydupd1e&quot;
+    ) as &quot;aggregate_2qgxyz9r&quot;
+  from cte_2_aggregation__w1
+), cte_2__w1 as (
+  select
+    &quot;category&quot;,
+    &quot;aggregate_2qgxyz9r&quot;
+  from cte_2_aggregation_pack__w1
+), step_total__w1 as (
+  select
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_2bt9hc57&#x27;] as &quot;total&quot;,
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_tydupd1e&#x27;] as &quot;xord_first&quot;,
+    &quot;category&quot;,
+    &quot;aggregate_2qgxyz9r&quot;
+  from cte_2__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    &quot;total&quot; as &quot;total&quot;,
+    &quot;xord_first&quot; as &quot;xord_first&quot;
+  from step_total__w1
+  order by
+    &quot;total&quot; desc nulls last
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;total&quot;,
+              &#x27;k1_0&#x27;,
+              -(
+                &quot;xord_first&quot;
+              ),
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;category&#x27;, &quot;category&quot;, &#x27;total&#x27;, &quot;total&quot;)
+            )
+          ),
+          &#x27;DESC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;revenue_by_category&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;orders&quot; is null
+      then null
+      else coalesce(
+        p.&quot;revenue_by_category&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;category&#x27;, cast(null as varchar), &#x27;total&#x27;, cast(null as bigint))),
+          1,
+          0
+        )
+      )
+    end as &quot;revenue_by_category&quot;
+  from step_orders__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), cte_2__w0 as (
+  select
+    case
+      when &quot;revenue_by_category&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;revenue_by_category&quot;,
+          (_fm_t) -&gt; cast(_fm_t[&#x27;total&#x27;] as bigint) &gt; cast(100 as bigint)
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;category&#x27;,
+          cast(_fm_t[&#x27;category&#x27;] as varchar),
+          &#x27;total&#x27;,
+          cast(_fm_t[&#x27;total&#x27;] as bigint)
+        )
+      )
+    end as &quot;active_categories&quot;
+  from cte_1__w0 as s
+), step_active__w0 as (
+  select
+    &quot;active_categories&quot; as &quot;active&quot;
+  from cte_2__w0
+)
+select
+  &quot;active&quot; as &quot;active&quot;
+from step_active__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

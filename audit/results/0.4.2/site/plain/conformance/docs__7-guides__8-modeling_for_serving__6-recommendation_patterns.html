@@ -1,0 +1,3316 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recommendation patterns (docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt</code></p><h1>Recommendation patterns</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/modeling_for_serving/recommendation_patterns">https://docs.featuremesh.com/docs/guides/modeling_for_serving/recommendation_patterns</a>. 4 snippets.</p><ul><li><a href="#reco_pair_from_user_history">reco_pair_from_user_history</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#reco_pair_related_on_refused">reco_pair_related_on_refused</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#reco_value_vs_group_average">reco_value_vs_group_average</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#reco_group_average_of_aggregate_refused">reco_group_average_of_aggregate_refused</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li></ul><section class=snippet id="reco_pair_from_user_history"><h2>reco_pair_from_user_history</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt#001.reco_pair_from_user_history</code>; tags: recommendation_patterns, user_item_cross_features</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    items := ENTITY(),
+    events := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    item_id := INPUT(BIGINT#items),
+    event_id := INPUT(BIGINT#events),
+    ev := INLINE_COLUMNS(
+        event_id BIGINT#events BIND TO event_id,
+        user_id BIGINT#users,
+        item_id BIGINT#items,
+        kind VARCHAR
+        FROM JSON([
+            {&quot;event_id&quot;: 1, &quot;user_id&quot;: 1, &quot;item_id&quot;: 10, &quot;kind&quot;: &quot;view&quot;},
+            {&quot;event_id&quot;: 2, &quot;user_id&quot;: 1, &quot;item_id&quot;: 10, &quot;kind&quot;: &quot;view&quot;},
+            {&quot;event_id&quot;: 3, &quot;user_id&quot;: 1, &quot;item_id&quot;: 10, &quot;kind&quot;: &quot;buy&quot;},
+            {&quot;event_id&quot;: 4, &quot;user_id&quot;: 1, &quot;item_id&quot;: 20, &quot;kind&quot;: &quot;view&quot;},
+            {&quot;event_id&quot;: 5, &quot;user_id&quot;: 2, &quot;item_id&quot;: 10, &quot;kind&quot;: &quot;view&quot;}
+        ])
+    ),
+    user_history := user_id.RELATED(
+        ARRAY_AGG(ROW(ev[item_id] AS item_id, ev[kind] AS kind))
+        GROUP BY (ev[user_id])
+    ),
+    pair_views := ARRAY_COUNT(
+        user_history.CARRY(item_id AS candidate).TRANSFORM(
+            RETURN kind
+            WHERE item_id = candidate AND kind = &#x27;view&#x27;
+        ).UNWRAP()
+    ),
+    pair_bought := ARRAY_COUNT(
+        user_history.CARRY(item_id AS candidate).TRANSFORM(
+            RETURN kind
+            WHERE item_id = candidate AND kind = &#x27;buy&#x27;
+        ).UNWRAP()
+    )
+    &gt; 0
+RETURN
+    user_id,
+    item_id,
+    pair_views,
+    pair_bought
+FOR CROSS
+    user_id := BIND_VALUES(ARRAY(1, 2)),
+    item_id := BIND_VALUES(ARRAY(10, 20, 30)),
+    NESTED event_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+ORDER BY
+    user_id,
+    item_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>ITEM_ID <span class=muted>BIGINT</span></th><th>PAIR_VIEWS <span class=muted>BIGINT</span></th><th>PAIR_BOUGHT <span class=muted>BOOLEAN</span></th></tr><tr><td>1</td><td>10</td><td>2</td><td>true</td></tr><tr><td>1</td><td>20</td><td>1</td><td>false</td></tr><tr><td>1</td><td>30</td><td>0</td><td>false</td></tr><tr><td>2</td><td>10</td><td>1</td><td>false</td></tr><tr><td>2</td><td>20</td><td>0</td><td>false</td></tr><tr><td>2</td><td>30</td><td>0</td><td>false</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EV_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;item_id&quot; AS &quot;final_row__item_id&quot;,
+    &quot;kind&quot; AS &quot;final_row__kind&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(&quot;KIND&quot; AS TEXT) AS &quot;KIND&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;buy&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;20&#x27;, &#x27;view&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;10&#x27;, &#x27;view&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;ITEM_ID&quot;, &quot;KIND&quot;)
+  ) AS _wrapped
+), keys_unnamed_n9kjufdk__w6 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENT_ID&quot;)
+), keys_unnamed_wgra9kf6__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), keys_unnamed_chbceg6g__w2 AS (
+  SELECT
+    &quot;ITEM_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(20 AS BIGINT), CAST(30 AS BIGINT)] AS BIGINT[])) AS t(&quot;ITEM_ID&quot;)
+), step_user_id__w1 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wgra9kf6__w1
+), step_item_id__w2 AS (
+  SELECT
+    CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;
+  FROM keys_unnamed_chbceg6g__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS STRUCT(&quot;item_id&quot; BIGINT, &quot;kind&quot; TEXT)[]) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+        COALESCE(
+          LIST_SORT(ARRAY_AGG(&quot;UNNAMED_FEATURE_BV3U93&quot;), &#x27;ASC&#x27;, &#x27;NULLS LAST&#x27;),
+          CAST([] AS STRUCT(&quot;item_id&quot; BIGINT, &quot;kind&quot; TEXT)[])
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+      FROM (
+        SELECT
+          (
+            {&#x27;item_id&#x27;: CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS BIGINT), &#x27;kind&#x27;: CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS TEXT)}
+          ) AS &quot;UNNAMED_FEATURE_BV3U93&quot;,
+          CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_7BHWXF&quot;
+        FROM keys_unnamed_n9kjufdk__w6
+        LEFT JOIN &quot;_fm_isolated_EV_QUERY__w4&quot; AS &quot;source_EV_QUERY&quot;
+          ON &quot;source_EV_QUERY&quot;.&quot;EVENT_ID&quot; = CAST(keys_unnamed_n9kjufdk__w6.&quot;EVENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w1 AS step_user_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_unnamed_feature_2hvtev__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      CAST(LIST_TRANSFORM(
+        (
+          CASE
+            WHEN CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS STRUCT(&quot;item_id&quot; BIGINT, &quot;kind&quot; TEXT)[]),
+              CAST([] AS STRUCT(&quot;item_id&quot; BIGINT, &quot;kind&quot; TEXT)[])
+            )
+          END
+        ),
+        LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;candidate&quot; := CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT))
+      ) AS STRUCT(&quot;item_id&quot; BIGINT, &quot;kind&quot; TEXT, &quot;candidate&quot; BIGINT)[]) AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+      CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+    FROM step_user_id__w1
+    CROSS JOIN (
+      SELECT
+        &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;
+      FROM step_item_id__w2
+    ) AS &quot;source_UNNAMED_CHBCEG6G&quot;
+    LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+      ON CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  ) AS _shared
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;item_id&quot; AS BIGINT) = CAST(_fm_t.&quot;candidate&quot; AS BIGINT)
+          AND CAST(_fm_t.&quot;kind&quot; AS TEXT) = &#x27;view&#x27;
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;kind&#x27;: CAST(_fm_t.&quot;kind&quot; AS TEXT)}
+    ) AS &quot;UNNAMED_FEATURE_2YK1PA&quot;
+  FROM step_unnamed_feature_2hvtev__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_2YK1PA&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;item_id&quot; AS BIGINT) = CAST(_fm_t.&quot;candidate&quot; AS BIGINT)
+          AND CAST(_fm_t.&quot;kind&quot; AS TEXT) = &#x27;buy&#x27;
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;kind&#x27;: CAST(_fm_t.&quot;kind&quot; AS TEXT)}
+    ) AS &quot;UNNAMED_FEATURE_2738GB&quot;
+  FROM CTE_4__w0 AS s
+), step_pair_bought__w0 AS (
+  SELECT
+    LENGTH(LIST_TRANSFORM(&quot;UNNAMED_FEATURE_2738GB&quot;, LAMBDA _fm_x : _fm_x.&quot;kind&quot;)) &gt; CAST(0 AS BIGINT) AS &quot;PAIR_BOUGHT&quot;,
+    LENGTH(LIST_TRANSFORM(&quot;UNNAMED_FEATURE_2YK1PA&quot;, LAMBDA _fm_x : _fm_x.&quot;kind&quot;)) AS &quot;PAIR_VIEWS&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;,
+  &quot;PAIR_VIEWS&quot; AS &quot;PAIR_VIEWS&quot;,
+  &quot;PAIR_BOUGHT&quot; AS &quot;PAIR_BOUGHT&quot;
+FROM step_pair_bought__w0
+ORDER BY
+  &quot;USER_ID&quot; ASC,
+  &quot;ITEM_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EV_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;ITEM_ID&quot; AS &quot;final_row__item_id&quot;,
+    &quot;KIND&quot; AS &quot;final_row__kind&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(&quot;KIND&quot; AS VARCHAR) AS &quot;KIND&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;buy&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;20&#x27;, &#x27;view&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;10&#x27;, &#x27;view&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;ITEM_ID&quot;, &quot;KIND&quot;)
+  ) AS _wrapped
+), keys_unnamed_n9kjufdk__w6 AS (
+  SELECT
+    CAST(t_4.&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_4(&quot;EVENT_ID&quot;)
+), keys_unnamed_wgra9kf6__w1 AS (
+  SELECT
+    CAST(t_1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;USER_ID&quot;)
+), keys_unnamed_chbceg6g__w2 AS (
+  SELECT
+    CAST(t_2.&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(20 AS BIGINT)),
+    (CAST(30 AS BIGINT))) AS t_2(&quot;ITEM_ID&quot;)
+), step_user_id__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wgra9kf6__w1
+), step_item_id__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;
+  FROM keys_unnamed_chbceg6g__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS JSONB[]) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(
+            &quot;UNNAMED_FEATURE_BV3U93&quot; ORDER BY &quot;UNNAMED_FEATURE_BV3U93&quot; IS NULL ASC, CAST(&quot;UNNAMED_FEATURE_BV3U93&quot; -&gt;&gt; &#x27;item_id&#x27; AS BIGINT) ASC, CAST(&quot;UNNAMED_FEATURE_BV3U93&quot; -&gt;&gt; &#x27;kind&#x27; AS VARCHAR) ASC
+          ),
+          CAST(ARRAY[] AS JSONB[])
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+      FROM (
+        SELECT
+          (
+            JSONB_BUILD_OBJECT(
+              &#x27;item_id&#x27;,
+              CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS BIGINT),
+              &#x27;kind&#x27;,
+              CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS VARCHAR)
+            )
+          ) AS &quot;UNNAMED_FEATURE_BV3U93&quot;,
+          CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_7BHWXF&quot;
+        FROM keys_unnamed_n9kjufdk__w6
+        LEFT JOIN &quot;_fm_isolated_EV_QUERY__w4&quot; AS &quot;source_EV_QUERY&quot;
+          ON &quot;source_EV_QUERY&quot;.&quot;EVENT_ID&quot; = CAST(keys_unnamed_n9kjufdk__w6.&quot;EVENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w1 AS step_user_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_unnamed_feature_2hvtev__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      CASE
+        WHEN (
+          CASE
+            WHEN CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS JSONB[]),
+              CAST(ARRAY[] AS JSONB[])
+            )
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;item_id&#x27;,
+            _fm_x -&gt; &#x27;item_id&#x27;,
+            &#x27;kind&#x27;,
+            _fm_x -&gt; &#x27;kind&#x27;,
+            &#x27;candidate&#x27;,
+            CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT)
+          )
+        FROM UNNEST((
+          CASE
+            WHEN CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS JSONB[]),
+              CAST(ARRAY[] AS JSONB[])
+            )
+          END
+        )) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+      CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+    FROM step_user_id__w1
+    CROSS JOIN (
+      SELECT
+        &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;
+      FROM step_item_id__w2
+    ) AS &quot;source_UNNAMED_CHBCEG6G&quot;
+    LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+      ON CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  ) AS _shared
+), CTE_4__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2HVTEV&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;kind&#x27;, CAST(_fm_t -&gt;&gt; &#x27;kind&#x27; AS VARCHAR))
+      FROM UNNEST(&quot;UNNAMED_FEATURE_2HVTEV&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;item_id&#x27; AS BIGINT) = CAST(_fm_t -&gt;&gt; &#x27;candidate&#x27; AS BIGINT)
+          AND CAST(_fm_t -&gt;&gt; &#x27;kind&#x27; AS VARCHAR) = &#x27;view&#x27;
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_2YK1PA&quot;
+  FROM step_unnamed_feature_2hvtev__w0 AS s
+), CTE_5__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_2YK1PA&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG9R9B&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;kind&#x27;, CAST(_fm_t -&gt;&gt; &#x27;kind&#x27; AS VARCHAR))
+      FROM UNNEST(&quot;UNNAMED_FEATURE_RG9R9B&quot;) WITH ORDINALITY AS _t2(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;item_id&#x27; AS BIGINT) = CAST(_fm_t -&gt;&gt; &#x27;candidate&#x27; AS BIGINT)
+          AND CAST(_fm_t -&gt;&gt; &#x27;kind&#x27; AS VARCHAR) = &#x27;buy&#x27;
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_2738GB&quot;
+  FROM CTE_4__w0 AS s
+), step_pair_bought__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CARDINALITY(
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_2738GB&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;kind&#x27;
+        FROM UNNEST(&quot;UNNAMED_FEATURE_2738GB&quot;) WITH ORDINALITY AS _t3(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END
+    ) AS BIGINT) &gt; CAST(0 AS BIGINT) AS &quot;PAIR_BOUGHT&quot;,
+    CAST(CARDINALITY(
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_2YK1PA&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;kind&#x27;
+        FROM UNNEST(&quot;UNNAMED_FEATURE_2YK1PA&quot;) WITH ORDINALITY AS _t4(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END
+    ) AS BIGINT) AS &quot;PAIR_VIEWS&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;,
+  &quot;PAIR_VIEWS&quot; AS &quot;PAIR_VIEWS&quot;,
+  &quot;PAIR_BOUGHT&quot; AS &quot;PAIR_BOUGHT&quot;
+FROM step_pair_bought__w0
+ORDER BY
+  &quot;USER_ID&quot; ASC,
+  &quot;ITEM_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EV_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;item_id&quot; AS &quot;final_row__item_id&quot;,
+    &quot;kind&quot; AS &quot;final_row__kind&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(&quot;KIND&quot; AS VARCHAR) AS &quot;KIND&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;buy&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;20&#x27;, &#x27;view&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;10&#x27;, &#x27;view&#x27;)) AS _source(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;ITEM_ID&quot;, &quot;KIND&quot;)
+  ) AS _wrapped
+), keys_unnamed_n9kjufdk__w6 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENT_ID&quot;)
+), keys_unnamed_wgra9kf6__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), keys_unnamed_chbceg6g__w2 AS (
+  SELECT
+    &quot;ITEM_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(20 AS BIGINT), CAST(30 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ITEM_ID&quot;)
+), step_user_id__w1 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wgra9kf6__w1
+), step_item_id__w2 AS (
+  SELECT
+    CAST(&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;
+  FROM keys_unnamed_chbceg6g__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS ARRAY(ROW(item_id BIGINT, kind VARCHAR))) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(
+            &quot;UNNAMED_FEATURE_BV3U93&quot; ORDER BY &quot;UNNAMED_FEATURE_BV3U93&quot; IS NULL ASC, &quot;UNNAMED_FEATURE_BV3U93&quot;.item_id ASC, &quot;UNNAMED_FEATURE_BV3U93&quot;.kind ASC
+          ),
+          CAST(ARRAY[] AS ARRAY(ROW(item_id BIGINT, kind VARCHAR)))
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+      FROM (
+        SELECT
+          CAST(ROW(
+            CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS BIGINT),
+            CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS VARCHAR)
+          ) AS ROW(item_id BIGINT, kind VARCHAR)) AS &quot;UNNAMED_FEATURE_BV3U93&quot;,
+          CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__user_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_7BHWXF&quot;
+        FROM keys_unnamed_n9kjufdk__w6
+        LEFT JOIN &quot;_fm_isolated_EV_QUERY__w4&quot; AS &quot;source_EV_QUERY&quot;
+          ON &quot;source_EV_QUERY&quot;.&quot;EVENT_ID&quot; = CAST(keys_unnamed_n9kjufdk__w6.&quot;EVENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w1 AS step_user_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_unnamed_feature_2hvtev__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      CAST(TRANSFORM(
+        (
+          CASE
+            WHEN CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS ARRAY(ROW(item_id BIGINT, kind VARCHAR))),
+              CAST(ARRAY[] AS ARRAY(ROW(item_id BIGINT, kind VARCHAR)))
+            )
+          END
+        ),
+        _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT))
+      ) AS ARRAY(ROW(item_id BIGINT, kind VARCHAR, candidate BIGINT))) AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+      CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS BIGINT) AS &quot;ITEM_ID&quot;,
+      CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+    FROM step_user_id__w1
+    CROSS JOIN (
+      SELECT
+        &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;
+      FROM step_item_id__w2
+    ) AS &quot;source_UNNAMED_CHBCEG6G&quot;
+    LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+      ON CAST(step_user_id__w1.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  ) AS _shared
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2HVTEV&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.item_id AS BIGINT) = CAST(_fm_t.candidate AS BIGINT)
+            AND CAST(_fm_t.kind AS VARCHAR) = &#x27;view&#x27;
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.kind AS VARCHAR)) AS ROW(kind VARCHAR))
+      )
+    END AS &quot;UNNAMED_FEATURE_2YK1PA&quot;
+  FROM step_unnamed_feature_2hvtev__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_2YK1PA&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG9R9B&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.item_id AS BIGINT) = CAST(_fm_t.candidate AS BIGINT)
+            AND CAST(_fm_t.kind AS VARCHAR) = &#x27;buy&#x27;
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.kind AS VARCHAR)) AS ROW(kind VARCHAR))
+      )
+    END AS &quot;UNNAMED_FEATURE_2738GB&quot;
+  FROM CTE_4__w0 AS s
+), step_pair_bought__w0 AS (
+  SELECT
+    CARDINALITY(TRANSFORM(&quot;UNNAMED_FEATURE_2738GB&quot;, _fm_x -&gt; _fm_x.kind)) &gt; CAST(0 AS BIGINT) AS &quot;PAIR_BOUGHT&quot;,
+    CARDINALITY(TRANSFORM(&quot;UNNAMED_FEATURE_2YK1PA&quot;, _fm_x -&gt; _fm_x.kind)) AS &quot;PAIR_VIEWS&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;,
+  &quot;PAIR_VIEWS&quot; AS &quot;PAIR_VIEWS&quot;,
+  &quot;PAIR_BOUGHT&quot; AS &quot;PAIR_BOUGHT&quot;
+FROM step_pair_bought__w0
+ORDER BY
+  &quot;USER_ID&quot; ASC,
+  &quot;ITEM_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EV_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ITEM_ID&quot;) AS &quot;final_row__item_id&quot;,
+    toNullable(&quot;KIND&quot;) AS &quot;final_row__kind&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;,
+      CAST(_source.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source.&quot;ITEM_ID&quot; AS Nullable(Int64)) AS &quot;ITEM_ID&quot;,
+      CAST(_source.&quot;KIND&quot; AS Nullable(String)) AS &quot;KIND&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;ITEM_ID&quot;,
+        tupleElement(_fm_t, 4) AS &quot;KIND&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;buy&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;1&#x27;, &#x27;20&#x27;, &#x27;view&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2&#x27;, &#x27;10&#x27;, &#x27;view&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_wgra9kf6__w5 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t_3
+), keys_unnamed_n9kjufdk__w6 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENT_ID&quot;
+  ) AS t_4
+), keys_unnamed_chbceg6g__w3 AS (
+  SELECT
+    &quot;ITEM_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(20 AS Nullable(Int64)),
+          CAST(30 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ITEM_ID&quot;
+  ) AS t_2
+), step_user_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_wgra9kf6__w5.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_wgra9kf6__w5
+), step_event_id__w6 AS (
+  SELECT
+    CAST(keys_unnamed_n9kjufdk__w6.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;
+  FROM keys_unnamed_n9kjufdk__w6
+), step_item_id__w3 AS (
+  SELECT
+    CAST(keys_unnamed_chbceg6g__w3.&quot;ITEM_ID&quot; AS Nullable(Int64)) AS &quot;ITEM_ID&quot;
+  FROM keys_unnamed_chbceg6g__w3
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(source_UNNAMED_WGRA9KF6_2.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7)
+          ),
+          groupArray(
+            tuple(
+              (
+                tuple(
+                  CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS Nullable(Int64)) AS &quot;item_id&quot;,
+                  CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS Nullable(String)) AS &quot;kind&quot;
+                )
+              ),
+              isNull(
+                (
+                  tuple(
+                    CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS Nullable(Int64)) AS &quot;item_id&quot;,
+                    CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS Nullable(String)) AS &quot;kind&quot;
+                  )
+                ) IS NULL
+              ),
+              (
+                tuple(
+                  CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS Nullable(Int64)) AS &quot;item_id&quot;,
+                  CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS Nullable(String)) AS &quot;kind&quot;
+                )
+              ) IS NULL,
+              isNull(CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS Nullable(Int64))),
+              CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__item_id&quot; AS Nullable(Int64)),
+              isNull(CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS Nullable(String))),
+              CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__kind&quot; AS Nullable(String))
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(item_id Nullable(Int64), kind Nullable(String)))))
+    ) AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+      FROM step_user_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_WGRA9KF6_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+      FROM step_event_id__w6
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_N9KJUFDK&quot;
+  JOIN &quot;_fm_isolated_EV_QUERY__w4&quot; AS &quot;source_EV_QUERY&quot;
+    ON &quot;source_EV_QUERY&quot;.&quot;EVENT_ID&quot; = &quot;source_UNNAMED_N9KJUFDK&quot;.&quot;EVENT_ID&quot;
+  WHERE
+    (
+      CAST(&quot;source_EV_QUERY&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) = CAST(source_UNNAMED_WGRA9KF6_2.&quot;USER_ID&quot; AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_WGRA9KF6_2.&quot;USER_ID&quot; AS Nullable(Int64))
+), CTE_3__w1 AS (
+  SELECT
+    &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot;
+  FROM CTE_3__w1
+), step_unnamed_feature_2hvtev__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+    &quot;UNNAMED_FEATURE_2HVTEV&quot; AS &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      CASE
+        WHEN CAST(step_user_id__w2.&quot;USER_ID&quot; AS Nullable(Int64)) IS NULL
+        THEN NULL
+        ELSE CAST(CAST(arrayMap(
+          _fm_x -&gt; tuple(
+            tupleElement(_fm_x, 1),
+            tupleElement(_fm_x, 2),
+            CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS Nullable(Int64))
+          ),
+          COALESCE(
+            CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_2UG9UP7K&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(item_id Nullable(Int64), kind Nullable(String))))),
+            CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(item_id Nullable(Int64), kind Nullable(String)))))
+          )
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Int64))))) AS Array(
+          Nullable(Tuple(item_id Nullable(Int64), kind Nullable(String), candidate Nullable(Int64)))
+        ))
+      END AS &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+      CAST(&quot;source_UNNAMED_CHBCEG6G&quot;.&quot;ITEM_ID&quot; AS Nullable(Int64)) AS &quot;ITEM_ID&quot;,
+      CAST(step_user_id__w2.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+    FROM step_user_id__w5 AS step_user_id__w2
+    CROSS JOIN (
+      SELECT
+        &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;
+      FROM step_item_id__w3
+    ) AS &quot;source_UNNAMED_CHBCEG6G&quot;
+    LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+      ON CAST(step_user_id__w2.&quot;USER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;USER_ID&quot;
+  ) AS _shared
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;USER_ID&quot;,
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_RG9R9B&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2HVTEV&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_2HVTEV&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.kind AS Nullable(String))) AS Nullable(Tuple(&quot;kind&quot; Nullable(String)))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.item_id AS Nullable(Int64)) = CAST(_fm_t.candidate AS Nullable(Int64))
+              AND CAST(_fm_t.kind AS Nullable(String)) = &#x27;view&#x27;
+            ),
+            CAST(
+              &quot;UNNAMED_FEATURE_2HVTEV&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2HVTEV&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;UNNAMED_FEATURE_2YK1PA&quot;
+  FROM step_unnamed_feature_2hvtev__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ITEM_ID&quot;,
+    s.&quot;USER_ID&quot;,
+    s.&quot;UNNAMED_FEATURE_2YK1PA&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG9R9B&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_RG9R9B&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.kind AS Nullable(String))) AS Nullable(Tuple(&quot;kind&quot; Nullable(String)))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.item_id AS Nullable(Int64)) = CAST(_fm_t.candidate AS Nullable(Int64))
+              AND CAST(_fm_t.kind AS Nullable(String)) = &#x27;buy&#x27;
+            ),
+            CAST(
+              &quot;UNNAMED_FEATURE_RG9R9B&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_RG9R9B&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;UNNAMED_FEATURE_2738GB&quot;
+  FROM CTE_4__w0 AS s
+), step_pair_bought__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_2738GB&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        arrayMap(
+          _fm_x -&gt; _fm_x.kind,
+          CAST(
+            &quot;UNNAMED_FEATURE_2738GB&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2738GB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          )
+        )
+      )
+    END &gt; CAST(0 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;PAIR_BOUGHT&quot;,
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_2YK1PA&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        arrayMap(
+          _fm_x -&gt; _fm_x.kind,
+          CAST(
+            &quot;UNNAMED_FEATURE_2YK1PA&quot;,
+            replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2YK1PA&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+          )
+        )
+      )
+    END AS &quot;PAIR_VIEWS&quot;,
+    &quot;ITEM_ID&quot;,
+    &quot;USER_ID&quot;
+  FROM CTE_5__w0
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;ITEM_ID&quot; AS &quot;ITEM_ID&quot;,
+  &quot;PAIR_VIEWS&quot; AS &quot;PAIR_VIEWS&quot;,
+  &quot;PAIR_BOUGHT&quot; AS &quot;PAIR_BOUGHT&quot;
+FROM step_pair_bought__w0
+ORDER BY
+  &quot;USER_ID&quot; ASC,
+  &quot;ITEM_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ev_query__w4&quot; as (
+  select
+    *,
+    &quot;item_id&quot; as &quot;final_row__item_id&quot;,
+    &quot;kind&quot; as &quot;final_row__kind&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;item_id&quot; as bigint) as &quot;item_id&quot;,
+      cast(&quot;kind&quot; as varchar) as &quot;kind&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;view&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;10&#x27;, &#x27;buy&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;20&#x27;, &#x27;view&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;10&#x27;, &#x27;view&#x27;)) as _source(&quot;event_id&quot;, &quot;user_id&quot;, &quot;item_id&quot;, &quot;kind&quot;)
+  ) as _wrapped
+), keys_unnamed_wgra9kf6__w5 as (
+  select
+    &quot;user_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;user_id&quot;
+  ) as t_1
+), keys_unnamed_n9kjufdk__w6 as (
+  select
+    &quot;event_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;event_id&quot;
+  ) as t_2
+), keys_unnamed_chbceg6g__w3 as (
+  select
+    &quot;item_id&quot;
+  from (
+    select
+      unnest(make_array(cast(10 as bigint), cast(20 as bigint), cast(30 as bigint))) as &quot;item_id&quot;
+  ) as t_4
+), step_user_id__w5 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from keys_unnamed_wgra9kf6__w5
+), step_event_id__w6 as (
+  select
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;
+  from keys_unnamed_n9kjufdk__w6
+), step_item_id__w3 as (
+  select
+    cast(&quot;item_id&quot; as bigint) as &quot;item_id&quot;
+  from keys_unnamed_chbceg6g__w3
+), source_external_with_bindings_21swhqnb__w1 as (
+  select
+    source_unnamed_wgra9kf6_1.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_unnamed_n9kjufdk&quot;.&quot;event_id&quot; as &quot;event_id&quot;,
+    &quot;source_ev_query&quot;.&quot;final_row__item_id&quot; as &quot;unnamed_feature_24m9vs&quot;,
+    &quot;source_ev_query&quot;.&quot;final_row__kind&quot; as &quot;unnamed_feature_22x1xq&quot;,
+    &quot;source_ev_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_7bhwxf&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;user_id&quot; as &quot;user_id&quot;
+      from step_user_id__w5
+    ) as _distinct_keys_1
+  ) as source_unnamed_wgra9kf6_1
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;event_id&quot; as &quot;event_id&quot;
+      from step_event_id__w6
+    ) as _distinct_keys_2
+  ) as &quot;source_unnamed_n9kjufdk&quot;
+  left join &quot;_fm_isolated_ev_query__w4&quot; as &quot;source_ev_query&quot;
+    on (&quot;source_ev_query&quot;.&quot;event_id&quot; = &quot;source_unnamed_n9kjufdk&quot;.&quot;event_id&quot;)
+    and (&quot;source_ev_query&quot;.&quot;user_id&quot; = source_unnamed_wgra9kf6_1.&quot;user_id&quot;)
+), source_external_with_bindings_2cf778bm__w0 as (
+  select
+    source_unnamed_wgra9kf6_2.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_unnamed_chbceg6g&quot;.&quot;item_id&quot; as &quot;item_id&quot;
+  from (
+    select
+      &quot;user_id&quot; as &quot;user_id&quot;
+    from step_user_id__w5 as step_user_id__w2
+  ) as source_unnamed_wgra9kf6_2
+  cross join (
+    select
+      &quot;item_id&quot; as &quot;item_id&quot;
+    from step_item_id__w3
+  ) as &quot;source_unnamed_chbceg6g&quot;
+), step_event_id__w1 as (
+  select
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+    cast(&quot;unnamed_feature_22x1xq&quot; as varchar) as &quot;unnamed_feature_22x1xq&quot;,
+    cast(&quot;unnamed_feature_24m9vs&quot; as bigint) as &quot;unnamed_feature_24m9vs&quot;,
+    cast(&quot;unnamed_feature_7bhwxf&quot; as bigint) as &quot;unnamed_feature_7bhwxf&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_21swhqnb__w1
+), step_item_id__w0 as (
+  select
+    cast(&quot;item_id&quot; as bigint) as &quot;item_id&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_2cf778bm__w0
+), step_unnamed_feature_bv3u93__w1 as (
+  select
+    named_struct(&#x27;item_id&#x27;, &quot;unnamed_feature_24m9vs&quot;, &#x27;kind&#x27;, &quot;unnamed_feature_22x1xq&quot;) as &quot;unnamed_feature_bv3u93&quot;,
+    &quot;unnamed_feature_7bhwxf&quot; = &quot;user_id&quot; as &quot;unnamed_feature_rgbon_p_2ug9up7k&quot;,
+    &quot;user_id&quot;
+  from step_event_id__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    coalesce(
+      array_agg(
+        &quot;unnamed_feature_bv3u93&quot; order by &quot;unnamed_feature_bv3u93&quot; is null asc, extract_field(&quot;unnamed_feature_bv3u93&quot;, named_struct(&#x27;item_id&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_bv3u93&quot;, named_struct(&#x27;kind&#x27;, &#x27;_&#x27;)) asc
+      ),
+      array_slice(
+        make_array(named_struct(&#x27;item_id&#x27;, cast(null as bigint), &#x27;kind&#x27;, cast(null as varchar))),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_rgbon_a_2ug9up7k&quot;
+  from step_unnamed_feature_bv3u93__w1
+  where
+    &quot;unnamed_feature_rgbon_p_2ug9up7k&quot;
+  group by
+    &quot;user_id&quot;
+), cte_3__w1 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_rgbon_a_2ug9up7k&quot;
+  from cte_3_aggregation__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;unnamed_feature_rgbon_a_2ug9up7k&quot; as &quot;unnamed_feature_rgbon_a_2ug9up7k&quot;
+  from cte_3__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;item_id&quot; as &quot;item_id&quot;,
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    case
+      when prev.&quot;user_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_rgbon_a_2ug9up7k&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;item_id&#x27;, cast(null as bigint), &#x27;kind&#x27;, cast(null as varchar))),
+          1,
+          0
+        )
+      )
+    end as &quot;user_history&quot;
+  from step_item_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), step_unnamed_feature_2hvtev__w0 as (
+  select
+    &quot;unnamed_feature_2hvtev&quot; as &quot;unnamed_feature_2hvtev&quot;,
+    &quot;unnamed_feature_2hvtev&quot; as &quot;unnamed_feature_rg9r9b&quot;,
+    &quot;item_id&quot;,
+    &quot;user_id&quot;
+  from (
+    select
+      zip_merge(
+        &quot;user_history&quot;,
+        array_repeat(named_struct(&#x27;candidate&#x27;, &quot;item_id&quot;), array_length(&quot;user_history&quot;, 1))
+      ) as &quot;unnamed_feature_2hvtev&quot;,
+      &quot;item_id&quot;,
+      &quot;user_id&quot;
+    from cte_2__w0
+  ) as _shared
+), cte_4__w0 as (
+  select
+    s.&quot;item_id&quot;,
+    s.&quot;user_id&quot;,
+    s.&quot;unnamed_feature_rg9r9b&quot;,
+    case
+      when &quot;unnamed_feature_2hvtev&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_2hvtev&quot;,
+          (_fm_t) -&gt; (
+            (cast(_fm_t[&#x27;item_id&#x27;] as bigint) = cast(_fm_t[&#x27;candidate&#x27;] as bigint))
+            and (cast(_fm_t[&#x27;kind&#x27;] as varchar) = &#x27;view&#x27;)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(&#x27;kind&#x27;, cast(_fm_t[&#x27;kind&#x27;] as varchar))
+      )
+    end as &quot;unnamed_feature_2yk1pa&quot;
+  from step_unnamed_feature_2hvtev__w0 as s
+), cte_5__w0 as (
+  select
+    s.&quot;item_id&quot;,
+    s.&quot;user_id&quot;,
+    s.&quot;unnamed_feature_2yk1pa&quot;,
+    case
+      when &quot;unnamed_feature_rg9r9b&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_rg9r9b&quot;,
+          (_fm_t) -&gt; (
+            (cast(_fm_t[&#x27;item_id&#x27;] as bigint) = cast(_fm_t[&#x27;candidate&#x27;] as bigint))
+            and (cast(_fm_t[&#x27;kind&#x27;] as varchar) = &#x27;buy&#x27;)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(&#x27;kind&#x27;, cast(_fm_t[&#x27;kind&#x27;] as varchar))
+      )
+    end as &quot;unnamed_feature_2738gb&quot;
+  from cte_4__w0 as s
+), step_pair_bought__w0 as (
+  select
+    array_length(unwrap(&quot;unnamed_feature_2738gb&quot;), 1) &gt; cast(0 as bigint) as &quot;pair_bought&quot;,
+    array_length(unwrap(&quot;unnamed_feature_2yk1pa&quot;), 1) as &quot;pair_views&quot;,
+    &quot;item_id&quot;,
+    &quot;user_id&quot;
+  from cte_5__w0
+)
+select
+  &quot;user_id&quot; as &quot;user_id&quot;,
+  &quot;item_id&quot; as &quot;item_id&quot;,
+  &quot;pair_views&quot; as &quot;pair_views&quot;,
+  &quot;pair_bought&quot; as &quot;pair_bought&quot;
+from step_pair_bought__w0
+order by
+  &quot;user_id&quot; asc,
+  &quot;item_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="reco_pair_related_on_refused"><h2>reco_pair_related_on_refused</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt#002.reco_pair_related_on_refused</code>; tags: recommendation_patterns</p>
+<h3>Statement</h3><pre>DEFINE
+    USERS  := ENTITY(),
+    ITEMS  := ENTITY(),
+    EVENTS := ENTITY(),
+    USER_ID  := INPUT(BIGINT#USERS),
+    ITEM_ID  := INPUT(BIGINT#ITEMS),
+    EVENT_ID := INPUT(BIGINT#EVENTS),
+    EV := INLINE_COLUMNS(
+        event_id BIGINT#EVENTS BIND TO EVENT_ID,
+        user_id  BIGINT#USERS,
+        item_id  BIGINT#ITEMS
+        FROM JSON([{&quot;event_id&quot;: 1, &quot;user_id&quot;: 1, &quot;item_id&quot;: 10}])
+    ),
+    PAIR_EVENTS := RELATED(COUNT() ON EV[user_id] = USER_ID AND EV[item_id] = ITEM_ID),
+RETURN USER_ID, ITEM_ID, PAIR_EVENTS
+FOR CROSS
+    USER_ID := BIND_VALUES(ARRAY(1)),
+    ITEM_ID := BIND_VALUES(ARRAY(10)),
+    NESTED EVENT_ID := BIND_VALUES(ARRAY(1));</pre>
+<h3>Expected error</h3><pre>ERROR UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT RELATED ON must relate exactly two entity grains (one outer anchor and one aggregated inner); got 3 (EVENTS, ITEMS, USERS) when defining feature PAIR_EVENTS.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-ON-GRAIN-COUNT</td></tr></table>
+</section>
+<section class=snippet id="reco_value_vs_group_average"><h2>reco_value_vs_group_average</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt#003.reco_value_vs_group_average</code>; tags: recommendation_patterns, group_average_comparison</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    peers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    peer_id := INPUT(BIGINT#peers),
+    order_id := INPUT(BIGINT#orders),
+    cust := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        country VARCHAR
+        FROM JSON([
+            {&quot;customer_id&quot;: 1, &quot;country&quot;: &quot;FR&quot;},
+            {&quot;customer_id&quot;: 2, &quot;country&quot;: &quot;FR&quot;},
+            {&quot;customer_id&quot;: 3, &quot;country&quot;: &quot;DE&quot;}
+        ])
+    ),
+    peer := INLINE_COLUMNS(
+        customer_id BIGINT#peers BIND TO peer_id,
+        country VARCHAR
+        FROM JSON([
+            {&quot;customer_id&quot;: 1, &quot;country&quot;: &quot;FR&quot;},
+            {&quot;customer_id&quot;: 2, &quot;country&quot;: &quot;FR&quot;},
+            {&quot;customer_id&quot;: 3, &quot;country&quot;: &quot;DE&quot;}
+        ])
+    ),
+    ord := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount BIGINT
+        FROM JSON([
+            {&quot;order_id&quot;: 10, &quot;customer_id&quot;: 1, &quot;amount&quot;: 30},
+            {&quot;order_id&quot;: 11, &quot;customer_id&quot;: 1, &quot;amount&quot;: 50},
+            {&quot;order_id&quot;: 12, &quot;customer_id&quot;: 2, &quot;amount&quot;: 40},
+            {&quot;order_id&quot;: 13, &quot;customer_id&quot;: 3, &quot;amount&quot;: 70}
+        ])
+    ),
+    spend := customer_id.RELATED(SUM(ord[amount]) GROUP BY (ord[customer_id])),
+    order_country := RELATED(cust[country] VIA ord[customer_id]),
+    country_spend := RELATED(SUM(ord[amount]) ON order_country = cust[country]),
+    country_customers := RELATED(COUNT() ON peer[country] = cust[country]),
+    country_avg := country_spend / country_customers
+RETURN
+    customer_id,
+    spend,
+    country_avg,
+    vs_country := spend::DOUBLE - country_avg
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED order_id := BIND_VALUES(ARRAY(10, 11, 12, 13)),
+    NESTED peer_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>SPEND <span class=muted>BIGINT</span></th><th>COUNTRY_AVG <span class=muted>DATE</span></th><th>VS_COUNTRY <span class=muted>DATE</span></th></tr><tr><td>1</td><td>80</td><td>60</td><td>20</td></tr><tr><td>2</td><td>40</td><td>60</td><td>-20</td></tr><tr><td>3</td><td>70</td><td>70</td><td>0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_CUST_QUERY__w20&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS TEXT) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_8(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_7
+), &quot;_fm_isolated_ORD_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;40&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_21c6uh15__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2rc36c3p__w18 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2ney95rn__w24 AS (
+  SELECT
+    &quot;PEER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;PEER_ID&quot;)
+), &quot;_fm_isolated_CUST_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    {&#x27;country&#x27;: &quot;country&quot;} AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS TEXT) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), step_order_id__w5 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_21c6uh15__w5
+), step_customer_id__w18 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2rc36c3p__w18
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    COALESCE(
+      TRY_CAST(SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) AS BIGINT),
+      CASE
+        WHEN (SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) IS NOT NULL)
+        THEN ERROR(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) GROUP BY (ORD[customer_id]). Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5
+    ) AS _distinct_keys
+  ) AS source_UNNAMED_21C6UH15_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_21C6UH15_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w7 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) AS &quot;ORDER_COUNTRY&quot;
+  FROM step_order_id__w5 AS step_order_id__w19
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = step_order_id__w19.&quot;ORDER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), step_customer_id__w6 AS (
+  SELECT
+    CAST(step_customer_id__w18.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM step_customer_id__w18
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w18.&quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM (
+    SELECT
+      _fm_fa_q.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      CAST(CASE
+        WHEN _fm_fa_g_1._fm_fa_p0 IS NULL
+        THEN _fm_fa_e.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+        ELSE _fm_fa_g_1.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+      END AS BIGINT) AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        SELECT
+          &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+          &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+        FROM step_customer_id__w6
+      ) AS _fm_fa_q0
+    ) AS _fm_fa_q
+    LEFT JOIN (
+      SELECT
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; AS _fm_fa_p0,
+        COALESCE(
+          TRY_CAST(SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) AS BIGINT),
+          CASE
+            WHEN (SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) IS NOT NULL)
+            THEN ERROR(
+              &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;
+            )
+          END
+        ) AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_customer_id__w6 AS step_customer_id__w13
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot;
+    ) AS _fm_fa_g_1
+      ON _fm_fa_q.&quot;UNNAMED_FEATURE_96NRZ7&quot; = _fm_fa_g_1._fm_fa_p0
+    CROSS JOIN (
+      SELECT
+        COALESCE(
+          TRY_CAST(SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) AS BIGINT),
+          CASE
+            WHEN (SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) IS NOT NULL)
+            THEN ERROR(
+              &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;
+            )
+          END
+        ) AS &quot;UNNAMED_FEATURE_5S5HRA&quot;,
+        COUNT(*) AS _fm_fa_n
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7 AS CTE_2__w8
+      ) AS _fm_fa_h_2
+      WHERE
+        FALSE
+    ) AS _fm_fa_e
+  ) AS _fm_fa_v_1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row&quot; AS STRUCT(&quot;country&quot; TEXT)) AS &quot;CUST&quot;,
+    CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;SPEND&quot;
+  FROM step_customer_id__w18 AS step_customer_id__w3
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w1&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w3.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), step_unnamed_feature_96nrz7__w0 AS (
+  SELECT
+    CAST(prev.&quot;CUST&quot;.&quot;country&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;COUNTRY_SPEND&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), keys_unnamed_feature_computed_keys_2g5sxc19__w17 AS (
+  SELECT
+    _source_3.&quot;unnamed_feature_96nrz7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM (
+    SELECT
+      &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;unnamed_feature_96nrz7&quot;
+    FROM step_unnamed_feature_96nrz7__w0
+  ) AS _source_3
+), step_unnamed_feature_96nrz7__w17 AS (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_96NRZ7&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM keys_unnamed_feature_computed_keys_2g5sxc19__w17
+), CTE_5_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    &quot;UNNAMED_FEATURE_2R6Z69&quot; AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2R6Z69&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+      FROM keys_unnamed_2ney95rn__w24
+      JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_PEER_QUERY&quot;
+        ON &quot;source_PEER_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2ney95rn__w24.&quot;PEER_ID&quot; AS BIGINT)
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_unnamed_feature_96nrz7__w17
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS TEXT) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS TEXT)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), step_country_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(
+        CASE
+          WHEN (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) IS NULL
+          OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN NOT (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) &lt;&gt; 0
+          THEN ERROR(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CASE
+            WHEN prev.&quot;COUNTRY_SPEND&quot; IS NULL
+            OR (
+              CASE
+                WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              END
+            ) IS NULL
+            THEN CAST(NULL AS DOUBLE)
+            WHEN (
+              CASE
+                WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              END
+            ) = 0
+            THEN ERROR(
+              &#x27;Division by zero at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition to consider / 0 values.&#x27;
+            )
+            ELSE CAST((
+              CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE)
+            ) / CAST((
+              CASE
+                WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              END
+            ) AS DOUBLE) AS DOUBLE)
+          END
+        END
+      )
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CASE
+        WHEN (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) IS NULL
+        OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) &lt;&gt; 0
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CASE
+          WHEN prev.&quot;COUNTRY_SPEND&quot; IS NULL
+          OR (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) = 0
+          THEN ERROR(
+            &#x27;Division by zero at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition to consider / 0 values.&#x27;
+          )
+          ELSE CAST((
+            CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE)
+          ) / CAST((
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) AS DOUBLE) AS DOUBLE)
+        END
+      END
+    END AS &quot;COUNTRY_AVG&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM step_unnamed_feature_96nrz7__w0 AS prev
+  LEFT JOIN CTE_5_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_96NRZ7&quot; = base_agg.&quot;UNNAMED_FEATURE_96NRZ7&quot;
+), step_vs_country__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST((
+        CAST(&quot;SPEND&quot; AS DOUBLE)
+      ) - (
+        &quot;COUNTRY_AVG&quot;
+      ) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature VS_COUNTRY. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST((
+        CAST(&quot;SPEND&quot; AS DOUBLE)
+      ) - (
+        &quot;COUNTRY_AVG&quot;
+      ) AS DOUBLE)
+    END AS &quot;VS_COUNTRY&quot;,
+    &quot;COUNTRY_AVG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;SPEND&quot;
+  FROM step_country_avg__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;SPEND&quot; AS &quot;SPEND&quot;,
+  &quot;COUNTRY_AVG&quot; AS &quot;COUNTRY_AVG&quot;,
+  &quot;VS_COUNTRY&quot; AS &quot;VS_COUNTRY&quot;
+FROM step_vs_country__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_CUST_QUERY__w20&quot; AS (
+  SELECT
+    *,
+    &quot;COUNTRY&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_8(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_7
+), &quot;_fm_isolated_ORD_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;40&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_21c6uh15__w5 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT)),
+    (CAST(12 AS BIGINT)),
+    (CAST(13 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_2rc36c3p__w18 AS (
+  SELECT
+    CAST(t_3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_3(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2ney95rn__w24 AS (
+  SELECT
+    CAST(t_6.&quot;PEER_ID&quot; AS BIGINT) AS &quot;PEER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_6(&quot;PEER_ID&quot;)
+), &quot;_fm_isolated_CUST_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    JSONB_BUILD_OBJECT(&#x27;country&#x27;, &quot;COUNTRY&quot;) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), step_order_id__w5 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_21c6uh15__w5
+), step_customer_id__w18 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2rc36c3p__w18
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) GROUP BY (ORD[customer_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT)) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT))
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5
+    ) AS _distinct_keys
+  ) AS source_UNNAMED_21C6UH15_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_21C6UH15_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w7 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;ORDER_COUNTRY&quot;
+  FROM step_order_id__w5 AS step_order_id__w19
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = step_order_id__w19.&quot;ORDER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), step_customer_id__w6 AS NOT MATERIALIZED (
+  SELECT
+    CAST(step_customer_id__w18.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM step_customer_id__w18
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w18.&quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM (
+    SELECT
+      _fm_fa_q.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      CAST(CASE
+        WHEN _fm_fa_g_1._fm_fa_p0 IS NULL
+        THEN _fm_fa_e.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+        ELSE _fm_fa_g_1.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+      END AS BIGINT) AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        SELECT
+          &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+          &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+        FROM step_customer_id__w6
+      ) AS _fm_fa_q0
+    ) AS _fm_fa_q
+    LEFT JOIN (
+      SELECT
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; AS _fm_fa_p0,
+        CASE
+          WHEN NOT (
+            SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &lt;= 9223372036854775807
+          )
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS BIGINT)
+          ELSE CAST(CASE
+            WHEN NOT (
+              SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &gt;= -9223372036854775808
+              AND SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &lt;= 9223372036854775807
+            )
+            THEN NULL
+            ELSE SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;)
+          END AS BIGINT)
+        END AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_customer_id__w6 AS step_customer_id__w13
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot;
+    ) AS _fm_fa_g_1
+      ON _fm_fa_q.&quot;UNNAMED_FEATURE_96NRZ7&quot; = _fm_fa_g_1._fm_fa_p0
+    CROSS JOIN (
+      SELECT
+        CASE
+          WHEN NOT (
+            SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &lt;= 9223372036854775807
+          )
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS BIGINT)
+          ELSE CAST(CASE
+            WHEN NOT (
+              SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &gt;= -9223372036854775808
+              AND SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;) &lt;= 9223372036854775807
+            )
+            THEN NULL
+            ELSE SUM(&quot;UNNAMED_FEATURE_2SE6ZB&quot;)
+          END AS BIGINT)
+        END AS &quot;UNNAMED_FEATURE_5S5HRA&quot;,
+        COUNT(*) AS _fm_fa_n
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7 AS CTE_2__w8
+      ) AS _fm_fa_h_2
+      WHERE
+        FALSE
+    ) AS _fm_fa_e
+  ) AS _fm_fa_v_1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row&quot; AS JSONB) AS &quot;CUST&quot;,
+    CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;SPEND&quot;
+  FROM step_customer_id__w18 AS step_customer_id__w3
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w1&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w3.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), step_unnamed_feature_96nrz7__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(prev.&quot;CUST&quot; -&gt;&gt; &#x27;country&#x27; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;COUNTRY_SPEND&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), keys_unnamed_feature_computed_keys_2g5sxc19__w17 AS NOT MATERIALIZED (
+  SELECT
+    _source_3.&quot;unnamed_feature_96nrz7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM (
+    SELECT
+      &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;unnamed_feature_96nrz7&quot;
+    FROM step_unnamed_feature_96nrz7__w0
+  ) AS _source_3
+), step_unnamed_feature_96nrz7__w17 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_96NRZ7&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM keys_unnamed_feature_computed_keys_2g5sxc19__w17
+), CTE_5_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    &quot;UNNAMED_FEATURE_2R6Z69&quot; AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2R6Z69&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+      FROM keys_unnamed_2ney95rn__w24
+      JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_PEER_QUERY&quot;
+        ON &quot;source_PEER_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2ney95rn__w24.&quot;PEER_ID&quot; AS BIGINT)
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_unnamed_feature_96nrz7__w17
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), step_country_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) IS NULL
+        OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) &lt;&gt; 0
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE PRECISION)
+        ) / CAST((
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) IS NULL
+        OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) &lt;&gt; 0
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE PRECISION)
+        ) / CAST((
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END
+    END AS &quot;COUNTRY_AVG&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM step_unnamed_feature_96nrz7__w0 AS prev
+  LEFT JOIN CTE_5_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_96NRZ7&quot; = base_agg.&quot;UNNAMED_FEATURE_96NRZ7&quot;
+), step_vs_country__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      CAST(&quot;SPEND&quot; AS DOUBLE PRECISION)
+    ) - (
+      &quot;COUNTRY_AVG&quot;
+    ) AS DOUBLE PRECISION) AS &quot;VS_COUNTRY&quot;,
+    &quot;COUNTRY_AVG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;SPEND&quot;
+  FROM step_country_avg__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;SPEND&quot; AS &quot;SPEND&quot;,
+  &quot;COUNTRY_AVG&quot; AS &quot;COUNTRY_AVG&quot;,
+  &quot;VS_COUNTRY&quot; AS &quot;VS_COUNTRY&quot;
+FROM step_vs_country__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_CUST_QUERY__w20&quot; AS (
+  SELECT
+    *,
+    &quot;country&quot; AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_8(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_7
+), &quot;_fm_isolated_ORD_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;40&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_21c6uh15__w5 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT), CAST(13 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2rc36c3p__w18 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), keys_unnamed_2ney95rn__w24 AS (
+  SELECT
+    &quot;PEER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PEER_ID&quot;)
+), &quot;_fm_isolated_CUST_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    ROW(&quot;country&quot;) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;COUNTRY&quot; AS VARCHAR) AS &quot;COUNTRY&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;COUNTRY&quot;)
+  ) AS _wrapped_1
+), step_order_id__w5 AS (
+  SELECT
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_21c6uh15__w5
+), step_customer_id__w18 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2rc36c3p__w18
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) GROUP BY (ORD[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w5
+    ) AS _distinct_keys
+  ) AS source_UNNAMED_21C6UH15_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_21C6UH15_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), CTE_2__w7 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;ORDER_COUNTRY&quot;
+  FROM step_order_id__w5 AS step_order_id__w19
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w4&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = step_order_id__w19.&quot;ORDER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+), step_customer_id__w6 AS (
+  SELECT
+    CAST(step_customer_id__w18.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM step_customer_id__w18
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w18.&quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM (
+    SELECT
+      _fm_fa_q.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      CAST(CASE
+        WHEN _fm_fa_g_1._fm_fa_p0 IS NULL
+        THEN _fm_fa_e.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+        ELSE _fm_fa_g_1.&quot;UNNAMED_FEATURE_5S5HRA&quot;
+      END AS BIGINT) AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+    FROM (
+      SELECT DISTINCT
+        *
+      FROM (
+        SELECT
+          &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+          &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+        FROM step_customer_id__w6
+      ) AS _fm_fa_q0
+    ) AS _fm_fa_q
+    LEFT JOIN (
+      SELECT
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; AS _fm_fa_p0,
+        CASE
+          WHEN NOT (
+            SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN FAIL(
+            &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CASE
+            WHEN NOT (
+              SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+              AND SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+            )
+            THEN NULL
+            ELSE SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0)))
+          END AS BIGINT)
+        END AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7
+      ) AS _fm_fa_h_1
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_customer_id__w6 AS step_customer_id__w13
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON _fm_fa_h_1.&quot;ORDER_COUNTRY&quot; = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        _fm_fa_h_1.&quot;ORDER_COUNTRY&quot;
+    ) AS _fm_fa_g_1
+      ON _fm_fa_q.&quot;UNNAMED_FEATURE_96NRZ7&quot; = _fm_fa_g_1._fm_fa_p0
+    CROSS JOIN (
+      SELECT
+        CASE
+          WHEN NOT (
+            SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN FAIL(
+            &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]). Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CASE
+            WHEN NOT (
+              SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+              AND SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+            )
+            THEN NULL
+            ELSE SUM(CAST(&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS DECIMAL(38, 0)))
+          END AS BIGINT)
+        END AS &quot;UNNAMED_FEATURE_5S5HRA&quot;,
+        COUNT(*) AS _fm_fa_n
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_2SE6ZB&quot; AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;,
+          &quot;ORDER_COUNTRY&quot; AS &quot;ORDER_COUNTRY&quot;
+        FROM CTE_2__w7 AS CTE_2__w8
+      ) AS _fm_fa_h_2
+      WHERE
+        FALSE
+    ) AS _fm_fa_e
+  ) AS _fm_fa_v_1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row&quot; AS ROW(country VARCHAR)) AS &quot;CUST&quot;,
+    CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;SPEND&quot;
+  FROM step_customer_id__w18 AS step_customer_id__w3
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w1&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w3.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_customer_id__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), step_unnamed_feature_96nrz7__w0 AS (
+  SELECT
+    CAST(prev.&quot;CUST&quot;.&quot;country&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;COUNTRY_SPEND&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), keys_unnamed_feature_computed_keys_2g5sxc19__w17 AS (
+  SELECT
+    _source_3.&quot;unnamed_feature_96nrz7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM (
+    SELECT
+      &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;unnamed_feature_96nrz7&quot;
+    FROM step_unnamed_feature_96nrz7__w0
+  ) AS _source_3
+), step_unnamed_feature_96nrz7__w17 AS (
+  SELECT
+    CAST(&quot;UNNAMED_FEATURE_96NRZ7&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM keys_unnamed_feature_computed_keys_2g5sxc19__w17
+), CTE_5_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    &quot;UNNAMED_FEATURE_2R6Z69&quot; AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2R6Z69&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+      FROM keys_unnamed_2ney95rn__w24
+      JOIN &quot;_fm_isolated_CUST_QUERY__w20&quot; AS &quot;source_PEER_QUERY&quot;
+        ON &quot;source_PEER_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2ney95rn__w24.&quot;PEER_ID&quot; AS BIGINT)
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+          FROM step_unnamed_feature_96nrz7__w17
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS VARCHAR)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), step_country_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(
+        CASE
+          WHEN (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) IS NULL
+          OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN NOT (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) &lt;&gt; 0
+          THEN FAIL(
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST((
+            CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE)
+          ) / CAST((
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+            END
+          ) AS DOUBLE) AS DOUBLE)
+        END
+      )
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CASE
+        WHEN (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) IS NULL
+        OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) &lt;&gt; 0
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST((
+          CAST(prev.&quot;COUNTRY_SPEND&quot; AS DOUBLE)
+        ) / CAST((
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+          END
+        ) AS DOUBLE) AS DOUBLE)
+      END
+    END AS &quot;COUNTRY_AVG&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM step_unnamed_feature_96nrz7__w0 AS prev
+  LEFT JOIN CTE_5_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_96NRZ7&quot; = base_agg.&quot;UNNAMED_FEATURE_96NRZ7&quot;
+), step_vs_country__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST((
+        CAST(&quot;SPEND&quot; AS DOUBLE)
+      ) - (
+        &quot;COUNTRY_AVG&quot;
+      ) AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature VS_COUNTRY. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST((
+        CAST(&quot;SPEND&quot; AS DOUBLE)
+      ) - (
+        &quot;COUNTRY_AVG&quot;
+      ) AS DOUBLE)
+    END AS &quot;VS_COUNTRY&quot;,
+    &quot;COUNTRY_AVG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;SPEND&quot;
+  FROM step_country_avg__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;SPEND&quot; AS &quot;SPEND&quot;,
+  &quot;COUNTRY_AVG&quot; AS &quot;COUNTRY_AVG&quot;,
+  &quot;VS_COUNTRY&quot; AS &quot;VS_COUNTRY&quot;
+FROM step_vs_country__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_CUST_QUERY__w10&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;COUNTRY&quot;) AS &quot;final_row__country&quot;
+  FROM (
+    SELECT
+      CAST(_source_6.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_6.&quot;COUNTRY&quot; AS Nullable(String)) AS &quot;COUNTRY&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;COUNTRY&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;FR&#x27;), tuple(&#x27;2&#x27;, &#x27;FR&#x27;), tuple(&#x27;3&#x27;, &#x27;DE&#x27;)]) AS _fm_t
+      )
+    ) AS _source_6
+  ) AS _wrapped_6
+), &quot;_fm_isolated_ORD_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;40&#x27;),
+              tuple(&#x27;13&#x27;, &#x27;3&#x27;, &#x27;70&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_CUST_QUERY__w7&quot; AS (
+  SELECT
+    *,
+    CAST(CAST(tuple(&quot;COUNTRY&quot;) AS Nullable(Tuple(Nullable(String)))) AS Nullable(Tuple(&quot;country&quot; Nullable(String)))) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_3.&quot;COUNTRY&quot; AS Nullable(String)) AS &quot;COUNTRY&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;COUNTRY&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;FR&#x27;), tuple(&#x27;2&#x27;, &#x27;FR&#x27;), tuple(&#x27;3&#x27;, &#x27;DE&#x27;)]) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), keys_unnamed_21c6uh15__w11 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(10 AS Nullable(Int64)),
+          CAST(11 AS Nullable(Int64)),
+          CAST(12 AS Nullable(Int64)),
+          CAST(13 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t_2
+), keys_unnamed_2rc36c3p__w12 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t_3
+), keys_unnamed_2ney95rn__w14 AS (
+  SELECT
+    &quot;PEER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;PEER_ID&quot;
+  ) AS t_5
+), step_order_id__w11 AS (
+  SELECT
+    CAST(keys_unnamed_21c6uh15__w11.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+  FROM keys_unnamed_21c6uh15__w11
+), step_customer_id__w12 AS (
+  SELECT
+    CAST(keys_unnamed_2rc36c3p__w12.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2rc36c3p__w12
+), step_peer_id__w14 AS (
+  SELECT
+    CAST(keys_unnamed_2ney95rn__w14.&quot;PEER_ID&quot; AS Nullable(Int64)) AS &quot;PEER_ID&quot;
+  FROM keys_unnamed_2ney95rn__w14
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) GROUP BY (ORD[customer_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w11
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_21C6UH15_1
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w6&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_21C6UH15_1.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), step_cust__w3 AS (
+  SELECT
+    CAST(CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row&quot; AS Nullable(Tuple(Nullable(String)))) AS Nullable(Tuple(country Nullable(String)))) AS &quot;CUST&quot;,
+    CAST(source_UNNAMED_2RC36C3P_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(source_UNNAMED_21C6UH15_2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    CAST(&quot;source_ORD_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2SE6ZB&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;
+      FROM step_customer_id__w12
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_2RC36C3P_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+      FROM step_order_id__w11 AS step_order_id__w13
+    ) AS _distinct_keys_3
+  ) AS source_UNNAMED_21C6UH15_2
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w7&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = source_UNNAMED_2RC36C3P_2.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_ORD_QUERY__w6&quot; AS &quot;source_ORD_QUERY&quot;
+    ON &quot;source_ORD_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_21C6UH15_2.&quot;ORDER_ID&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2_aggregation__w2
+), CTE_4_aggregation__w3 AS (
+  SELECT
+    CAST(step_cust__w3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(CAST(step_cust__w3.&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(CAST(step_cust__w3.&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) FILTER (WHERE ORDER_COUNTRY = CUST[country]) GROUP BY (CUSTOMER_ID). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(step_cust__w3.&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(step_cust__w3.&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(CAST(step_cust__w3.&quot;UNNAMED_FEATURE_2SE6ZB&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM step_cust__w3
+  JOIN &quot;_fm_isolated_CUST_QUERY__w10&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_cust__w3.&quot;UNNAMED_FEATURE_26AHMF&quot;
+  WHERE
+    (
+      CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row__country&quot; AS Nullable(String)) = CAST((
+        CAST(CAST(step_cust__w3.&quot;CUST&quot; AS Nullable(Tuple(Nullable(String)))) AS Nullable(Tuple(country Nullable(String))))
+      ).&quot;country&quot; AS Nullable(String))
+    )
+  GROUP BY
+    CAST(step_cust__w3.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_26AHMF&quot; AS &quot;UNNAMED_FEATURE_26AHMF&quot;,
+    &quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;UNNAMED_FEATURE_CRHBAM&quot;
+  FROM CTE_2__w2
+), CTE_4__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM CTE_4_aggregation__w3
+), CTE_2__w0 AS (
+  SELECT
+    CAST(CAST(&quot;source_CUST_QUERY&quot;.&quot;final_row&quot; AS Nullable(Tuple(Nullable(String)))) AS Nullable(Tuple(country Nullable(String)))) AS &quot;CUST&quot;,
+    CAST(step_customer_id__w5.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_CRHBAM&quot; AS &quot;SPEND&quot;
+  FROM step_customer_id__w12 AS step_customer_id__w5
+  LEFT JOIN &quot;_fm_isolated_CUST_QUERY__w7&quot; AS &quot;source_CUST_QUERY&quot;
+    ON &quot;source_CUST_QUERY&quot;.&quot;CUSTOMER_ID&quot; = step_customer_id__w5.&quot;CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_customer_id__w5.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_26AHMF&quot;
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;UNNAMED_FEATURE_5S5HRA&quot;
+  FROM CTE_4__w3
+), step_unnamed_feature_96nrz7__w0 AS (
+  SELECT
+    CAST(prev.&quot;CUST&quot;.&quot;country&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5S5HRA&quot; AS &quot;COUNTRY_SPEND&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;CUSTOMER_ID&quot; = base_agg.&quot;CUSTOMER_ID&quot;
+), &quot;step_unnamed_feature_96nrz7__w0_fm_noj&quot; AS (
+  SELECT
+    CAST(prev.&quot;CUST&quot;.&quot;country&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+  FROM CTE_2__w0 AS prev
+), CTE_3_aggregation__w4 AS (
+  SELECT
+    CAST(&quot;source_UNNAMED_FEATURE_COMPUTED_KEYS_2G5SXC19&quot;.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2R6Z69&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;PEER_ID&quot; AS &quot;PEER_ID&quot;
+      FROM step_peer_id__w14
+    ) AS _distinct_keys_4
+  ) AS &quot;source_UNNAMED_2NEY95RN&quot;
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2_2.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_96NRZ7&quot;
+        FROM &quot;step_unnamed_feature_96nrz7__w0_fm_noj&quot; AS &quot;step_unnamed_feature_96nrz7__w0&quot;
+      ) AS t2_2
+    ) AS _distinct_keys_5
+  ) AS &quot;source_UNNAMED_FEATURE_COMPUTED_KEYS_2G5SXC19&quot;
+  JOIN &quot;_fm_isolated_CUST_QUERY__w10&quot; AS &quot;source_PEER_QUERY&quot;
+    ON &quot;source_PEER_QUERY&quot;.&quot;CUSTOMER_ID&quot; = &quot;source_UNNAMED_2NEY95RN&quot;.&quot;PEER_ID&quot;
+  WHERE
+    (
+      CAST(&quot;source_PEER_QUERY&quot;.&quot;final_row__country&quot; AS Nullable(String)) = CAST(&quot;source_UNNAMED_FEATURE_COMPUTED_KEYS_2G5SXC19&quot;.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS Nullable(String))
+    )
+  GROUP BY
+    CAST(&quot;source_UNNAMED_FEATURE_COMPUTED_KEYS_2G5SXC19&quot;.&quot;UNNAMED_FEATURE_96NRZ7&quot; AS Nullable(String))
+), CTE_3__w4 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    &quot;UNNAMED_FEATURE_2R6Z69&quot;
+  FROM CTE_3_aggregation__w4
+), CTE_5_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_96NRZ7&quot; AS &quot;UNNAMED_FEATURE_96NRZ7&quot;,
+    &quot;UNNAMED_FEATURE_2R6Z69&quot; AS &quot;UNNAMED_FEATURE_2R6Z69&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3__w4
+), step_country_avg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(
+        CASE
+          WHEN (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+                ELSE 0
+              END
+            END
+          ) IS NULL
+          OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+          THEN CAST(NULL AS Nullable(Float64))
+          WHEN NOT (
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+                ELSE 0
+              END
+            END
+          ) &lt;&gt; 0
+          THEN CASE
+            WHEN throwIf(
+              6,
+              &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+          END
+          ELSE CAST((
+            CAST(prev.&quot;COUNTRY_SPEND&quot; AS Nullable(Float64))
+          ) / CAST((
+            CASE
+              WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+                ELSE 0
+              END
+            END
+          ) AS Nullable(Float64)) AS Nullable(Float64))
+        END
+      )
+      THEN CASE
+        WHEN throwIf(
+          3,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CASE
+        WHEN (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE CASE
+              WHEN base_agg.&quot;__fm_matched&quot;
+              THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              ELSE 0
+            END
+          END
+        ) IS NULL
+        OR prev.&quot;COUNTRY_SPEND&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT (
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE CASE
+              WHEN base_agg.&quot;__fm_matched&quot;
+              THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              ELSE 0
+            END
+          END
+        ) &lt;&gt; 0
+        THEN CASE
+          WHEN throwIf(
+            5,
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST((
+          CAST(prev.&quot;COUNTRY_SPEND&quot; AS Nullable(Float64))
+        ) / CAST((
+          CASE
+            WHEN prev.&quot;CUSTOMER_ID&quot; IS NULL
+            THEN NULL
+            ELSE CASE
+              WHEN base_agg.&quot;__fm_matched&quot;
+              THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2R6Z69&quot;, 0)
+              ELSE 0
+            END
+          END
+        ) AS Nullable(Float64)) AS Nullable(Float64))
+      END
+    END AS &quot;COUNTRY_AVG&quot;,
+    prev.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    prev.&quot;SPEND&quot; AS &quot;SPEND&quot;
+  FROM step_unnamed_feature_96nrz7__w0 AS prev
+  LEFT JOIN CTE_5_base_aggregation__w0 AS base_agg
+    ON prev.&quot;UNNAMED_FEATURE_96NRZ7&quot; = base_agg.&quot;UNNAMED_FEATURE_96NRZ7&quot;
+), step_vs_country__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(
+        CAST((
+          CAST(&quot;SPEND&quot; AS Nullable(Float64))
+        ) - (
+          &quot;COUNTRY_AVG&quot;
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          4,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature VS_COUNTRY. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST((
+        CAST(&quot;SPEND&quot; AS Nullable(Float64))
+      ) - (
+        &quot;COUNTRY_AVG&quot;
+      ) AS Nullable(Float64))
+    END AS &quot;VS_COUNTRY&quot;,
+    &quot;COUNTRY_AVG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;SPEND&quot;
+  FROM step_country_avg__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;SPEND&quot; AS &quot;SPEND&quot;,
+  &quot;COUNTRY_AVG&quot; AS &quot;COUNTRY_AVG&quot;,
+  &quot;VS_COUNTRY&quot; AS &quot;VS_COUNTRY&quot;
+FROM step_vs_country__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_cust_query__w8&quot; as (
+  select
+    *,
+    &quot;country&quot; as &quot;final_row__country&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;country&quot; as varchar) as &quot;country&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) as _source_1(&quot;customer_id&quot;, &quot;country&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_ord_query__w4&quot; as (
+  select
+    *,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;40&#x27;),
+      (&#x27;13&#x27;, &#x27;3&#x27;, &#x27;70&#x27;)) as _source_2(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_2
+), &quot;_fm_isolated_cust_query__w5&quot; as (
+  select
+    *,
+    named_struct(&#x27;country&#x27;, &quot;country&quot;) as &quot;final_row&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;country&quot; as varchar) as &quot;country&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;FR&#x27;),
+      (&#x27;2&#x27;, &#x27;FR&#x27;),
+      (&#x27;3&#x27;, &#x27;DE&#x27;)) as _source_3(&quot;customer_id&quot;, &quot;country&quot;)
+  ) as _wrapped_3
+), keys_unnamed_21c6uh15__w9 as (
+  select
+    &quot;order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint), cast(13 as bigint))
+      ) as &quot;order_id&quot;
+  ) as t_1
+), keys_unnamed_2rc36c3p__w10 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), keys_unnamed_2ney95rn__w13 as (
+  select
+    &quot;peer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;peer_id&quot;
+  ) as t_5
+), step_order_id__w9 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+  from keys_unnamed_21c6uh15__w9
+), step_customer_id__w10 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_2rc36c3p__w10
+), step_peer_id__w13 as (
+  select
+    cast(&quot;peer_id&quot; as bigint) as &quot;peer_id&quot;
+  from keys_unnamed_2ney95rn__w13
+), source_external_with_bindings_h6x7vefm__w1 as (
+  select
+    source_unnamed_21c6uh15_1.&quot;order_id&quot; as &quot;order_id&quot;, /*  */
+    &quot;source_ord_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2se6zb&quot;,
+    &quot;source_ord_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_26ahmf&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;order_id&quot; as &quot;order_id&quot;
+      from step_order_id__w9
+    ) as _distinct_keys_1
+  ) as source_unnamed_21c6uh15_1
+  left join &quot;_fm_isolated_ord_query__w4&quot; as &quot;source_ord_query&quot;
+    on &quot;source_ord_query&quot;.&quot;order_id&quot; = source_unnamed_21c6uh15_1.&quot;order_id&quot;
+), source_external_with_bindings_2vu6nz4z__w2 as (
+  select
+    source_unnamed_2rc36c3p_1.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    source_unnamed_21c6uh15_2.&quot;order_id&quot; as &quot;order_id&quot;,
+    &quot;source_cust_query&quot;.&quot;final_row&quot; as &quot;cust&quot;,
+    &quot;source_ord_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2se6zb&quot;,
+    &quot;source_ord_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_26ahmf&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;customer_id&quot; as &quot;customer_id&quot;
+      from step_customer_id__w10
+    ) as _distinct_keys_2
+  ) as source_unnamed_2rc36c3p_1
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;order_id&quot; as &quot;order_id&quot;
+      from step_order_id__w9 as step_order_id__w11
+    ) as _distinct_keys_3
+  ) as source_unnamed_21c6uh15_2
+  left join &quot;_fm_isolated_cust_query__w5&quot; as &quot;source_cust_query&quot;
+    on &quot;source_cust_query&quot;.&quot;customer_id&quot; = source_unnamed_2rc36c3p_1.&quot;customer_id&quot;
+  left join &quot;_fm_isolated_ord_query__w4&quot; as &quot;source_ord_query&quot;
+    on &quot;source_ord_query&quot;.&quot;order_id&quot; = source_unnamed_21c6uh15_2.&quot;order_id&quot;
+), source_external_with_bindings_2v9vfvwz__w3 as (
+  select
+    source_unnamed_2rc36c3p_2.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_unnamed_2ney95rn&quot;.&quot;peer_id&quot; as &quot;peer_id&quot;,
+    &quot;source_cust_query&quot;.&quot;final_row__country&quot; as &quot;unnamed_feature_96nrz7&quot;,
+    &quot;source_peer_query&quot;.&quot;final_row__country&quot; as &quot;unnamed_feature_k9m9qd&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;customer_id&quot; as &quot;customer_id&quot;
+      from step_customer_id__w10 as step_customer_id__w12
+    ) as _distinct_keys_4
+  ) as source_unnamed_2rc36c3p_2
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;peer_id&quot; as &quot;peer_id&quot;
+      from step_peer_id__w13
+    ) as _distinct_keys_5
+  ) as &quot;source_unnamed_2ney95rn&quot;
+  left join &quot;_fm_isolated_cust_query__w8&quot; as &quot;source_cust_query&quot;
+    on &quot;source_cust_query&quot;.&quot;customer_id&quot; = source_unnamed_2rc36c3p_2.&quot;customer_id&quot;
+  left join &quot;_fm_isolated_cust_query__w8&quot; as &quot;source_peer_query&quot;
+    on &quot;source_peer_query&quot;.&quot;customer_id&quot; = &quot;source_unnamed_2ney95rn&quot;.&quot;peer_id&quot;
+), step_order_id__w1 as (
+  select
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;unnamed_feature_26ahmf&quot; as bigint) as &quot;unnamed_feature_26ahmf&quot;,
+    cast(&quot;unnamed_feature_2se6zb&quot; as bigint) as &quot;unnamed_feature_2se6zb&quot;
+  from source_external_with_bindings_h6x7vefm__w1
+), step_cust__w2 as (
+  select
+    &quot;cust&quot; as &quot;cust&quot;,
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;unnamed_feature_26ahmf&quot; as bigint) as &quot;unnamed_feature_26ahmf&quot;,
+    cast(&quot;unnamed_feature_2se6zb&quot; as bigint) as &quot;unnamed_feature_2se6zb&quot;
+  from source_external_with_bindings_2vu6nz4z__w2
+), step_customer_id__w3 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;peer_id&quot; as bigint) as &quot;peer_id&quot;,
+    cast(&quot;unnamed_feature_96nrz7&quot; as varchar) as &quot;unnamed_feature_96nrz7&quot;,
+    cast(&quot;unnamed_feature_k9m9qd&quot; as varchar) as &quot;unnamed_feature_k9m9qd&quot;
+  from source_external_with_bindings_2v9vfvwz__w3
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot; as &quot;unnamed_feature_26ahmf&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) GROUP BY (ORD[customer_id]). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_crhbam&quot;
+  from step_order_id__w1
+  group by
+    &quot;unnamed_feature_26ahmf&quot;
+), source_external_with_bindings_8nwhsh9a__w6 as (
+  select
+    &quot;source_cust_query&quot;.&quot;final_row__country&quot; as &quot;unnamed_feature_96nrz7&quot;, /*  */
+    &quot;source_sql_overwrite&quot;.&quot;xouter_cust&quot; as &quot;xouter_cust&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;unnamed_feature_2se6zb&quot; as &quot;unnamed_feature_2se6zb&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;xouter_customer_id&quot; as &quot;xouter_customer_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;
+  from (
+    select
+      t2.&quot;xouter_cust&quot; as &quot;xouter_cust&quot;,
+      t2.&quot;unnamed_feature_2se6zb&quot; as &quot;unnamed_feature_2se6zb&quot;,
+      t2.&quot;xouter_customer_id&quot; as &quot;xouter_customer_id&quot;,
+      t2.&quot;customer_id&quot; as &quot;customer_id&quot;
+    from (
+      select
+        step_cust__w2.&quot;cust&quot; as &quot;xouter_cust&quot;,
+        step_cust__w2.&quot;unnamed_feature_2se6zb&quot;,
+        step_cust__w2.&quot;customer_id&quot; as &quot;xouter_customer_id&quot;,
+        step_cust__w2.&quot;unnamed_feature_26ahmf&quot; as &quot;customer_id&quot;
+      from step_cust__w2
+    ) as t2
+  ) as &quot;source_sql_overwrite&quot;
+  left join &quot;_fm_isolated_cust_query__w8&quot; as &quot;source_cust_query&quot;
+    on &quot;source_cust_query&quot;.&quot;customer_id&quot; = &quot;source_sql_overwrite&quot;.&quot;customer_id&quot;
+), step_unnamed_feature_213akr__w3 as (
+  select
+    &quot;unnamed_feature_k9m9qd&quot; = &quot;unnamed_feature_96nrz7&quot; as &quot;unnamed_feature_213akr&quot;,
+    &quot;customer_id&quot;
+  from step_customer_id__w3
+), cte_2__w1 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot;,
+    &quot;unnamed_feature_crhbam&quot;
+  from cte_2_aggregation__w1
+), step_customer_id__w6 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;unnamed_feature_2se6zb&quot; as bigint) as &quot;unnamed_feature_2se6zb&quot;,
+    cast(&quot;unnamed_feature_96nrz7&quot; as varchar) as &quot;unnamed_feature_96nrz7&quot;,
+    &quot;xouter_cust&quot; as &quot;xouter_cust&quot;,
+    cast(&quot;xouter_customer_id&quot; as bigint) as &quot;xouter_customer_id&quot;
+  from source_external_with_bindings_8nwhsh9a__w6
+), cte_3_aggregation__w3 as (
+  select
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_2r6z69&quot;
+  from step_unnamed_feature_213akr__w3
+  where
+    &quot;unnamed_feature_213akr&quot;
+  group by
+    &quot;customer_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_26ahmf&quot; as &quot;unnamed_feature_26ahmf&quot;,
+    &quot;unnamed_feature_crhbam&quot; as &quot;unnamed_feature_crhbam&quot;
+  from cte_2__w1
+), cte_2_base_related__w2 as (
+  select
+    &quot;xouter_cust&quot; as &quot;xouter_cust&quot;,
+    &quot;xouter_customer_id&quot; as &quot;xouter_customer_id&quot;,
+    &quot;unnamed_feature_2se6zb&quot; as &quot;unnamed_feature_2se6zb&quot;,
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;unnamed_feature_96nrz7&quot; as &quot;unnamed_feature_96nrz7&quot;
+  from step_customer_id__w6
+), cte_3__w3 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_2r6z69&quot;
+  from cte_3_aggregation__w3
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_crhbam&quot; as &quot;spend&quot;
+  from step_customer_id__w10 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_26ahmf&quot;
+), cte_2__w2 as (
+  select
+    cte_2_base_related__w2.&quot;xouter_cust&quot; as &quot;cust&quot;,
+    cte_2_base_related__w2.&quot;xouter_customer_id&quot; as &quot;customer_id&quot;,
+    cte_2_base_related__w2.&quot;unnamed_feature_2se6zb&quot; as &quot;unnamed_feature_2se6zb&quot;,
+    cte_2_base_related__w2.&quot;unnamed_feature_96nrz7&quot; as &quot;order_country&quot;
+  from cte_2_base_related__w2
+), cte_4_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;unnamed_feature_2r6z69&quot; as &quot;unnamed_feature_2r6z69&quot;
+  from cte_3__w3
+), step_unnamed_feature_2gmwhk__w2 as (
+  select
+    &quot;order_country&quot; = &quot;cust&quot;[&#x27;country&#x27;] as &quot;unnamed_feature_2gmwhk&quot;,
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_2se6zb&quot;
+  from cte_2__w2
+), cte_4_aggregation__w2 as (
+  select
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the unnamed feature defined with SUM(ORD[amount]) FILTER (WHERE ORDER_COUNTRY = CUST[country]) GROUP BY (CUSTOMER_ID). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_2se6zb&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_5s5hra&quot;
+  from step_unnamed_feature_2gmwhk__w2
+  where
+    &quot;unnamed_feature_2gmwhk&quot;
+  group by
+    &quot;customer_id&quot;
+), cte_4__w2 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_5s5hra&quot;
+  from cte_4_aggregation__w2
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;unnamed_feature_5s5hra&quot; as &quot;unnamed_feature_5s5hra&quot;
+  from cte_4__w2
+), cte_3__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;spend&quot; as &quot;spend&quot;,
+    base_agg.&quot;unnamed_feature_5s5hra&quot; as &quot;country_spend&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+), cte_4__w0 as (
+  select
+    prev.&quot;country_spend&quot; as &quot;country_spend&quot;,
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    prev.&quot;spend&quot; as &quot;spend&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2r6z69&quot;, 0)
+    end as &quot;country_customers&quot;
+  from cte_3__w0 as prev
+  left join cte_4_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;customer_id&quot;
+), step_country_avg__w0 as (
+  select
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end as &quot;country_avg&quot;,
+    &quot;customer_id&quot;,
+    &quot;spend&quot;
+  from (
+    select
+      *,
+      case
+        when &quot;country_customers&quot; is null or &quot;country_spend&quot; is null
+        then cast(null as double)
+        when not &quot;country_customers&quot; &lt;&gt; 0
+        then cast(featuremesh_raise(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature COUNTRY_AVG. Please check your data or adapt the definition.&#x27;
+        ) as double)
+        else cast((
+          cast(&quot;country_spend&quot; as double)
+        ) / cast(&quot;country_customers&quot; as double) as double)
+      end as &quot;_fm_shared_1&quot;
+    from cte_4__w0
+  ) as cte_4__w0
+), step_vs_country__w0 as (
+  select
+    case
+      when isnan(cast((
+        cast(&quot;spend&quot; as double)
+      ) - (
+        &quot;country_avg&quot;
+      ) as double))
+      or isinf(cast((
+        cast(&quot;spend&quot; as double)
+      ) - (
+        &quot;country_avg&quot;
+      ) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature VS_COUNTRY. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast((
+        cast(&quot;spend&quot; as double)
+      ) - (
+        &quot;country_avg&quot;
+      ) as double)
+    end as &quot;vs_country&quot;,
+    &quot;country_avg&quot;,
+    &quot;customer_id&quot;,
+    &quot;spend&quot;
+  from step_country_avg__w0
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;spend&quot; as &quot;spend&quot;,
+  &quot;country_avg&quot; as &quot;country_avg&quot;,
+  &quot;vs_country&quot; as &quot;vs_country&quot;
+from step_vs_country__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="reco_group_average_of_aggregate_refused"><h2>reco_group_average_of_aggregate_refused</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/6-recommendation_patterns.slt#004.reco_group_average_of_aggregate_refused</code>; tags: recommendation_patterns</p>
+<h3>Statement</h3><pre>DEFINE
+    CUSTOMERS := ENTITY(),
+    ORDERS    := ENTITY(),
+    CUSTOMER_ID := INPUT(BIGINT#CUSTOMERS),
+    ORDER_ID    := INPUT(BIGINT#ORDERS),
+    CUST := INLINE_COLUMNS(
+        customer_id BIGINT#CUSTOMERS BIND TO CUSTOMER_ID,
+        country     VARCHAR
+        FROM JSON([{&quot;customer_id&quot;: 1, &quot;country&quot;: &quot;FR&quot;}])
+    ),
+    ORD := INLINE_COLUMNS(
+        order_id    BIGINT#ORDERS BIND TO ORDER_ID,
+        customer_id BIGINT#CUSTOMERS,
+        amount      BIGINT
+        FROM JSON([{&quot;order_id&quot;: 10, &quot;customer_id&quot;: 1, &quot;amount&quot;: 30}])
+    ),
+    SPEND := CUSTOMER_ID.RELATED(SUM(ORD[amount]) GROUP BY (ORD[customer_id])),
+    COUNTRY_AVG := CUSTOMER_ID.RELATED(AVG(SPEND) GROUP BY (CUST[country])),
+RETURN CUSTOMER_ID, COUNTRY_AVG
+FOR CUSTOMER_ID := BIND_VALUES(ARRAY(1)), NESTED ORDER_ID := BIND_VALUES(ARRAY(10));</pre>
+<h3>Expected error</h3><pre>ERROR UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY
+HINT compute the group&#x27;s total and its size as two aggregates matched on the group</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/STATIC-ANALYSIS-RELATED-PARENT-GRAIN-IN-BODY</td></tr></table>
+</section>
+</body>
+</html>

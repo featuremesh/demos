@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composition (docs/7-guides/1-language_design/2-composition.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/1-language_design/2-composition.slt</code></p><h1>Composition</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/language_design/composition">https://docs.featuremesh.com/docs/guides/language_design/composition</a>. 6 snippets.</p><ul><li><a href="#substitution_composes">substitution_composes</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#substitution_is_parallel_and_single_pass">substitution_is_parallel_and_single_pass</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#substitution_nests">substitution_nests</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#substitution_preserves_units">substitution_preserves_units</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#substitution_preserves_entity">substitution_preserves_entity</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#staging_dispatch_by_name">staging_dispatch_by_name</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="substitution_composes"><h2>substitution_composes</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#001.substitution_composes</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    arg := INPUT(DOUBLE),
+    f := arg * 2e0,
+    g := arg + 100e0,
+    f_after_g := VARIANT(f REPLACING arg WITH g),
+    g_after_f := VARIANT(g REPLACING arg WITH f)
+RETURN
+    arg,
+    f,
+    g,
+    f_of_g := f_after_g,
+    g_of_f := g_after_f
+FOR
+    arg := BIND_VALUE(5e0)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ARG <span class=muted>DATE</span></th><th>F <span class=muted>DATE</span></th><th>G <span class=muted>DATE</span></th><th>F_OF_G <span class=muted>DATE</span></th><th>G_OF_F <span class=muted>DATE</span></th></tr><tr><td>5</td><td>10</td><td>105</td><td>210</td><td>110</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2eyfx7a8__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST([CAST(&#x27;5.0&#x27; AS DOUBLE)] AS DOUBLE[])) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_2eyfx7a8__w0
+), step_f__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;F&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;G&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  &quot;F&quot;,
+  &quot;G&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F_AFTER_G__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;F_OF_G&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G_AFTER_F__CTX_ARG_F. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;G_OF_F&quot;
+FROM step_f__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2eyfx7a8__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ARG&quot; AS DOUBLE PRECISION) AS &quot;ARG&quot;
+  FROM (VALUES
+    (CAST(&#x27;5.0&#x27; AS DOUBLE PRECISION))) AS &quot;t&quot;(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ARG&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;ARG&quot;
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_2eyfx7a8__w0
+), step_f__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;F&quot;,
+    CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;G&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  &quot;F&quot;,
+  &quot;G&quot;,
+  CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;F_OF_G&quot;,
+  CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;G_OF_F&quot;
+FROM step_f__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_2eyfx7a8__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;5.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE))) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_2eyfx7a8__w0
+), step_f__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;F&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;G&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  &quot;F&quot;,
+  &quot;G&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F_AFTER_G__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;F_OF_G&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G_AFTER_F__CTX_ARG_F. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;G_OF_F&quot;
+FROM step_f__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_2eyfx7a8__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;5.0&#x27; AS Nullable(Float64))] AS Array(Nullable(Float64)))) AS &quot;ARG&quot;
+  ) AS t
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(keys_unnamed_2eyfx7a8__w0.&quot;ARG&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          3,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(keys_unnamed_2eyfx7a8__w0.&quot;ARG&quot; AS Nullable(Float64))
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_2eyfx7a8__w0
+), step_f__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          4,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;ARG&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+    END AS &quot;F&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          5,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+    END AS &quot;G&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  &quot;F&quot;,
+  &quot;G&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F_AFTER_G__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;F_OF_G&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        2,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G_AFTER_F__CTX_ARG_F. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;F&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;G_OF_F&quot;
+FROM step_f__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_arg__w0 as (
+  select
+    case
+      when isnan(cast(&quot;arg&quot; as double)) or isinf(cast(&quot;arg&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; as double)
+    end as &quot;arg&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;5.0&#x27; as double))) as &quot;arg&quot;
+  ) as t
+), step_f__w0 as (
+  select
+    case
+      when isnan(cast(&quot;arg&quot; * cast(&#x27;2.0&#x27; as double) as double))
+      or isinf(cast(&quot;arg&quot; * cast(&#x27;2.0&#x27; as double) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; * cast(&#x27;2.0&#x27; as double) as double)
+    end as &quot;f&quot;,
+    case
+      when isnan(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+      or isinf(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double)
+    end as &quot;g&quot;,
+    &quot;arg&quot;
+  from step_arg__w0
+)
+select
+  &quot;arg&quot;,
+  &quot;f&quot;,
+  &quot;g&quot;,
+  case
+    when isnan(cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    or isinf(cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature F_AFTER_G__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double)
+  end as &quot;f_of_g&quot;,
+  case
+    when isnan(cast(&quot;f&quot; + cast(&#x27;100.0&#x27; as double) as double))
+    or isinf(cast(&quot;f&quot; + cast(&#x27;100.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G_AFTER_F__CTX_ARG_F. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;f&quot; + cast(&#x27;100.0&#x27; as double) as double)
+  end as &quot;g_of_f&quot;
+from step_f__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="substitution_is_parallel_and_single_pass"><h2>substitution_is_parallel_and_single_pass</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#002.substitution_is_parallel_and_single_pass</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    a := INPUT(DOUBLE),
+    b := INPUT(DOUBLE),
+    base := a - b,
+    swap := VARIANT(base REPLACING a, b WITH b, a),
+    arg := INPUT(DOUBLE),
+    inner := arg * 2e0,
+    repl := arg + 1e0,
+    single_pass := VARIANT(inner REPLACING arg WITH repl)
+RETURN
+    original := base,
+    swapped := swap,
+    single_pass
+FOR
+    (a, b, arg) := BIND_VALUES(ARRAY(ROW(10e0, 3e0, 5e0)))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ORIGINAL <span class=muted>DATE</span></th><th>SWAPPED <span class=muted>DATE</span></th><th>SINGLE_PASS <span class=muted>DATE</span></th></tr><tr><td>7</td><td>-7</td><td>12</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_w5fp54eh__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;A&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;B&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] AS &quot;ARG&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: CAST(&#x27;10.0&#x27; AS DOUBLE), &#x27;field_2&#x27;: CAST(&#x27;3.0&#x27; AS DOUBLE), &#x27;field_3&#x27;: CAST(&#x27;5.0&#x27; AS DOUBLE)}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_a__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;A&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature A. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;A&quot; AS DOUBLE)
+    END AS &quot;A&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;B&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature B. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;B&quot; AS DOUBLE)
+    END AS &quot;B&quot;
+  FROM keys_unnamed_w5fp54eh__w0
+), step_original__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;A&quot; - &quot;B&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BASE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;A&quot; - &quot;B&quot; AS DOUBLE)
+    END AS &quot;ORIGINAL&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REPL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;REPL&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;B&quot; - &quot;A&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SWAP__CTX_A_B_B_A. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;B&quot; - &quot;A&quot; AS DOUBLE)
+    END AS &quot;SWAPPED&quot;
+  FROM step_a__w0
+)
+SELECT
+  &quot;ORIGINAL&quot;,
+  &quot;SWAPPED&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SINGLE_PASS. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;SINGLE_PASS&quot;
+FROM step_original__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_w5fp54eh__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;A&quot; AS DOUBLE PRECISION) AS &quot;A&quot;,
+    CAST(&quot;t&quot;.&quot;B&quot; AS DOUBLE PRECISION) AS &quot;B&quot;,
+    CAST(&quot;t&quot;.&quot;ARG&quot; AS DOUBLE PRECISION) AS &quot;ARG&quot;
+  FROM (VALUES
+    (
+      CAST(&#x27;10.0&#x27; AS DOUBLE PRECISION),
+      CAST(&#x27;3.0&#x27; AS DOUBLE PRECISION),
+      CAST(&#x27;5.0&#x27; AS DOUBLE PRECISION)
+    )) AS &quot;t&quot;(&quot;A&quot;, &quot;B&quot;, &quot;ARG&quot;)
+), step_a__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;A&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature A. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;A&quot;
+    END AS &quot;A&quot;,
+    CASE
+      WHEN &quot;ARG&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;ARG&quot;
+    END AS &quot;ARG&quot;,
+    CASE
+      WHEN &quot;B&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature B. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;B&quot;
+    END AS &quot;B&quot;
+  FROM keys_unnamed_w5fp54eh__w0
+), step_original__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;A&quot; - &quot;B&quot; AS DOUBLE PRECISION) AS &quot;ORIGINAL&quot;,
+    CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;REPL&quot;,
+    CAST(&quot;B&quot; - &quot;A&quot; AS DOUBLE PRECISION) AS &quot;SWAPPED&quot;
+  FROM step_a__w0
+)
+SELECT
+  &quot;ORIGINAL&quot;,
+  &quot;SWAPPED&quot;,
+  CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;SINGLE_PASS&quot;
+FROM step_original__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_w5fp54eh__w0 AS (
+  SELECT
+    &quot;A&quot;,
+    &quot;B&quot;,
+    &quot;ARG&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(&#x27;10.0&#x27; AS DOUBLE), CAST(&#x27;3.0&#x27; AS DOUBLE), CAST(&#x27;5.0&#x27; AS DOUBLE)) AS ROW(field_1 DOUBLE, field_2 DOUBLE, field_3 DOUBLE))] AS ARRAY(ROW(field_1 DOUBLE, field_2 DOUBLE, field_3 DOUBLE)))) AS t(&quot;A&quot;, &quot;B&quot;, &quot;ARG&quot;)
+), step_a__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;A&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature A. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;A&quot; AS DOUBLE)
+    END AS &quot;A&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;B&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature B. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;B&quot; AS DOUBLE)
+    END AS &quot;B&quot;
+  FROM keys_unnamed_w5fp54eh__w0
+), step_original__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;A&quot; - &quot;B&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BASE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;A&quot; - &quot;B&quot; AS DOUBLE)
+    END AS &quot;ORIGINAL&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REPL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;REPL&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;B&quot; - &quot;A&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SWAP__CTX_A_B_B_A. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;B&quot; - &quot;A&quot; AS DOUBLE)
+    END AS &quot;SWAPPED&quot;
+  FROM step_a__w0
+)
+SELECT
+  &quot;ORIGINAL&quot;,
+  &quot;SWAPPED&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SINGLE_PASS. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;SINGLE_PASS&quot;
+FROM step_original__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_w5fp54eh__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;A&quot; AS Nullable(Float64)) AS &quot;A&quot;,
+    CAST(&quot;t&quot;.&quot;B&quot; AS Nullable(Float64)) AS &quot;B&quot;,
+    CAST(&quot;t&quot;.&quot;ARG&quot; AS Nullable(Float64)) AS &quot;ARG&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;A&quot;,
+      tupleElement(_fm_t, 2) AS &quot;B&quot;,
+      tupleElement(_fm_t, 3) AS &quot;ARG&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(
+              CAST(&#x27;10.0&#x27; AS Nullable(Float64)),
+              CAST(&#x27;3.0&#x27; AS Nullable(Float64)),
+              CAST(&#x27;5.0&#x27; AS Nullable(Float64))
+            )
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_a__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(keys_unnamed_w5fp54eh__w0.&quot;A&quot;)
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature A. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE keys_unnamed_w5fp54eh__w0.&quot;A&quot;
+    END AS &quot;A&quot;,
+    CASE
+      WHEN NOT isFinite(keys_unnamed_w5fp54eh__w0.&quot;ARG&quot;)
+      THEN CASE
+        WHEN throwIf(
+          3,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE keys_unnamed_w5fp54eh__w0.&quot;ARG&quot;
+    END AS &quot;ARG&quot;,
+    CASE
+      WHEN NOT isFinite(keys_unnamed_w5fp54eh__w0.&quot;B&quot;)
+      THEN CASE
+        WHEN throwIf(
+          4,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature B. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE keys_unnamed_w5fp54eh__w0.&quot;B&quot;
+    END AS &quot;B&quot;
+  FROM keys_unnamed_w5fp54eh__w0
+), step_original__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(&quot;A&quot; - &quot;B&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          5,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BASE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;A&quot; - &quot;B&quot; AS Nullable(Float64))
+    END AS &quot;ORIGINAL&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          6,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REPL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;1.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+    END AS &quot;REPL&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(&quot;B&quot; - &quot;A&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          7,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SWAP__CTX_A_B_B_A. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;B&quot; - &quot;A&quot; AS Nullable(Float64))
+    END AS &quot;SWAPPED&quot;
+  FROM step_a__w0
+)
+SELECT
+  &quot;ORIGINAL&quot;,
+  &quot;SWAPPED&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SINGLE_PASS. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;REPL&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;SINGLE_PASS&quot;
+FROM step_original__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_w5fp54eh__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;a&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;b&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] as &quot;arg&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(
+          &#x27;field_1&#x27;,
+          cast(&#x27;10.0&#x27; as double),
+          &#x27;field_2&#x27;,
+          cast(&#x27;3.0&#x27; as double),
+          &#x27;field_3&#x27;,
+          cast(&#x27;5.0&#x27; as double)
+        )
+      )) as &quot;t&quot;
+  ) as _bind
+), step_a__w0 as (
+  select
+    case
+      when isnan(cast(&quot;a&quot; as double)) or isinf(cast(&quot;a&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature A. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;a&quot; as double)
+    end as &quot;a&quot;,
+    case
+      when isnan(cast(&quot;arg&quot; as double)) or isinf(cast(&quot;arg&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; as double)
+    end as &quot;arg&quot;,
+    case
+      when isnan(cast(&quot;b&quot; as double)) or isinf(cast(&quot;b&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature B. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;b&quot; as double)
+    end as &quot;b&quot;
+  from keys_unnamed_w5fp54eh__w0
+), step_original__w0 as (
+  select
+    case
+      when isnan(cast(&quot;a&quot; - &quot;b&quot; as double)) or isinf(cast(&quot;a&quot; - &quot;b&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature BASE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;a&quot; - &quot;b&quot; as double)
+    end as &quot;original&quot;,
+    case
+      when isnan(cast(&quot;arg&quot; + cast(&#x27;1.0&#x27; as double) as double))
+      or isinf(cast(&quot;arg&quot; + cast(&#x27;1.0&#x27; as double) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature REPL. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; + cast(&#x27;1.0&#x27; as double) as double)
+    end as &quot;repl&quot;,
+    case
+      when isnan(cast(&quot;b&quot; - &quot;a&quot; as double)) or isinf(cast(&quot;b&quot; - &quot;a&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SWAP__CTX_A_B_B_A. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;b&quot; - &quot;a&quot; as double)
+    end as &quot;swapped&quot;
+  from step_a__w0
+)
+select
+  &quot;original&quot;,
+  &quot;swapped&quot;,
+  case
+    when isnan(cast(&quot;repl&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    or isinf(cast(&quot;repl&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature SINGLE_PASS. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;repl&quot; * cast(&#x27;2.0&#x27; as double) as double)
+  end as &quot;single_pass&quot;
+from step_original__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="substitution_nests"><h2>substitution_nests</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#003.substitution_nests</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    arg := INPUT(DOUBLE),
+    f := arg * 2e0,
+    g := arg + 100e0,
+    h := arg + 7e0,
+    v1 := VARIANT(f REPLACING arg WITH g),
+    v2 := VARIANT(v1 REPLACING g WITH h)
+RETURN
+    arg,
+    first_variant := v1,
+    second_variant := v2
+FOR
+    arg := BIND_VALUE(5e0)
+;</pre>
+<h3>Expected result</h3><table><tr><th>ARG <span class=muted>DATE</span></th><th>FIRST_VARIANT <span class=muted>DATE</span></th><th>SECOND_VARIANT <span class=muted>DATE</span></th></tr><tr><td>5</td><td>210</td><td>24</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_za9enwwq__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST([CAST(&#x27;5.0&#x27; AS DOUBLE)] AS DOUBLE[])) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_za9enwwq__w0
+), step_g__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;G&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature H. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;H&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V1__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;FIRST_VARIANT&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V2__CTX_ARG_H. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;SECOND_VARIANT&quot;
+FROM step_g__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_za9enwwq__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ARG&quot; AS DOUBLE PRECISION) AS &quot;ARG&quot;
+  FROM (VALUES
+    (CAST(&#x27;5.0&#x27; AS DOUBLE PRECISION))) AS &quot;t&quot;(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ARG&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;ARG&quot;
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_za9enwwq__w0
+), step_g__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;G&quot;,
+    CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;H&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;FIRST_VARIANT&quot;,
+  CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;SECOND_VARIANT&quot;
+FROM step_g__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_za9enwwq__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;5.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE))) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_za9enwwq__w0
+), step_g__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;G&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS DOUBLE) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature H. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS DOUBLE) AS DOUBLE)
+    END AS &quot;H&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V1__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;FIRST_VARIANT&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V2__CTX_ARG_H. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;SECOND_VARIANT&quot;
+FROM step_g__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_za9enwwq__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;5.0&#x27; AS Nullable(Float64))] AS Array(Nullable(Float64)))) AS &quot;ARG&quot;
+  ) AS t
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(keys_unnamed_za9enwwq__w0.&quot;ARG&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          3,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(keys_unnamed_za9enwwq__w0.&quot;ARG&quot; AS Nullable(Float64))
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_za9enwwq__w0
+), step_g__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          4,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+    END AS &quot;G&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          5,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature H. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(&quot;ARG&quot; + CAST(&#x27;7.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+    END AS &quot;H&quot;,
+    &quot;ARG&quot;
+  FROM step_arg__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V1__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;G&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;FIRST_VARIANT&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        2,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V2__CTX_ARG_H. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;H&quot; * CAST(&#x27;2.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;SECOND_VARIANT&quot;
+FROM step_g__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_arg__w0 as (
+  select
+    case
+      when isnan(cast(&quot;arg&quot; as double)) or isinf(cast(&quot;arg&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; as double)
+    end as &quot;arg&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;5.0&#x27; as double))) as &quot;arg&quot;
+  ) as t
+), step_g__w0 as (
+  select
+    case
+      when isnan(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+      or isinf(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double)
+    end as &quot;g&quot;,
+    case
+      when isnan(cast(&quot;arg&quot; + cast(&#x27;7.0&#x27; as double) as double))
+      or isinf(cast(&quot;arg&quot; + cast(&#x27;7.0&#x27; as double) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature H. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; + cast(&#x27;7.0&#x27; as double) as double)
+    end as &quot;h&quot;,
+    &quot;arg&quot;
+  from step_arg__w0
+)
+select
+  &quot;arg&quot;,
+  case
+    when isnan(cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    or isinf(cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V1__CTX_ARG_G. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;g&quot; * cast(&#x27;2.0&#x27; as double) as double)
+  end as &quot;first_variant&quot;,
+  case
+    when isnan(cast(&quot;h&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    or isinf(cast(&quot;h&quot; * cast(&#x27;2.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature V2__CTX_ARG_H. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;h&quot; * cast(&#x27;2.0&#x27; as double) as double)
+  end as &quot;second_variant&quot;
+from step_g__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="substitution_preserves_units"><h2>substitution_preserves_units</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#004.substitution_preserves_units</code></p>
+<h3>Statement</h3><pre>DEFINE
+    usd_a := INPUT(DECIMAL(10,2)@CURRENCY.USD),
+    usd_b := INPUT(DECIMAL(10,2)@CURRENCY.USD),
+    meters := INPUT(DECIMAL(10,2)@LENGTH.METER),
+    base := usd_a + usd_b,
+    bad := VARIANT(base REPLACING usd_b WITH meters)
+RETURN
+    base_type := TYPEOF(base),
+    bad_type := TYPEOF(bad)
+FOR
+    usd_a := BIND_VALUE(1.00),
+    usd_b := BIND_VALUE(2.00),
+    meters := BIND_VALUE(3.00)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/UNIT-LABEL-MISMATCH Unit labels must match for ADD(); got USD and m. Annotate or convert one operand so both share the same unit when defining feature BASE.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/UNIT-LABEL-MISMATCH</p>
+</section>
+<section class=snippet id="substitution_preserves_entity"><h2>substitution_preserves_entity</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#005.substitution_preserves_entity</code>; tags: pip_tier2</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    cid := INPUT(BIGINT#customers),
+    oid := INPUT(BIGINT#orders),
+    base := cid,
+    swapped := VARIANT(base REPLACING cid WITH oid)
+RETURN
+    base_type := TYPEOF(base),
+    swapped_type := TYPEOF(swapped)
+FOR
+    cid := BIND_VALUE(1),
+    oid := BIND_VALUE(2)
+;</pre>
+<h3>Expected result</h3><table><tr><th>BASE_TYPE <span class=muted>VARCHAR</span></th><th>SWAPPED_TYPE <span class=muted>VARCHAR</span></th></tr><tr><td>BIGINT#CUSTOMERS</td><td>BIGINT#ORDERS</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_2qbh7hpz__w1 AS (
+  SELECT
+    &quot;CID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;CID&quot;)
+), keys_unnamed_fptzrckm__w2 AS (
+  SELECT
+    &quot;OID&quot;
+  FROM UNNEST(CAST([CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;OID&quot;)
+), step_base_type__w0 AS (
+  SELECT
+    &#x27;BIGINT#CUSTOMERS&#x27; AS &quot;BASE_TYPE&quot;,
+    &#x27;BIGINT#ORDERS&#x27; AS &quot;SWAPPED_TYPE&quot;
+  FROM keys_unnamed_2qbh7hpz__w1
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;OID&quot; AS BIGINT) AS &quot;OID&quot;
+    FROM keys_unnamed_fptzrckm__w2
+  ) AS &quot;source_UNNAMED_FPTZRCKM&quot;
+)
+SELECT
+  &quot;BASE_TYPE&quot;,
+  &quot;SWAPPED_TYPE&quot;
+FROM step_base_type__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_2qbh7hpz__w1 AS (
+  SELECT
+    CAST(t_1.&quot;CID&quot; AS BIGINT) AS &quot;CID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS t_1(&quot;CID&quot;)
+), keys_unnamed_fptzrckm__w2 AS (
+  SELECT
+    CAST(t_2.&quot;OID&quot; AS BIGINT) AS &quot;OID&quot;
+  FROM (VALUES
+    (CAST(2 AS BIGINT))) AS t_2(&quot;OID&quot;)
+), step_oid__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;OID&quot;
+  FROM keys_unnamed_fptzrckm__w2
+), step_base_type__w0 AS (
+  SELECT
+    CAST(&#x27;BIGINT#CUSTOMERS&#x27; AS VARCHAR) AS &quot;BASE_TYPE&quot;,
+    CAST(&#x27;BIGINT#ORDERS&#x27; AS VARCHAR) AS &quot;SWAPPED_TYPE&quot;
+  FROM keys_unnamed_2qbh7hpz__w1
+  CROSS JOIN (
+    SELECT
+      &quot;OID&quot;
+    FROM step_oid__w2
+  ) AS &quot;source_UNNAMED_FPTZRCKM&quot;
+)
+SELECT
+  &quot;BASE_TYPE&quot;,
+  &quot;SWAPPED_TYPE&quot;
+FROM step_base_type__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_2qbh7hpz__w1 AS (
+  SELECT
+    &quot;CID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CID&quot;)
+), keys_unnamed_fptzrckm__w2 AS (
+  SELECT
+    &quot;OID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;OID&quot;)
+), step_base_type__w0 AS (
+  SELECT
+    &#x27;BIGINT#CUSTOMERS&#x27; AS &quot;BASE_TYPE&quot;,
+    &#x27;BIGINT#ORDERS&#x27; AS &quot;SWAPPED_TYPE&quot;
+  FROM keys_unnamed_2qbh7hpz__w1
+  CROSS JOIN (
+    SELECT
+      CAST(&quot;OID&quot; AS BIGINT) AS &quot;OID&quot;
+    FROM keys_unnamed_fptzrckm__w2
+  ) AS &quot;source_UNNAMED_FPTZRCKM&quot;
+)
+SELECT
+  &quot;BASE_TYPE&quot;,
+  &quot;SWAPPED_TYPE&quot;
+FROM step_base_type__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_fptzrckm__w2 AS (
+  SELECT
+    &quot;OID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;OID&quot;
+  ) AS t_2
+), step_base_type__w0 AS (
+  SELECT
+    &#x27;BIGINT#CUSTOMERS&#x27; AS &quot;BASE_TYPE&quot;,
+    &#x27;BIGINT#ORDERS&#x27; AS &quot;SWAPPED_TYPE&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;CID&quot;
+  ) AS t_1
+  CROSS JOIN (
+    SELECT
+      CAST(keys_unnamed_fptzrckm__w2.&quot;OID&quot; AS Nullable(Int64)) AS &quot;OID&quot;
+    FROM keys_unnamed_fptzrckm__w2
+  ) AS &quot;source_UNNAMED_FPTZRCKM&quot;
+)
+SELECT
+  &quot;BASE_TYPE&quot;,
+  &quot;SWAPPED_TYPE&quot;
+FROM step_base_type__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with source_external_with_bindings_21qedc2r__w0 as (
+  select
+    cast(t_1.&quot;cid&quot; as bigint) as &quot;cid&quot; /*  */
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;cid&quot;
+  ) as t_1
+  cross join (
+    select
+      cast(&quot;oid&quot; as bigint) as &quot;oid&quot;
+    from (
+      select
+        unnest(make_array(cast(2 as bigint))) as &quot;oid&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_fptzrckm&quot;
+)
+select
+  &#x27;BIGINT#CUSTOMERS&#x27; as &quot;base_type&quot;,
+  &#x27;BIGINT#ORDERS&#x27; as &quot;swapped_type&quot;
+from source_external_with_bindings_21qedc2r__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="staging_dispatch_by_name"><h2>staging_dispatch_by_name</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/2-composition.slt#006.staging_dispatch_by_name</code></p>
+<h3>FeatureQL</h3><pre>CONST FN := &#x27;G&#x27;
+DEFINE
+    ARG := INPUT(DOUBLE),
+    F   := ARG * 2e0,
+    G   := ARG + 100e0,
+RETURN
+    ARG,
+    CHOSEN := @eval_as_text(FN)
+FOR ARG := BIND_VALUE(5e0);</pre>
+<h3>Expected result</h3><table><tr><th>ARG <span class=muted>DATE</span></th><th>CHOSEN <span class=muted>DATE</span></th></tr><tr><td>5</td><td>105</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_897w6uhy__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST([CAST(&#x27;5.0&#x27; AS DOUBLE)] AS DOUBLE[])) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_897w6uhy__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT ISFINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN ERROR(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;CHOSEN&quot;
+FROM step_arg__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_897w6uhy__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ARG&quot; AS DOUBLE PRECISION) AS &quot;ARG&quot;
+  FROM (VALUES
+    (CAST(&#x27;5.0&#x27; AS DOUBLE PRECISION))) AS &quot;t&quot;(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ARG&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;ARG&quot;
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_897w6uhy__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;CHOSEN&quot;
+FROM step_arg__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_897w6uhy__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;5.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE))) AS t(&quot;ARG&quot;)
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;ARG&quot; AS DOUBLE)
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_897w6uhy__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT IS_FINITE(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE))
+    THEN FAIL(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+    )
+    ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS DOUBLE) AS DOUBLE)
+  END AS &quot;CHOSEN&quot;
+FROM step_arg__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_897w6uhy__w0 AS (
+  SELECT
+    &quot;ARG&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(&#x27;5.0&#x27; AS Nullable(Float64))] AS Array(Nullable(Float64)))) AS &quot;ARG&quot;
+  ) AS t
+), step_arg__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(keys_unnamed_897w6uhy__w0.&quot;ARG&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(keys_unnamed_897w6uhy__w0.&quot;ARG&quot; AS Nullable(Float64))
+    END AS &quot;ARG&quot;
+  FROM keys_unnamed_897w6uhy__w0
+)
+SELECT
+  &quot;ARG&quot;,
+  CASE
+    WHEN NOT isFinite(CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64)))
+    THEN CASE
+      WHEN throwIf(
+        1,
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+      ) = 0
+      THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+      ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+    END
+    ELSE CAST(&quot;ARG&quot; + CAST(&#x27;100.0&#x27; AS Nullable(Float64)) AS Nullable(Float64))
+  END AS &quot;CHOSEN&quot;
+FROM step_arg__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_arg__w0 as (
+  select
+    case
+      when isnan(cast(&quot;arg&quot; as double)) or isinf(cast(&quot;arg&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature ARG. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;arg&quot; as double)
+    end as &quot;arg&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;5.0&#x27; as double))) as &quot;arg&quot;
+  ) as t
+)
+select
+  &quot;arg&quot;,
+  case
+    when isnan(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+    or isinf(cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature G. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;arg&quot; + cast(&#x27;100.0&#x27; as double) as double)
+  end as &quot;chosen&quot;
+from step_arg__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

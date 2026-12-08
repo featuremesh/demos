@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train on what serving saw (docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt</code></p><h1>Train on what serving saw</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/modeling_for_serving/train_on_what_serving_saw">https://docs.featuremesh.com/docs/guides/modeling_for_serving/train_on_what_serving_saw</a>. 9 snippets.</p><ul><li><a href="#train_setup">train_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#train_create_features">train_create_features</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#train_create_variant">train_create_variant</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#train_compare">train_compare</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#train_create_statement_and_logger">train_create_statement_and_logger</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#train_refresh">train_refresh</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#train_call">train_call</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#train_show_logs">train_show_logs</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li><li><a href="#train_teardown">train_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="train_setup"><h2>train_setup</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#001.train_setup</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.TRAIN UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_create_features"><h2>train_create_features</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#002.train_create_features</code>; tags: backend_agnostic; depends on train_setup</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.TRAIN AS
+PERSIST
+    merchants := ENTITY(),
+    merchant_id := INPUT(BIGINT#merchants),
+    payments := ENTITY(),
+    payment_id := INPUT(BIGINT#payments),
+    payments_batch := INLINE_COLUMNS(
+        payment_id BIGINT#payments BIND TO payment_id,
+        merchant_id BIGINT#merchants,
+        amount DECIMAL(12,2)
+        FROM CSV(
+            payment_id,merchant_id,amount
+            1,1,40
+            2,1,20
+            3,2,90
+            4,2,30
+        )
+    ),
+    spend_30d := RELATED(
+        SUM(payments_batch[amount]) ON payments_batch[merchant_id] = merchant_id
+    ),
+    stored := INLINE_COLUMNS(
+        merchant_id BIGINT#merchants BIND TO merchant_id,
+        spend_30d DECIMAL(12,2)
+        FROM CSV(
+            merchant_id,spend_30d
+            1,60
+            2,90
+        )
+    ),
+    spend_30d_stored := stored[spend_30d],
+    high_spender := spend_30d &gt;= 100
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.TRAIN.HIGH_SPENDER</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.MERCHANTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.MERCHANT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.PAYMENTS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.PAYMENTS_BATCH</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.PAYMENT_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.SPEND_30D</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.SPEND_30D_STORED</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.STORED</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_create_variant"><h2>train_create_variant</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#003.train_create_variant</code>; tags: backend_agnostic; depends on train_create_features</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED AS
+VARIANT(
+    FM.TUTORIALS.TRAIN.HIGH_SPENDER
+    REPLACING FM.TUTORIALS.TRAIN.SPEND_30D
+    WITH FM.TUTORIALS.TRAIN.SPEND_30D_STORED
+);</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_compare"><h2>train_compare</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#004.train_compare</code>; depends on train_create_variant</p>
+<h3>FeatureQL</h3><pre>RETURN
+    fm.tutorials.train.merchant_id,
+    fm.tutorials.train.spend_30d,
+    fm.tutorials.train.spend_30d_stored,
+    fm.tutorials.train.high_spender,
+    fm.tutorials.train.high_spender_served
+FOR
+    fm.tutorials.train.merchant_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED fm.tutorials.train.payment_id := BIND_VALUES(ARRAY(1, 2, 3, 4))
+ORDER BY fm.tutorials.train.merchant_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>MERCHANT_ID <span class=muted>BIGINT</span></th><th>SPEND_30D <span class=muted>DATE</span></th><th>SPEND_30D_STORED <span class=muted>DATE</span></th><th>HIGH_SPENDER <span class=muted>BOOLEAN</span></th><th>HIGH_SPENDER_SERVED <span class=muted>BOOLEAN</span></th></tr><tr><td>1</td><td>60.00</td><td>60.00</td><td>FALSE</td><td>FALSE</td></tr><tr><td>2</td><td>120.00</td><td>90.00</td><td>TRUE</td><td>FALSE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;merchant_id&quot; AS &quot;final_row__merchant_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PAYMENT_ID&quot; AS BIGINT) AS &quot;PAYMENT_ID&quot;,
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(12, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;40&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;90&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;30&#x27;)) AS _source_2(&quot;PAYMENT_ID&quot;, &quot;MERCHANT_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25uwj5f6__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;spend_30d&quot; AS &quot;final_row__spend_30d&quot;
+  FROM (
+    SELECT
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;SPEND_30D&quot; AS DECIMAL(12, 2)) AS &quot;SPEND_30D&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;60&#x27;),
+      (&#x27;2&#x27;, &#x27;90&#x27;)) AS _source_1(&quot;MERCHANT_ID&quot;, &quot;SPEND_30D&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2bnkbwf5__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;)
+), step_fm_tutorials_train_merchant_id__w2 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM keys_unnamed_2bnkbwf5__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    &quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; AS _fm_fa_p0,
+        CAST(SUM(&quot;UNNAMED_FEATURE_2CV5ER&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+      FROM (
+        SELECT
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__amount&quot; AS DECIMAL(12, 2)) AS &quot;UNNAMED_FEATURE_2CV5ER&quot;,
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__merchant_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2344NB&quot;
+        FROM keys_unnamed_25uwj5f6__w6
+        LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;
+          ON &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;PAYMENT_ID&quot; = CAST(keys_unnamed_25uwj5f6__w6.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+          FROM step_fm_tutorials_train_merchant_id__w2 AS step_fm_tutorials_train_merchant_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_fm_tutorials_train_high_spender__w0 AS (
+  SELECT
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;,
+    CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;
+  FROM step_fm_tutorials_train_merchant_id__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;MERCHANT_ID&quot; = step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;
+FROM step_fm_tutorials_train_high_spender__w0
+ORDER BY
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;MERCHANT_ID&quot; AS &quot;final_row__merchant_id&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PAYMENT_ID&quot; AS BIGINT) AS &quot;PAYMENT_ID&quot;,
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(12, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;40&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;90&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;30&#x27;)) AS _source_2(&quot;PAYMENT_ID&quot;, &quot;MERCHANT_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25uwj5f6__w6 AS (
+  SELECT
+    CAST(t_3.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT))) AS t_3(&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;SPEND_30D&quot; AS &quot;final_row__spend_30d&quot;
+  FROM (
+    SELECT
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;SPEND_30D&quot; AS DECIMAL(12, 2)) AS &quot;SPEND_30D&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;60&#x27;),
+      (&#x27;2&#x27;, &#x27;90&#x27;)) AS _source_1(&quot;MERCHANT_ID&quot;, &quot;SPEND_30D&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2bnkbwf5__w2 AS (
+  SELECT
+    CAST(t_1.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;)
+), step_fm_tutorials_train_merchant_id__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM keys_unnamed_2bnkbwf5__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    &quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; AS _fm_fa_p0,
+        CAST(SUM(&quot;UNNAMED_FEATURE_2CV5ER&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+      FROM (
+        SELECT
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__amount&quot; AS DECIMAL(12, 2)) AS &quot;UNNAMED_FEATURE_2CV5ER&quot;,
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__merchant_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2344NB&quot;
+        FROM keys_unnamed_25uwj5f6__w6
+        LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;
+          ON &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;PAYMENT_ID&quot; = CAST(keys_unnamed_25uwj5f6__w6.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+          FROM step_fm_tutorials_train_merchant_id__w2 AS step_fm_tutorials_train_merchant_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_fm_tutorials_train_high_spender__w0 AS NOT MATERIALIZED (
+  SELECT
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;,
+    CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;
+  FROM step_fm_tutorials_train_merchant_id__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;MERCHANT_ID&quot; = step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;
+FROM step_fm_tutorials_train_high_spender__w0
+ORDER BY
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;merchant_id&quot; AS &quot;final_row__merchant_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PAYMENT_ID&quot; AS BIGINT) AS &quot;PAYMENT_ID&quot;,
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(12, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;40&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;90&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;30&#x27;)) AS _source_2(&quot;PAYMENT_ID&quot;, &quot;MERCHANT_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25uwj5f6__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;spend_30d&quot; AS &quot;final_row__spend_30d&quot;
+  FROM (
+    SELECT
+      CAST(&quot;MERCHANT_ID&quot; AS BIGINT) AS &quot;MERCHANT_ID&quot;,
+      CAST(&quot;SPEND_30D&quot; AS DECIMAL(12, 2)) AS &quot;SPEND_30D&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;60&#x27;),
+      (&#x27;2&#x27;, &#x27;90&#x27;)) AS _source_1(&quot;MERCHANT_ID&quot;, &quot;SPEND_30D&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2bnkbwf5__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;)
+), step_fm_tutorials_train_merchant_id__w2 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM keys_unnamed_2bnkbwf5__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    &quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; AS _fm_fa_p0,
+        CAST(SUM(&quot;UNNAMED_FEATURE_2CV5ER&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+      FROM (
+        SELECT
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__amount&quot; AS DECIMAL(12, 2)) AS &quot;UNNAMED_FEATURE_2CV5ER&quot;,
+          CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__merchant_id&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2344NB&quot;
+        FROM keys_unnamed_25uwj5f6__w6
+        LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;
+          ON &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;PAYMENT_ID&quot; = CAST(keys_unnamed_25uwj5f6__w6.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+          FROM step_fm_tutorials_train_merchant_id__w2 AS step_fm_tutorials_train_merchant_id__w5
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2344NB&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_fm_tutorials_train_high_spender__w0 AS (
+  SELECT
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) &gt;= CAST(100 AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;,
+    CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS DECIMAL(12, 2)) AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;
+  FROM step_fm_tutorials_train_merchant_id__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;MERCHANT_ID&quot; = step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_fm_tutorials_train_merchant_id__w2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;
+FROM step_fm_tutorials_train_high_spender__w0
+ORDER BY
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;MERCHANT_ID&quot;) AS &quot;final_row__merchant_id&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;PAYMENT_ID&quot; AS Nullable(Int64)) AS &quot;PAYMENT_ID&quot;,
+      CAST(_source_2.&quot;MERCHANT_ID&quot; AS Nullable(Int64)) AS &quot;MERCHANT_ID&quot;,
+      CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Decimal(12, 2))) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;PAYMENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;MERCHANT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;40&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;90&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;30&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_2bnkbwf5__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  ) AS t_2
+), keys_unnamed_25uwj5f6__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  ) AS t_3
+), &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SPEND_30D&quot;) AS &quot;final_row__spend_30d&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;MERCHANT_ID&quot; AS Nullable(Int64)) AS &quot;MERCHANT_ID&quot;,
+      CAST(_source_1.&quot;SPEND_30D&quot; AS Nullable(Decimal(12, 2))) AS &quot;SPEND_30D&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;MERCHANT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;SPEND_30D&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;60&#x27;), tuple(&#x27;2&#x27;, &#x27;90&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_fm_tutorials_train_merchant_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_2bnkbwf5__w5.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  FROM keys_unnamed_2bnkbwf5__w5
+), step_fm_tutorials_train_payment_id__w6 AS (
+  SELECT
+    CAST(keys_unnamed_25uwj5f6__w6.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  FROM keys_unnamed_25uwj5f6__w6
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(source_UNNAMED_2BNKBWF5_2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    CAST(SUM(
+      toNullable(
+        CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(12, 2)))
+      )
+    ) AS Nullable(Decimal(38, 2))) AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+      FROM step_fm_tutorials_train_merchant_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_2BNKBWF5_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+      FROM step_fm_tutorials_train_payment_id__w6
+    ) AS _distinct_keys_2
+  ) AS &quot;source_UNNAMED_25UWJ5F6&quot;
+  JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY__w4&quot; AS &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;PAYMENT_ID&quot; = &quot;source_UNNAMED_25UWJ5F6&quot;.&quot;FM.TUTORIALS.TRAIN.PAYMENT_ID&quot;
+  WHERE
+    (
+      CAST(&quot;source_FM.TUTORIALS.TRAIN.PAYMENTS_BATCH_QUERY&quot;.&quot;final_row__merchant_id&quot; AS Nullable(Int64)) = CAST(source_UNNAMED_2BNKBWF5_2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2BNKBWF5_2.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64))
+), CTE_3__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    &quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;UNNAMED_FEATURE_VN2UPN&quot;
+  FROM CTE_3__w2
+), step_fm_tutorials_train_high_spender__w0 AS (
+  SELECT
+    CAST(base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; &gt;= CAST(100 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+    CAST(CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS Nullable(Decimal(12, 2))) &gt;= CAST(100 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;,
+    CAST(step_fm_tutorials_train_merchant_id__w3.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_VN2UPN&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+    CAST(&quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;final_row__spend_30d&quot; AS Nullable(Decimal(12, 2))) AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;
+  FROM step_fm_tutorials_train_merchant_id__w5 AS step_fm_tutorials_train_merchant_id__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.TRAIN.STORED_QUERY__w1&quot; AS &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.TRAIN.STORED_QUERY&quot;.&quot;MERCHANT_ID&quot; = step_fm_tutorials_train_merchant_id__w3.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_fm_tutorials_train_merchant_id__w3.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; AS &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D&quot;,
+  &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot; AS &quot;FM.TUTORIALS.TRAIN.SPEND_30D_STORED&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER&quot;,
+  &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot; AS &quot;FM.TUTORIALS.TRAIN.HIGH_SPENDER_SERVED&quot;
+FROM step_fm_tutorials_train_high_spender__w0
+ORDER BY
+  &quot;FM.TUTORIALS.TRAIN.MERCHANT_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.train.payments_batch_query__w4&quot; as (
+  select
+    *,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;merchant_id&quot; as &quot;final_row__merchant_id&quot;
+  from (
+    select
+      cast(&quot;payment_id&quot; as bigint) as &quot;payment_id&quot;,
+      cast(&quot;merchant_id&quot; as bigint) as &quot;merchant_id&quot;,
+      cast(&quot;amount&quot; as decimal(12, 2)) as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;40&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;90&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;30&#x27;)) as _source_1(&quot;payment_id&quot;, &quot;merchant_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), keys_unnamed_2bnkbwf5__w5 as (
+  select
+    &quot;fm.tutorials.train.merchant_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;fm.tutorials.train.merchant_id&quot;
+  ) as t_1
+), keys_unnamed_25uwj5f6__w6 as (
+  select
+    &quot;fm.tutorials.train.payment_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint))
+      ) as &quot;fm.tutorials.train.payment_id&quot;
+  ) as t_2
+), &quot;_fm_isolated_fm.tutorials.train.stored_query__w1&quot; as (
+  select
+    *,
+    &quot;spend_30d&quot; as &quot;final_row__spend_30d&quot;
+  from (
+    select
+      cast(&quot;merchant_id&quot; as bigint) as &quot;merchant_id&quot;,
+      cast(&quot;spend_30d&quot; as decimal(12, 2)) as &quot;spend_30d&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;60&#x27;),
+      (&#x27;2&#x27;, &#x27;90&#x27;)) as _source_2(&quot;merchant_id&quot;, &quot;spend_30d&quot;)
+  ) as _wrapped_2
+), step_fm_tutorials_train_merchant_id__w5 as (
+  select
+    cast(&quot;fm.tutorials.train.merchant_id&quot; as bigint) as &quot;fm.tutorials.train.merchant_id&quot;
+  from keys_unnamed_2bnkbwf5__w5
+), step_fm_tutorials_train_payment_id__w6 as (
+  select
+    cast(&quot;fm.tutorials.train.payment_id&quot; as bigint) as &quot;fm.tutorials.train.payment_id&quot;
+  from keys_unnamed_25uwj5f6__w6
+), source_external_with_bindings_77p8hbm2__w2 as (
+  select
+    source_unnamed_2bnkbwf5_1.&quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;, /*  */
+    &quot;source_unnamed_25uwj5f6&quot;.&quot;fm.tutorials.train.payment_id&quot; as &quot;fm.tutorials.train.payment_id&quot;,
+    &quot;source_fm.tutorials.train.payments_batch_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2cv5er&quot;,
+    &quot;source_fm.tutorials.train.payments_batch_query&quot;.&quot;final_row__merchant_id&quot; as &quot;unnamed_feature_2344nb&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;
+      from step_fm_tutorials_train_merchant_id__w5
+    ) as _distinct_keys_1
+  ) as source_unnamed_2bnkbwf5_1
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.train.payment_id&quot; as &quot;fm.tutorials.train.payment_id&quot;
+      from step_fm_tutorials_train_payment_id__w6
+    ) as _distinct_keys_2
+  ) as &quot;source_unnamed_25uwj5f6&quot;
+  left join &quot;_fm_isolated_fm.tutorials.train.payments_batch_query__w4&quot; as &quot;source_fm.tutorials.train.payments_batch_query&quot;
+    on (&quot;source_fm.tutorials.train.payments_batch_query&quot;.&quot;payment_id&quot; = &quot;source_unnamed_25uwj5f6&quot;.&quot;fm.tutorials.train.payment_id&quot;)
+    and (&quot;source_fm.tutorials.train.payments_batch_query&quot;.&quot;merchant_id&quot; = source_unnamed_2bnkbwf5_1.&quot;fm.tutorials.train.merchant_id&quot;)
+), source_external_with_bindings_q9emw98d__w0 as (
+  select
+    source_unnamed_2bnkbwf5_2.&quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;, /*  */
+    &quot;source_fm.tutorials.train.stored_query&quot;.&quot;final_row__spend_30d&quot; as &quot;fm.tutorials.train.spend_30d_stored&quot;
+  from (
+    select
+      &quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;
+    from step_fm_tutorials_train_merchant_id__w5 as step_fm_tutorials_train_merchant_id__w3
+  ) as source_unnamed_2bnkbwf5_2
+  left join &quot;_fm_isolated_fm.tutorials.train.stored_query__w1&quot; as &quot;source_fm.tutorials.train.stored_query&quot;
+    on &quot;source_fm.tutorials.train.stored_query&quot;.&quot;merchant_id&quot; = source_unnamed_2bnkbwf5_2.&quot;fm.tutorials.train.merchant_id&quot;
+), step_fm_tutorials_train_merchant_id__w2 as (
+  select
+    cast(&quot;fm.tutorials.train.merchant_id&quot; as bigint) as &quot;fm.tutorials.train.merchant_id&quot;,
+    cast(&quot;fm.tutorials.train.payment_id&quot; as bigint) as &quot;fm.tutorials.train.payment_id&quot;,
+    cast(&quot;unnamed_feature_2344nb&quot; as bigint) as &quot;unnamed_feature_2344nb&quot;,
+    cast(&quot;unnamed_feature_2cv5er&quot; as decimal(12, 2)) as &quot;unnamed_feature_2cv5er&quot;
+  from source_external_with_bindings_77p8hbm2__w2
+), step_fm_tutorials_train_merchant_id__w0 as (
+  select
+    cast(&quot;fm.tutorials.train.merchant_id&quot; as bigint) as &quot;fm.tutorials.train.merchant_id&quot;,
+    cast(&quot;fm.tutorials.train.spend_30d_stored&quot; as decimal(12, 2)) as &quot;fm.tutorials.train.spend_30d_stored&quot;
+  from source_external_with_bindings_q9emw98d__w0
+), step_unnamed_feature_2k9xra__w2 as (
+  select
+    &quot;unnamed_feature_2344nb&quot; = &quot;fm.tutorials.train.merchant_id&quot; as &quot;unnamed_feature_2k9xra&quot;,
+    &quot;fm.tutorials.train.merchant_id&quot;,
+    &quot;unnamed_feature_2cv5er&quot;
+  from step_fm_tutorials_train_merchant_id__w2
+), cte_3_aggregation__w2 as (
+  select
+    &quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;,
+    cast(sum(&quot;unnamed_feature_2cv5er&quot;) as decimal(38, 2)) as &quot;unnamed_feature_vn2upn&quot;
+  from step_unnamed_feature_2k9xra__w2
+  where
+    &quot;unnamed_feature_2k9xra&quot;
+  group by
+    &quot;fm.tutorials.train.merchant_id&quot;
+), cte_3__w2 as (
+  select
+    &quot;fm.tutorials.train.merchant_id&quot;,
+    &quot;unnamed_feature_vn2upn&quot;
+  from cte_3_aggregation__w2
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;,
+    &quot;unnamed_feature_vn2upn&quot; as &quot;unnamed_feature_vn2upn&quot;
+  from cte_3__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;,
+    prev.&quot;fm.tutorials.train.spend_30d_stored&quot; as &quot;fm.tutorials.train.spend_30d_stored&quot;,
+    base_agg.&quot;unnamed_feature_vn2upn&quot; as &quot;fm.tutorials.train.spend_30d&quot;
+  from step_fm_tutorials_train_merchant_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.train.merchant_id&quot; = base_agg.&quot;fm.tutorials.train.merchant_id&quot;
+), step_fm_tutorials_train_high_spender__w0 as (
+  select
+    &quot;fm.tutorials.train.spend_30d&quot; &gt;= cast(100 as bigint) as &quot;fm.tutorials.train.high_spender&quot;,
+    &quot;fm.tutorials.train.spend_30d_stored&quot; &gt;= cast(100 as bigint) as &quot;fm.tutorials.train.high_spender_served&quot;,
+    &quot;fm.tutorials.train.merchant_id&quot;,
+    &quot;fm.tutorials.train.spend_30d&quot;,
+    &quot;fm.tutorials.train.spend_30d_stored&quot;
+  from cte_2__w0
+)
+select
+  &quot;fm.tutorials.train.merchant_id&quot; as &quot;fm.tutorials.train.merchant_id&quot;,
+  &quot;fm.tutorials.train.spend_30d&quot; as &quot;fm.tutorials.train.spend_30d&quot;,
+  &quot;fm.tutorials.train.spend_30d_stored&quot; as &quot;fm.tutorials.train.spend_30d_stored&quot;,
+  &quot;fm.tutorials.train.high_spender&quot; as &quot;fm.tutorials.train.high_spender&quot;,
+  &quot;fm.tutorials.train.high_spender_served&quot; as &quot;fm.tutorials.train.high_spender_served&quot;
+from step_fm_tutorials_train_high_spender__w0
+order by
+  &quot;fm.tutorials.train.merchant_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="train_create_statement_and_logger"><h2>train_create_statement_and_logger</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#005.train_create_statement_and_logger</code>; tags: pip_tier2, backend_agnostic; depends on train_create_variant</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.TRAIN AS
+PERSIST
+    high_spender_ps := PREPARED_STATEMENT(
+        high_spender_served
+        USING merchant_id
+        CAPTURE (spend_30d_stored)
+    ),
+    training_logs := SINK(
+        &#x27;file:///tmp/featuremesh_logs&#x27;
+        WITH (
+            FORMAT = &#x27;jsonl&#x27;
+        )
+    ),
+    high_spender_log := LOGGER(ON high_spender_ps TO training_logs)
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.TRAIN.HIGH_SPENDER_LOG</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.HIGH_SPENDER_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.TRAIN.TRAINING_LOGS</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_refresh"><h2>train_refresh</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#006.train_refresh</code>; depends on train_create_statement_and_logger</p>
+<p>Gates:</p><pre>onlyif serving: prepared statement deploy and call: featuremeshd only</pre>
+<h3>FeatureQL</h3><pre>RECOMPILE SERVING;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_call"><h2>train_call</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#007.train_call</code>; depends on train_refresh</p>
+<p>Gates:</p><pre>onlyif serving: prepared statement deploy and call: featuremeshd only</pre>
+<h3>FeatureQL</h3><pre></pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="train_show_logs"><h2>train_show_logs</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#008.train_show_logs</code>; depends on train_call</p>
+<p>Gates:</p><pre>onlyif serving: SHOW SERVING LOGS reads featuremeshd&#x27;s logs: featuremeshd only</pre>
+<h3>FeatureQL</h3><pre>SHOW SERVING LOGS LIKE &#x27;FM.TUTORIALS.TRAIN.HIGH_SPENDER_LOG&#x27; LIMIT 2;</pre>
+<h3>Expected result</h3><table><tr><th>LOGGER <span class=muted>VARCHAR</span></th><th>SINK <span class=muted>VARCHAR</span></th><th>SINK_URL <span class=muted>VARCHAR</span></th><th>CALL_ID <span class=muted>VARCHAR</span></th><th>CALL_INDEX <span class=muted>BIGINT</span></th><th>CALL_TIME <span class=muted>TIMESTAMP</span></th><th>CALL_DETAILS <span class=muted>DOUBLE</span></th><th>RECORD <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.TRAIN.HIGH_SPENDER_LOG</td><td>FM.TUTORIALS.TRAIN.TRAINING_LOGS</td><td>file:///tmp/featuremesh_logs</td><td></td><td></td><td></td><td>OK</td><td>&quot;fm.tutorials.train.spend_30d_stored&quot;:</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: SHOW SERVING LOGS reads featuremeshd&#x27;s logs: featuremeshd only</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: SHOW SERVING LOGS reads featuremeshd&#x27;s logs: featuremeshd only</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: SHOW SERVING LOGS reads featuremeshd&#x27;s logs: featuremeshd only</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: SHOW SERVING LOGS reads featuremeshd&#x27;s logs: featuremeshd only</td></tr><tr><td>Serving</td><td>not run here</td><td>needs featuremeshd: this snippet or one it depends on drives the daemon itself (hook events, TEST SERVING, RECOMPUTE MATERIALIZED VIEW or SHOW SERVING LOGS), which the embedded runtime does not have</td></tr></table>
+</section>
+<section class=snippet id="train_teardown"><h2>train_teardown</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/3-train_on_what_serving_saw.slt#009.train_teardown</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.TRAIN UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+</body>
+</html>
