@@ -63,32 +63,62 @@ class Trino:
         return trino.dbapi.connect(**cls.get_trino_details())
 
     @classmethod
-    def query_trino_single(cls, sql: str) -> pd.DataFrame:
+    def query_trino_single(cls, sql: str, stats: Any = None) -> pd.DataFrame:
         """Execute SQL: one statement (a plan step), or a script split on ``;``.
 
         Trino rejects statement-terminating ``;`` and does not run multi-statement
         strings in one ``execute``, so statements run sequentially on one connection.
         """
-        return _run_dbapi_sql_chunks(
+        totals = _StatsTotals(stats, "trino protocol QueryStats") if stats is not None else None
+        dataframe = _run_dbapi_sql_chunks(
             cls.get_trino_connection(),
             sql,
             strip_trailing_semicolons=True,
+            after_rows=_trino_statement_stats(totals) if totals is not None else None,
         )
+        if totals is not None:
+            totals.write()
+        return dataframe
 
     @classmethod
-    def query(cls, sqls):
+    def query(cls, sqls, stats: Any = None):
         if isinstance(sqls, str):
-            return cls.query_trino_single(sqls)
+            return cls.query_trino_single(sqls, stats=stats)
         elif isinstance(sqls, list):
             return [cls.query_trino_single(sql) for sql in sqls]
         else:
             raise TypeError(f"sqls must be str or list, not {type(sqls)}")
 
 
-def query_trino(*args, **kwargs):
-    return Trino.query(*args, **kwargs)
+def _trino_statement_stats(totals: "_StatsTotals") -> Callable[[Any], None]:
+    """Trino's final protocol QueryStats of a statement, once its rows are read.
+
+    Server, compile and execute times come from the harness's ``system.runtime.queries`` probe;
+    the protocol adds CPU, input, peak memory and spill.
+    """
+
+    def after(cursor: Any) -> None:
+        info = getattr(cursor, "stats", None) or {}
+        if not info.get("queryId"):
+            return
+        totals.add(
+            cpu_ms=info.get("cpuTimeMillis"),
+            rows_read=info.get("processedRows"),
+            bytes_read=info.get("physicalInputBytes") or info.get("processedBytes"),
+            peak_memory_bytes=info.get("peakMemoryBytes"),
+            spill_bytes=info.get("spilledBytes"),
+        )
+
+    return after
 
 
+def query_trino(sql: Any, stats: Any = None):
+    """Target ``trino``. ``stats``: a bench ``RunStats`` (featuremesh.results) to fill with CPU,
+    bytes read, peak memory and spill."""
+    return Trino.query(sql, stats=stats)
+
+
+@contextmanager
 def _trino_plan_session():
     """One Trino connection for every step of a plan whose steps share a session (session
     properties set by a step stay for the next ones); each call otherwise opens its own.
@@ -241,14 +271,22 @@ class _StatsTotals:
     def __init__(self, stats: Any, source: str):
         self.stats, self.source, self.totals = stats, source, {}
 
+    _INTS = frozenset({"rows_read", "bytes_read", "bytes_billed", "peak_memory_bytes", "spill_bytes", "partitions_scanned", "partitions_total"})
+
     def add(self, **values: float | None) -> None:
         for key, value in values.items():
-            if value is not None:
+            if value is None:
+                continue
+            if key == "peak_memory_bytes":  # statements run one after the other: the highest
+                self.totals[key] = max(self.totals.get(key, 0), value)
+            else:
                 self.totals[key] = self.totals.get(key, 0) + value
 
     def write(self) -> None:
         for key, value in self.totals.items():
-            setattr(self.stats, key, int(value) if key in ("rows_read", "bytes_read", "peak_memory_bytes") else float(value))
+            if not hasattr(self.stats, key):  # a featuremesh client older than the field
+                continue
+            setattr(self.stats, key, int(value) if key in self._INTS else float(value))
             self.stats.source[key] = self.source
 
 
@@ -490,7 +528,20 @@ def _bigquery_statements(query: str) -> list[str]:
     return statements or [query]
 
 
-def _bigquery_run(client: Any, query: str, session_id: str | None = None) -> pd.DataFrame:
+def _bigquery_job_stats(job: Any, totals: "_StatsTotals") -> None:
+    """A finished job's statistics: start to end on the server (BigQuery reports no planning
+    split), bytes processed and billed, slot time as the CPU measure."""
+    if job.started is not None and job.ended is not None:
+        server_ms = (job.ended - job.started).total_seconds() * 1000.0
+        totals.add(server_ms=server_ms, execute_ms=server_ms)
+    totals.add(
+        cpu_ms=job.slot_millis,
+        bytes_read=job.total_bytes_processed,
+        bytes_billed=job.total_bytes_billed,
+    )
+
+
+def _bigquery_run(client: Any, query: str, session_id: str | None = None, stats: Any = None) -> pd.DataFrame:
     timeout = statement_timeout_seconds()
     kwargs: dict[str, Any] = {}
     if timeout:
@@ -499,8 +550,14 @@ def _bigquery_run(client: Any, query: str, session_id: str | None = None) -> pd.
         kwargs["connection_properties"] = [bigquery.ConnectionProperty("session_id", session_id)]
     job_config = bigquery.QueryJobConfig(**kwargs) if kwargs else None
     result = None
+    totals = _StatsTotals(stats, "bigquery job statistics (slot_millis as cpu_ms)") if stats is not None else None
     for statement in _bigquery_statements(query):
-        result = client.query(statement, job_config=job_config).result()
+        job = client.query(statement, job_config=job_config)
+        result = job.result()
+        if totals is not None:
+            _bigquery_job_stats(job, totals)
+    if totals is not None:
+        totals.write()
     # to_dataframe() stores SQL NULL as float NaN in FLOAT64 columns.
     # Row objects keep NULL as None and a real NaN as NaN.
     columns = [field.name for field in result.schema] if result is not None and result.schema else []
@@ -508,11 +565,14 @@ def _bigquery_run(client: Any, query: str, session_id: str | None = None) -> pd.
     return pd.DataFrame(rows, columns=columns, dtype=object)
 
 
-def query_bigquery(query: str):
+def query_bigquery(query: str, stats: Any = None):
+    """Target ``bigquery``. ``stats``: a bench ``RunStats`` (featuremesh.results) to fill from
+    the job statistics (server time, slot time, bytes processed and billed)."""
     client = bigquery.Client(project=get_bigquery_connect_kwargs()["project"])
-    return _bigquery_run(client, query)
+    return _bigquery_run(client, query, stats=stats)
 
 
+@contextmanager
 def _bigquery_plan_session():
     """One BigQuery session for the steps of a plan that share state (``session`` is set): the
     first job creates it, the others join it, and it is aborted at the end. BigQuery jobs are
@@ -649,7 +709,10 @@ def _run_dbapi_sql_chunks(
     rewrite_statement: Callable[[str], str] | None = None,
     result_fixup: Callable[[Any, str, pd.DataFrame], pd.DataFrame] | None = None,
     after_statement: Callable[[Any], None] | None = None,
+    after_rows: Callable[[Any], None] | None = None,
 ) -> pd.DataFrame:
+    """``after_statement`` sees the cursor right after ``execute``; ``after_rows`` once the
+    statement's rows are read (engines whose stats are final only then, such as Trino)."""
     chunks = _split_sql_chunks(sql, backslash_escapes=backslash_escapes)
     last_dataframe: pd.DataFrame | None = None
     ran_any = False
@@ -684,6 +747,8 @@ def _run_dbapi_sql_chunks(
                 last_dataframe = pd.DataFrame(rows, columns=columns, dtype=object)
                 if result_fixup is not None:
                     last_dataframe = result_fixup(cursor, statement, last_dataframe)
+            if after_rows is not None:
+                after_rows(cursor)
     finally:
         cursor.close()
     if last_dataframe is not None:
@@ -916,6 +981,13 @@ def get_mysql_conn(connection_string: str | None = None):
     with _mysql_conns_lock:
         _close_dead_thread_conns(_mysql_conns)
         conn, conn_fingerprint = _mysql_conns.get(key, (None, None))
+        if conn is not None and conn_fingerprint == fingerprint:
+            # A server restart leaves the cached connection dead (every statement then fails
+            # with ``(0, '')``): reconnect it
+            try:
+                conn.ping(reconnect=True)
+            except Exception:  # pylint: disable=broad-except
+                conn = None
         if conn is None or conn_fingerprint != fingerprint:
             pymysql = _require_driver("pymysql", "pip install pymysql")
             if conn is not None:
@@ -1344,15 +1416,84 @@ def _snowflake_temporary_table(statement: str) -> str | None:
     return rewritten
 
 
-def _snowflake_frame(conn: Any, query: str) -> pd.DataFrame:
-    return _run_dbapi_sql_chunks(
+def _snowflake_frame(conn: Any, query: str, stats: Any = None) -> pd.DataFrame:
+    query_ids: list[str] = []
+    frame = _run_dbapi_sql_chunks(
         conn,
         query,
         json_type_codes=_SNOWFLAKE_JSON_TYPE_CODES,
         retry_statement=_snowflake_temporary_table,
         retry_error_marker="060119",
         backslash_escapes=True,
+        after_statement=(lambda cursor: query_ids.append(cursor.sfqid)) if stats is not None else None,
     )
+    if stats is not None and query_ids:
+        _snowflake_query_stats(conn, [q for q in query_ids if q], stats)
+    return frame
+
+
+_SNOWFLAKE_HISTORY_FIELDS = {
+    "COMPILATION_TIME": "compile_ms",
+    "EXECUTION_TIME": "execute_ms",
+    "BYTES_SCANNED": "bytes_read",
+}
+
+
+def _snowflake_operator_stats(conn: Any, query_id: str, totals: "_StatsTotals") -> None:
+    """Pruning and spill of one query, summed over its operators (``GET_QUERY_OPERATOR_STATS``;
+    the session history has neither)."""
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"SELECT OPERATOR_STATISTICS FROM TABLE(GET_QUERY_OPERATOR_STATS('{query_id}'))")
+        rows = cursor.fetchall()
+    except Exception:  # noqa: BLE001 - stats are optional
+        return
+    finally:
+        cursor.close()
+    scanned = total = spilled = 0
+    for (raw,) in rows:
+        statistics = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        pruning = statistics.get("pruning") or {}
+        spilling = statistics.get("spilling") or {}
+        scanned += int(pruning.get("partitions_scanned") or 0)
+        total += int(pruning.get("partitions_total") or 0)
+        spilled += int(spilling.get("bytes_spilled_local_storage") or 0) + int(spilling.get("bytes_spilled_remote_storage") or 0)
+    totals.add(partitions_scanned=scanned, partitions_total=total, spill_bytes=spilled)
+
+
+def _snowflake_query_stats(conn: Any, query_ids: list[str], stats: Any) -> None:
+    """The session's query history for the statements just run, and their operator stats.
+    Snowflake bills warehouse time and reports no CPU: no ``cpu_ms``. A history that is not there yet (or no database in the session to
+    read INFORMATION_SCHEMA from) leaves the stats to the harness's wall time."""
+    import time  # pylint: disable=C0415
+
+    ids = ", ".join(f"'{q}'" for q in query_ids if re.fullmatch(r"[0-9a-f-]+", q))
+    if not ids:
+        return
+    sql = f"SELECT * FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY_BY_SESSION(RESULT_LIMIT => 1000)) WHERE QUERY_ID IN ({ids})"
+    rows: list[dict[str, Any]] = []
+    for _ in range(5):
+        cursor = conn.cursor()
+        try:
+            cursor.execute(sql)
+            columns = [column[0].upper() for column in cursor.description or []]
+            rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+        except Exception:  # noqa: BLE001 - stats are optional
+            return
+        finally:
+            cursor.close()
+        if len(rows) == len(query_ids) and all(row.get("EXECUTION_STATUS") in (None, "SUCCESS") and row.get("EXECUTION_TIME") is not None for row in rows):
+            break
+        time.sleep(0.5)
+    else:
+        return
+    totals = _StatsTotals(stats, "snowflake QUERY_HISTORY_BY_SESSION + GET_QUERY_OPERATOR_STATS")
+    for row in rows:
+        for column, field_name in _SNOWFLAKE_HISTORY_FIELDS.items():
+            if row.get(column) is not None:
+                totals.add(**{field_name: float(row[column])})
+        _snowflake_operator_stats(conn, str(row["QUERY_ID"]), totals)
+    totals.write()
 
 
 class _SharedExclusiveLock:
@@ -1392,15 +1533,18 @@ class _SharedExclusiveLock:
 _snowflake_conn_lock = _SharedExclusiveLock()
 
 
-def query_snowflake(query: str, mode: str = "DATAFRAME"):
+def query_snowflake(query: str, mode: str = "DATAFRAME", stats: Any = None):
+    """Target ``snowflake``. ``stats``: a bench ``RunStats`` (featuremesh.results) to fill from the
+    session's query history (compile and execute time, bytes and partitions scanned, spill)."""
     if mode == "DATAFRAME":
         with _snowflake_conn_lock.shared():
-            return _snowflake_frame(get_snowflake_conn(), query)
+            return _snowflake_frame(get_snowflake_conn(), query, stats)
     if mode == "ARROW":
         raise ValueError("ARROW mode is not supported for Snowflake")
     raise ValueError(f"Invalid mode: {mode}")
 
 
+@contextmanager
 def _snowflake_plan_session():
     """The process's Snowflake connection, held exclusively for a plan whose steps share a
     session. Not a connection of its own: personal databases turn CREATE TABLE into a temporary
@@ -1490,8 +1634,17 @@ def _databricks_nested_number(value: Any) -> Any:
     return value
 
 
-def _databricks_frame(conn: Any, query: str) -> pd.DataFrame:
-    frame = _run_dbapi_sql_chunks(conn, query, strip_trailing_semicolons=True, backslash_escapes=True)
+def _databricks_frame(conn: Any, query: str, stats: Any = None) -> pd.DataFrame:
+    query_ids: list[str] = []
+    frame = _run_dbapi_sql_chunks(
+        conn,
+        query,
+        strip_trailing_semicolons=True,
+        backslash_escapes=True,
+        after_rows=(lambda cursor: query_ids.append(cursor.query_id)) if stats is not None else None,
+    )
+    if stats is not None and query_ids:
+        _databricks_query_stats([q for q in query_ids if q], stats)
     if not frame.empty:
         for column in frame.columns:
             mapped = [_databricks_struct_ints(item) for item in frame[column].tolist()]
@@ -1501,15 +1654,95 @@ def _databricks_frame(conn: Any, query: str) -> pd.DataFrame:
     return frame
 
 
-def query_databricks(query: str, mode: str = "DATAFRAME"):
+_DATABRICKS_METRICS = {
+    "compilation_time_ms": "compile_ms",
+    "execution_time_ms": "execute_ms",
+    "task_total_time_ms": "cpu_ms",
+    "read_bytes": "bytes_read",
+    "rows_read_count": "rows_read",
+    "spill_to_disk_bytes": "spill_bytes",
+    "read_files_count": "partitions_scanned",
+}
+
+
+_databricks_oauth: dict[str, Any] = {}
+
+
+def _databricks_bearer(kwargs: dict[str, Any]) -> str | None:
+    """A token for the REST API: the personal access token, or a service principal's OAuth token."""
+    if kwargs.get("access_token"):
+        return str(kwargs["access_token"])
+    client_id = os.getenv("DATABRICKS_CLIENT_ID", "").strip()
+    secret = os.getenv("DATABRICKS_CLIENT_SECRET", "").strip()
+    if not (client_id and secret):
+        return None
+    import base64  # pylint: disable=C0415
+    import time  # pylint: disable=C0415
+
+    if _databricks_oauth.get("expires", 0) > time.time() + 60:
+        return _databricks_oauth["token"]
+    request = urllib.request.Request(
+        f"https://{kwargs['server_hostname']}/oidc/v1/token",
+        data=b"grant_type=client_credentials&scope=all-apis",
+        headers={"Authorization": "Basic " + base64.b64encode(f"{client_id}:{secret}".encode()).decode()},
+    )
+    with urllib.request.urlopen(request, timeout=10) as raw:  # noqa: S310  # nosec B310 - the workspace
+        body = json.load(raw)
+    _databricks_oauth.update(token=body["access_token"], expires=time.time() + float(body.get("expires_in", 3600)))
+    return _databricks_oauth["token"]
+
+
+def _databricks_query_stats(query_ids: list[str], stats: Any) -> None:
+    """Query history metrics of the statements just run (REST, ``include_metrics``). Metrics
+    arrive a moment after the statement ends: a few retries, then the harness's wall time."""
+    import time  # pylint: disable=C0415
+    from urllib.parse import urlencode  # pylint: disable=C0415
+
+    try:
+        kwargs = get_databricks_connect_kwargs()
+        token = _databricks_bearer(kwargs)
+    except Exception:  # noqa: BLE001 - stats are optional
+        return
+    if not token:
+        return
+    params = [("include_metrics", "true"), ("max_results", str(len(query_ids)))] + [("filter_by.statement_ids", q) for q in query_ids]
+    url = f"https://{kwargs['server_hostname']}/api/2.0/sql/history/queries?{urlencode(params)}"
+    found: list[dict[str, Any]] = []
+    for _ in range(10):
+        try:
+            request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+            with urllib.request.urlopen(request, timeout=10) as raw:  # noqa: S310  # nosec B310 - the workspace
+                found = list(json.load(raw).get("res") or [])
+        except (OSError, ValueError):
+            return
+        if len(found) == len(query_ids) and all((q.get("metrics") or {}).get("execution_time_ms") is not None for q in found):
+            break
+        time.sleep(1.0)
+    else:
+        return
+    totals = _StatsTotals(stats, "databricks query history metrics (task_total_time_ms as cpu_ms)")
+    for query in found:
+        metrics = query.get("metrics") or {}
+        values = {field_name: metrics.get(key) for key, field_name in _DATABRICKS_METRICS.items()}
+        pruned = metrics.get("pruned_files_count")
+        if metrics.get("read_files_count") is not None and pruned is not None:
+            values["partitions_total"] = metrics["read_files_count"] + pruned
+        totals.add(**values)
+    totals.write()
+
+
+def query_databricks(query: str, mode: str = "DATAFRAME", stats: Any = None):
+    """Target ``databricks``. ``stats``: a bench ``RunStats`` (featuremesh.results) to fill from the
+    query history metrics (compile and execute time, task time, bytes and files read, spill)."""
     conn = get_databricks_conn()
     if mode == "DATAFRAME":
-        return _databricks_frame(conn, query)
+        return _databricks_frame(conn, query, stats)
     if mode == "ARROW":
         raise ValueError("ARROW mode is not supported for Databricks")
     raise ValueError(f"Invalid mode: {mode}")
 
 
+@contextmanager
 def _databricks_plan_session():
     """A Databricks connection of its own for a plan whose steps share a session (its temp
     views): the process's connection is shared between threads. Used by featuremesh

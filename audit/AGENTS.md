@@ -3,13 +3,14 @@
 Goal: in about ten minutes, tell the user whether the published correctness results for a release
 hold on their machine. Work from this directory. Do not edit the lock or the published results.
 
-1. Check the prerequisites: `just --version`, `python3 --version` (3.12+). DuckDB needs no
+1. Check the prerequisites: `just --version`, `docker version`. DuckDB needs no
    container. Other backends use the public demos stack one folder up (`docker compose up -d`
    there, ports 25432, 26379, 28080, 28123, 18010): if something already listens there, ask the
    user before starting or stopping anything.
-2. In a fresh virtual environment: `just audit-install <version>` (hash-checked; a mismatch fails
-   the install, which is itself a finding to report).
-3. `just audit-verify <version> duckdb 50 1`.
+2. `just audit-image <version>`: the runner image, Linux (the `featuremesh` wheels are Linux only)
+   with the locked packages, hash-checked; a mismatch fails the build, which is itself a finding
+   to report.
+3. `just audit-in <version> audit-verify <version> duckdb 50 1`.
 4. Read the output:
    - `N tests compared, 0 differ`: report the bound it prints (below about 3/N at 95 %) and that
      the sample was random with the seed you used. Suggest a second seed or another backend.

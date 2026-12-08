@@ -11,8 +11,9 @@ query helpers of the demos (`jupyter/libs/helpers/utils_db.py`). Connection sett
         [--sf 1]
 
 Output: one JSON line per result row of the harness (status, pass_kind, name, file, backend,
-message, depends, bench), the input of `tools/audit_results.py export|verify`. Nothing else is kept:
-no generated SQL, no result rows (the corpus in the wheel is the oracle).
+message, depends, bench, sql), the input of `tools/audit_results.py export|verify` and
+`tools/audit_site.py`. The generated SQL is kept; result rows are not (the corpus in the wheel is the
+oracle; a failure's message carries the rows that differ).
 """
 
 from __future__ import annotations
@@ -55,7 +56,8 @@ TARGETS = {
     "databricks": "databricks",
 }
 BACKENDS = tuple(TARGETS)
-ROW_FIELDS = ("status", "pass_kind", "name", "file", "backend", "message", "depends", "backend_agnostic", "bench")
+# `sql`: the SQL the pip library generated for this backend (the published page shows it per snippet).
+ROW_FIELDS = ("status", "pass_kind", "name", "file", "backend", "message", "depends", "backend_agnostic", "bench", "sql")
 
 
 def _quote(name: str) -> str:
@@ -153,6 +155,10 @@ def main() -> int:
     where = f"NAME IN ({', '.join(_quote(n) for n in names)})" if names else suite["where"]
 
     labels = list(LABELS)
+    if args.backend == "serving":
+        # Snippets that drive featuremeshd (hook events, TEST SERVING, RECOMPUTE MATERIALIZED VIEW)
+        # skip on embedded serving. featuremesh 0.4.3 adds this label itself; older locks need it here.
+        labels.append("exclude-featuremeshd-only")
     bench = None
     jinja_vars = None
     if suite.get("bench") is not None:

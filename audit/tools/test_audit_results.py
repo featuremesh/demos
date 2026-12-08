@@ -272,9 +272,9 @@ def test_serving_rows_keep_p50_p99_and_ratio_only_when_both_sides_agree():
     assert records["k_decision"]["status"] == "gated"
 
 
-def test_serving_summary_counts_the_target():
+def test_serving_summary():
     rows = ar.serving_rows(_serving_records(), sf="0.001", member="serving@embedded", reference="code@rust", sections=SECTIONS)
-    assert ar.serving_summary(rows) == {"serving": {"tasks": 3, "timed": 1, "median_ratio": 3.0, "within_target": 0, "target": 1.2}}
+    assert ar.serving_summary(rows) == {"serving": {"tasks": 3, "timed": 1, "median_ratio": 3.0}}
 
 
 def _serving_lock(lock_path: Path) -> dict:
@@ -296,27 +296,41 @@ def test_export_writes_serving_rows_and_smoke_accepts_a_partial_run(tmp_path: Pa
         ar.export(lock_path, raw, tmp_path / "env.json", tmp_path / "o1")
     manifest = ar.export(lock_path, raw, tmp_path / "env.json", tmp_path / "o2", smoke=True)
     data = json.loads((tmp_path / "o2" / "bench" / "fe_patterns.json").read_text())
-    assert data["columns"] == ar.SERVING_COLUMNS and data["target_ratio"] == 1.2 and len(data["rows"]) == 3
+    assert data["columns"] == ar.SERVING_COLUMNS and len(data["rows"]) == 3
     assert manifest["smoke"] is True
     assert manifest["summary"]["bench"]["fe_patterns"]["serving"]["timed"] == 1
 
 
-def test_page_adds_one_ratio_column_per_release(tmp_path: Path, published):
-    import audit_page
 
-    lock_path, _, _ = published
-    _serving_lock(lock_path)
-    results = tmp_path / "res"
-    for version, ratio in (("0.4.2", 3.0), ("0.4.10", 1.1)):
-        raw = tmp_path / f"raw_{version}"
-        records = _serving_records()
-        records[0]["ratio"] = ratio
-        _write_raw(raw / "fe_patterns.serving.jsonl", "serving", [{"serving": r} for r in records], sf="0.001")
-        ar.export(lock_path, raw, tmp_path / "env.json", results / version)
-    ar.update_index(results)
-    page = audit_page.render(results)
-    head = page[page.index("p50 ratio by release"):]
-    assert head.index(">0.4.2<") < head.index(">0.4.10<")  # oldest first, by version not by text
-    assert "3.00x" in page and "1.10x" in page and '<span class="met">met</span>' in page
-    assert "answers differ: request 7: n differs" in page and "known bug (gated)" in page
-    assert "Smoke run" not in page
+def test_bug_gate_of_another_backend_is_a_skip():
+    row = {"status": "SKIP", "backend": "duckdb", "message": "onlyif mysql AND include-bug: TYPEOF is missing"}
+    assert ar.status_char(row) == "S"
+    assert ar.status_char({**row, "backend": "mysql"}) == "K"
+    assert ar.status_char({"status": "SKIP", "backend": "trino",
+                           "message": "skipif (serving OR trino) AND exclude-bugs: tie row"}) == "K"
+    assert ar.status_char({"status": "SKIP", "backend": "duckdb",
+                           "message": "onlyif (duckdb OR serving) AND include-bug: x"}) == "K"
+
+
+def test_featuremeshd_only_scope_skips_markers_and_their_dependents_on_serving():
+    snippets = {
+        "docs/t.slt#001.hook_setup": {"content": "statement ok\nCREATE FEATURES ...", "depends": []},
+        "docs/t.slt#002.hook_events": {"content": "onlyif serving: x\nevents FM.T.HOOK.PAYMENTS\n{\"key\": \"7\"}", "depends": ["hook_setup"]},
+        "docs/t.slt#003.hook_read": {"content": "prepared FM.T.PS X:I\n{}", "depends": ["hook_events"]},
+        "docs/t.slt#004.drain": {"content": "statement ok\nTEST SERVING DRAIN 'FM.T.HOOK'", "depends": []},
+        "docs/u.slt#001.entities": {"content": "query x\nCREATE FEATURES AS\n    events := ENTITY(),", "depends": []},
+    }
+    scope = ar.featuremeshd_only(snippets)
+    assert scope == {("docs/t", "hook_events"), ("docs/t", "hook_read"), ("docs/t", "drain")}
+    rows = [{"name": "docs/t.slt#003.hook_read", "status": "PASS"}, {"name": "docs/t.slt#001.hook_setup", "status": "FAIL"}]
+    assert [r["status"] for r in ar.scope_rows(rows, "serving", scope)] == ["SKIP", "FAIL"]
+    assert ar.status_char(ar.scope_rows(rows, "serving", scope)[0]) == "S"
+    assert ar.scope_rows(rows, "duckdb", scope) == rows
+
+
+def test_a_corpus_that_gates_featuremeshd_only_snippets_needs_no_scope():
+    snippets = {
+        "docs/t.slt#002.hook_events": {"content": "skipif exclude-featuremeshd-only: hooks\nevents FM.T.HOOK.PAYMENTS\n{}", "depends": []},
+        "docs/t.slt#003.hook_read": {"content": "skipif exclude-featuremeshd-only: reads hook_events\nprepared FM.T.PS X:I\n{}", "depends": ["hook_events"]},
+    }
+    assert ar.featuremeshd_only(snippets) == set()

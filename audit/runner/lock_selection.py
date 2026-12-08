@@ -3,6 +3,7 @@
 (Not `select.py`: that name would shadow the standard library module `select` in the runner directory.)
 
     python lock_selection.py --out ../lock/0.4.1/selection.json [--hand-dir ../lock/0.4.1/hand]
+        [--corpus ../lock/0.4.1/corpus.json]
 
 Writes, per suite: the predicate, the locked snippet ids (file order), the exclusions with their
 reason, and the dependency closure (snippets outside the suite that its `# depends:` pull in), each
@@ -12,7 +13,10 @@ exclusions ("illustrative, not a claim"). The serving suite (fe_patterns) locks 
 and their serving snippets; the hand-written Rust service and the load driver ship in the same wheel.
 With --hand-dir, the hand-written
 reference queries of the bench suites are written out as files (the `# bench: <group> reference`
-snippets), so a reader can edit and rerun them.
+snippets), so a reader can edit and rerun them. With --corpus, the text of every locked snippet and
+dependency (what the published page shows: FeatureQL, expected block, gates) and the hand-written
+Rust service of each serving task are written out too, so the page is built from the lock and the
+raw runs only.
 """
 
 from __future__ import annotations
@@ -124,6 +128,35 @@ def fetch(where: str):
     return client.query(f"SHOW TESTS WHERE {where} LIMIT 1000000").dataframe
 
 
+def corpus_file(lock: dict) -> dict:
+    """{snippets: {id: {content, tags, depends}}, rust: {task: source}} for the page (tools/audit_site.py)."""
+    import featuremesh
+    from featuremesh.helpers.benchmarks import fetch_benchmark_suite
+
+    corpus = fetch("TRUE")
+    rows = {r["NAME"]: r for r in corpus.to_dict("records")}
+    wanted = sorted({n for suite in lock["suites"].values() for n in suite["ids"] + suite["dependencies"]})
+    snippets = {n: {"content": rows[n]["CONTENT"] or "", "tags": list(rows[n]["TAGS"] or []),
+                    "depends": list(rows[n]["DEPENDS"] or [])} for n in wanted}
+    client = featuremesh.BatchClient(backend="duckdb")
+
+    def query(sql: str) -> list[dict]:
+        frame = client.query(sql).dataframe
+        return [] if frame is None else frame.to_dict("records")
+
+    rust: dict[str, str] = {}
+    for suite in lock["suites"].values():
+        serving = suite.get("serving")
+        if serving is None:
+            continue
+        files = fetch_benchmark_suite(query, serving["benchmark"]).code_files("rust")
+        for tasks in serving["tasks"].values():
+            for task in tasks:
+                rust[task] = next((c for path, c in files.items() if path.endswith(f"patterns/{task}.rs")), "")
+    return {"format": 1, "featuremesh": lock["featuremesh"], "selection_sha256": lock["selection_sha256"],
+            "snippets": snippets, "rust": rust}
+
+
 def build(hand_dir: Path | None) -> dict:
     import featuremesh
 
@@ -187,11 +220,16 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--hand-dir", default=None)
+    ap.add_argument("--corpus", default=None, help="also write the snippet texts and the Rust services here")
     args = ap.parse_args()
     lock = build(Path(args.hand_dir) if args.hand_dir else None)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(lock, indent=1, sort_keys=True) + "\n")
+    if args.corpus:
+        corpus = corpus_file(lock)
+        Path(args.corpus).write_text(json.dumps(corpus, sort_keys=True) + "\n")
+        print(f"corpus: {len(corpus['snippets'])} snippets, {sum(1 for c in corpus['rust'].values() if c)} Rust services -> {args.corpus}")
     for suite, entry in lock["suites"].items():
         print(f"{suite}: {len(entry['ids'])} ids, {len(entry['dependencies'])} dependencies, {len(entry['excluded'])} excluded")
     print(f"selection_sha256 {lock['selection_sha256']} -> {out}")

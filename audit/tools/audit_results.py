@@ -59,7 +59,6 @@ BENCH_COLUMNS = ["group", "backend", "sf", "status", "reference", "member", "ref
 # Serving rows: the bench columns (reference = the Rust service, member = FeatureQL served, times are
 # p50 in ms), then the section of the task, both p99, the p99 ratio, the load and a note.
 SERVING_COLUMNS = BENCH_COLUMNS + ["section", "reference_p99_ms", "member_p99_ms", "ratio_p99", "concurrency", "calls", "note"]
-SERVING_TARGET = 1.2  # FeatureQL served within 1.2x of the hand-written Rust service (p50)
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +92,16 @@ def first_line(message: Any) -> str:
     return line[:MESSAGE_MAX]
 
 
+def _other_backends_only(reason: str, backend: str) -> bool:
+    """An `onlyif` gate whose condition names backends, none of them `backend`."""
+    match = re.match(r"\s*onlyif\s+([^:]*)", reason)
+    if not match or not backend:
+        return False
+    words = re.findall(r"[a-z_][a-z0-9_-]*", match.group(1).lower())
+    named = {w for w in words if w not in ("and", "or", "not") and not w.startswith(("exclude-", "include-"))}
+    return bool(named) and backend.lower() not in named
+
+
 def status_char(row: dict[str, Any]) -> str:
     """One harness row (public status PASS / FAIL / SKIP / BLOCKED) to one status character."""
     status = row.get("status")
@@ -104,6 +113,8 @@ def status_char(row: dict[str, Any]) -> str:
         return "B"
     if status == "SKIP":
         reason = str(row.get("message") or "")
+        if _other_backends_only(reason, str(row.get("backend") or "")):
+            return "S"  # e.g. `onlyif mysql AND include-bug`: a bug of another backend
         if BUG_GATE.search(reason):
             return "K"
         if IMPOSSIBLE_GATE.search(reason):
@@ -118,6 +129,54 @@ def row_key(row: dict[str, Any]) -> tuple[str, str]:
     if "#" in name:
         return file_key(name), short_id(name)
     return file_key(str(row.get("file") or "")), name
+
+
+# The audit's serving column is the pip library's embedded runtime. Some docs pages drive featuremeshd
+# itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW), which the embedded runtime does
+# not have. Since 0.4.3 the corpus marks them: each such snippet, and each one depending on it, carries
+# `skipif exclude-featuremeshd-only: <reason>`, a label embedded serving adds itself, so the runs record
+# them as skips with their own reason. Corpora before 0.4.3 have no marker: for them only (published
+# 0.4.2 results and their verification), the snippets are found by the pattern below and every snippet
+# depending on one, and their serving rows read as skips ("needs featuremeshd").
+FEATUREMESHD_ONLY = re.compile(
+    r"^(TEST\s+SERVING\b|RECOMPUTE\s+MATERIALIZED\s+VIEW\b|events\s+[A-Za-z_]\w*\.\w+\.\w+|SHOW\s+SERVING\s+LOGS\b)",
+    re.I | re.M)
+FEATUREMESHD_ONLY_WHY = ("needs featuremeshd: this snippet or one it depends on drives the daemon itself (hook events, "
+                         "TEST SERVING, RECOMPUTE MATERIALIZED VIEW or SHOW SERVING LOGS), which the embedded runtime does not have")
+EMBEDDED_BACKEND = "serving"
+CORPUS_MARKER = "exclude-featuremeshd-only"
+
+
+def featuremeshd_only(snippets: dict[str, dict[str, Any]]) -> set[tuple[str, str]]:
+    """(file key, short id) of the corpus snippets that need featuremeshd: a marker, or a dependency on one.
+
+    Empty for a corpus that gates them itself (0.4.3 on): its runs already skip them.
+    """
+    if any(CORPUS_MARKER in str(v.get("content") or "") for v in snippets.values()):
+        return set()
+    by_short = {short_id(k): k for k in snippets}
+    deps = {k: [by_short[d.strip()] for d in (v.get("depends") or []) if d.strip() in by_short] for k, v in snippets.items()}
+    seeds = {k for k, v in snippets.items() if FEATUREMESHD_ONLY.search(str(v.get("content") or ""))}
+    memo: dict[str, bool] = {}
+
+    def needs(k: str, path: frozenset = frozenset()) -> bool:
+        if k not in memo:
+            memo[k] = k in seeds or any(needs(d, path | {k}) for d in deps.get(k, []) if d not in path)
+        return memo[k]
+
+    return {(file_key(k), short_id(k)) for k in snippets if needs(k)}
+
+
+def scope_rows(rows: Iterable[dict[str, Any]], backend: str, scope: set[tuple[str, str]]) -> list[dict[str, Any]]:
+    """The serving (embedded) rows of featuremeshd-only snippets turned into skips."""
+    if backend != EMBEDDED_BACKEND or not scope:
+        return list(rows)
+    return [{**r, "status": "SKIP", "message": FEATUREMESHD_ONLY_WHY} if row_key(r) in scope else r for r in rows]
+
+
+def corpus_scope(lock_path: Path) -> set[tuple[str, str]]:
+    corpus = lock_path.parent / "corpus.json"
+    return featuremeshd_only(json.loads(corpus.read_text())["snippets"]) if corpus.exists() else set()
 
 
 def status_string(
@@ -275,8 +334,6 @@ def serving_summary(rows: list[list[Any]]) -> dict[str, Any]:
             "tasks": len({r["group"] for r in records}),
             "timed": n,
             "median_ratio": round(median, 4) if median is not None else None,
-            "within_target": sum(1 for r in ratios if r <= SERVING_TARGET),
-            "target": SERVING_TARGET,
         }
     }
 
@@ -333,6 +390,7 @@ def write_json(path: Path, value: Any) -> None:
 def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: bool = False) -> dict[str, Any]:
     lock = json.loads(lock_path.read_text())
     env = json.loads(env_path.read_text())
+    scope = corpus_scope(lock_path)
     correctness = lock["suites"]["correctness"]
     index = test_index(correctness["ids"])
     index["selection_sha256"] = lock["selection_sha256"]
@@ -349,6 +407,7 @@ def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: 
             raise ValueError(f"{raw}: a partial run (names or sample) cannot be published")
         spec = lock["suites"][suite]
         if suite == "correctness":
+            rows = scope_rows(rows, backend, scope)
             status, messages = status_string(index, rows, backend=backend, tags=correctness.get("tags"),
                                              cleanup=correctness.get("cleanup", ()), partial=smoke)
             write_json(out / "slt" / f"{backend}.json", {
@@ -364,16 +423,17 @@ def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: 
             serving = spec["serving"]
             sections = {t: s for s, tasks in serving["tasks"].items() for t in tasks}
             records = [r["serving"] for r in rows if isinstance(r.get("serving"), dict)]
+            # fe_patterns.<runtime>.jsonl: one file per serving runtime (embedded, featuremeshd)
+            member = f"serving@{backend}" if backend in ("embedded", "featuremeshd") else serving["member"]
             bench_tables.setdefault(suite, []).extend(serving_rows(
-                records, sf=header.get("sf"), member=serving["member"], reference=serving["reference"], sections=sections))
+                records, sf=header.get("sf"), member=member, reference=serving["reference"], sections=sections))
         else:
             records = [r["bench"] for r in rows if isinstance(r.get("bench"), dict) and r["bench"].get("kind") == "bench"]
             bench_tables.setdefault(suite, []).extend(bench_rows(records, sf=header.get("sf")))
     for suite, table in sorted(bench_tables.items()):
         serving = lock["suites"][suite].get("serving") is not None
         write_json(out / "bench" / f"{suite}.json", {"format": FORMAT, "suite": suite, "selection": lock["suites"][suite]["selection"],
-                                                     "columns": SERVING_COLUMNS if serving else BENCH_COLUMNS, "rows": table,
-                                                     **({"target_ratio": SERVING_TARGET} if serving else {})})
+                                                     "columns": SERVING_COLUMNS if serving else BENCH_COLUMNS, "rows": table})
         bench_summaries[suite] = serving_summary(table) if serving else bench_summary(table)
     manifest = {
         "format": FORMAT,
@@ -425,6 +485,7 @@ def verify(lock_path: Path, published: Path, raw: Path) -> tuple[int, list[str]]
         return 2, [f"the lock {lock['selection_sha256']} is not the published selection {index.get('selection_sha256')}"]
     header, rows = read_raw(raw)
     backend = header["backend"]
+    rows = scope_rows(rows, backend, corpus_scope(lock_path))
     pub = json.loads((published / "slt" / f"{backend}.json").read_text())
     mine, my_messages = status_string(index, rows, backend=backend, partial=True)
     compared = mismatches = slower = 0

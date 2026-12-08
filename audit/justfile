@@ -14,9 +14,10 @@ audit-lock version python="3.12":
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p lock/{{version}}
-    printf 'featuremesh[serving]=={{version}}\npsycopg2-binary\ntrino\nclickhouse-connect\nredis\ndatafusion\ngoogle-cloud-bigquery\npymysql\npresto-python-client\n' > lock/{{version}}/requirements.in
+    printf 'featuremesh[serving,server]=={{version}}\npsycopg2-binary\ntrino\nclickhouse-connect\nredis\ndatafusion\ngoogle-cloud-bigquery\npymysql\npresto-python-client\n' > lock/{{version}}/requirements.in
+    # The featuremesh wheels are Linux only (manylinux x86_64 and aarch64); the hashes cover both.
     uv pip compile lock/{{version}}/requirements.in --generate-hashes --python-version {{python}} \
-        --only-binary :all: -o lock/{{version}}/requirements.txt
+        --python-platform aarch64-manylinux_2_34 --only-binary :all: -o lock/{{version}}/requirements.txt
     echo "lock/{{version}}/requirements.txt"
 
 # Install the locked packages (hash-checked) into the current Python environment.
@@ -24,10 +25,27 @@ audit-lock version python="3.12":
 audit-install version:
     {{python}} -m pip install --require-hashes --only-binary :all: -r lock/{{version}}/requirements.txt
 
+# Build the runner image: Linux, Python 3.12, the locked packages (hash-checked) and Rust. The scripts run inside it (audit-in).
+[group('lock')]
+audit-image version:
+    docker build -f runner/Dockerfile --build-arg VERSION={{version}} -t featuremesh-audit:{{version}} .
+
+# Run a command of this justfile inside the runner image, next to the demos stack (Linux: host network).
+[group('run')]
+audit-in version +recipe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "$(uname)" = "Linux" ]; then net=(--network host --add-host host.docker.internal:127.0.0.1); hostenv=();
+    else net=(); hostenv=(-e POSTGRES_HOST=host.docker.internal -e TRINO_HOST=host.docker.internal -e CLICKHOUSE_HOST=host.docker.internal
+        -e FM_SLT_POSTGRES_URL=postgresql://featuremesh:featuremesh@host.docker.internal:25432/featuremesh?sslmode=disable
+        -e FM_SLT_REDIS_URL=redis://host.docker.internal:26379/0); fi
+    docker run --rm -i ${net[@]+"${net[@]}"} ${hostenv[@]+"${hostenv[@]}"} -e AUDIT_FEATUREMESHD_TOKEN -v "$(cd .. && pwd)":/demos -v audit-cargo:/root/.cargo/registry \
+        featuremesh-audit:{{version}} just {{recipe}}
+
 # Lock the snippet ids of each suite from the corpus inside the wheel, their dependency closure, exclusions, and the hand SQL.
 [group('lock')]
 audit-select version:
-    cd runner && {{python}} lock_selection.py --out ../lock/{{version}}/selection.json --hand-dir ../lock/{{version}}/hand
+    cd runner && {{python}} lock_selection.py --out ../lock/{{version}}/selection.json --hand-dir ../lock/{{version}}/hand --corpus ../lock/{{version}}/corpus.json
 
 # Record the environment: package versions and wheel hashes, backend versions and image digests, the machine.
 [group('run')]
@@ -38,7 +56,7 @@ audit-env version machine="local" spec="":
     {{python}} - <<'EOF' > results/{{version}}/raw/images.json
     import json, subprocess
     out = {}
-    for service in ("postgres", "trino", "clickhouse", "redis"):
+    for service in ("postgres", "trino", "clickhouse", "redis", "featuremeshd"):
         cid = subprocess.run(["docker", "compose", "-f", "../docker-compose.yml", "ps", "-q", service], capture_output=True, text=True).stdout.strip()
         if cid:
             image = subprocess.run(["docker", "inspect", "--format", "{{{{.Image}}", cid], capture_output=True, text=True).stdout.strip()
@@ -56,13 +74,16 @@ audit-run version backend suite="correctness" workers="12" sf="":
     cd runner && {{python}} run_slt.py --lock ../lock/{{version}}/selection.json --suite {{suite}} --backend {{backend}} --workers {{workers}} \
         {{ if sf != "" { "--sf " + sf } else { "" } }} --out ../results/{{version}}/raw/{{suite}}.{{backend}}.jsonl
 
-# Serving latency: the locked fe_patterns tasks, FeatureQL served (embedded runtime) vs the hand-written Rust service (needs cargo).
+# Serving latency: the locked fe_patterns tasks, FeatureQL served vs the hand-written Rust service, at 1, 8 and 32 concurrent callers.
+# runtime: embedded (the pip library's serving runtime) or featuremeshd (the daemon at `host`; its registry is the managed one,
+# which deploys and translates the statements: needs AUDIT_FEATUREMESHD_TOKEN).
 [group('run')]
-audit-serving version tasks="":
-    cd runner && {{python}} run_serving.py --lock ../lock/{{version}}/selection.json \
-        {{ if tasks != "" { "--tasks " + tasks } else { "" } }} --out ../results/{{version}}/raw/fe_patterns.serving.jsonl
+audit-serving version runtime="embedded" tasks="" concurrency="1,8,32" host="http://host.docker.internal:10090":
+    cd runner && {{python}} run_serving.py --lock ../lock/{{version}}/selection.json --runtime {{runtime}} --concurrency {{concurrency}} \
+        --featuremeshd-host {{host}} {{ if tasks != "" { "--tasks " + tasks } else { "" } }} \
+        --out ../results/{{version}}/raw/fe_patterns.{{runtime}}.jsonl
 
-# The published scope: correctness on the five backends, TPC-H on DuckDB, serving vs Rust. Sequential (one backend at a time).
+# The published scope: correctness on the five backends, TPC-H on DuckDB, serving vs Rust (embedded; featuremeshd when a token is set). Sequential (one backend at a time).
 [group('run')]
 audit-run-all version workers="12" sf="1":
     #!/usr/bin/env bash
@@ -71,15 +92,17 @@ audit-run-all version workers="12" sf="1":
         just audit-run {{version}} "$backend" correctness {{workers}}
     done
     just audit-run {{version}} duckdb tpch {{workers}} {{sf}}
-    just audit-serving {{version}}
+    just audit-serving {{version}} embedded
+    if [ -n "${AUDIT_FEATUREMESHD_TOKEN:-}" ]; then just audit-serving {{version}} featuremeshd; fi
 
-# Turn the raw runs into the published files (results/<version>/: manifest, tests, slt/<backend>, bench/<suite>) and the page.
+# Turn the raw runs into the published files (results/<version>/: manifest, tests, slt/<backend>, bench/<suite>) and the site (results/<version>/site).
 [group('publish')]
-audit-export version:
+audit-export version smoke="":
     {{python}} tools/audit_results.py export --lock lock/{{version}}/selection.json --raw results/{{version}}/raw \
-        --env results/{{version}}/raw/env.json --out results/{{version}}
+        --env results/{{version}}/raw/env.json --out results/{{version}} {{ if smoke != "" { "--smoke" } else { "" } }}
     {{python}} tools/audit_results.py index --results results
-    {{python}} tools/audit_page.py --results results --out results/index.html
+    {{python}} tools/audit_site.py --lock lock/{{version}} --raw results/{{version}}/raw --env results/{{version}}/raw/env.json \
+        --out results/{{version}}/site {{ if smoke != "" { "--smoke" } else { "" } }}
 
 # Rerun a seeded random sample on one backend and diff it against the published statuses (the v0 smoke test).
 [group('verify')]
@@ -89,7 +112,7 @@ audit-verify version backend="duckdb" sample="50" seed="1":
     {{python}} tools/audit_results.py verify --lock lock/{{version}}/selection.json --published results/{{version}} \
         --raw results/verify/{{version}}.{{backend}}.s{{sample}}.seed{{seed}}.jsonl
 
-# Unit tests of the exporter, verifier and page.
+# Unit tests of the exporter and verifier.
 [group('verify')]
 audit-test:
     uv run --no-project --with pytest python -m pytest -q -p no:cacheprovider tools
