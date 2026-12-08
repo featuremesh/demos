@@ -1,0 +1,1817 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data modeling (docs/7-guides/1-language_design/4-data_modeling.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/1-language_design/4-data_modeling.slt</code></p><h1>Data modeling</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/language_design/data_modeling">https://docs.featuremesh.com/docs/guides/language_design/data_modeling</a>. 7 snippets.</p><ul><li><a href="#data_modeling_setup">data_modeling_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_create">data_modeling_create</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_dimension_shape">data_modeling_dimension_shape</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_fact_shape">data_modeling_fact_shape</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_nested_shape">data_modeling_nested_shape</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_drill_across">data_modeling_drill_across</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#data_modeling_teardown">data_modeling_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="data_modeling_setup"><h2>data_modeling_setup</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#001.data_modeling_setup</code></p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.DATA_MODELING UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+<section class=snippet id="data_modeling_create"><h2>data_modeling_create</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#002.data_modeling_create</code>; tags: data_modeling; depends on data_modeling_setup</p>
+<h3>FeatureQL</h3><pre>CREATE FEATURES IN FM.TUTORIALS.DATA_MODELING AS
+PERSIST
+    customers := ENTITY(),
+    orders := ENTITY(),
+    tickets := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    ticket_id := INPUT(BIGINT#tickets),
+    tables.customers := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        segment VARCHAR
+        FROM JSON([
+            {&quot;customer_id&quot;: 1, &quot;segment&quot;: &quot;gold&quot;},
+            {&quot;customer_id&quot;: 2, &quot;segment&quot;: &quot;silver&quot;},
+            {&quot;customer_id&quot;: 3, &quot;segment&quot;: &quot;gold&quot;}
+        ])
+    ),
+    tables.orders := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount DECIMAL(10,2)
+        FROM JSON([
+            {&quot;order_id&quot;: 101, &quot;customer_id&quot;: 1, &quot;amount&quot;: 30.00},
+            {&quot;order_id&quot;: 102, &quot;customer_id&quot;: 1, &quot;amount&quot;: 20.00},
+            {&quot;order_id&quot;: 103, &quot;customer_id&quot;: 2, &quot;amount&quot;: 15.00}
+        ])
+    ),
+    tables.tickets := INLINE_COLUMNS(
+        ticket_id BIGINT#tickets BIND TO ticket_id,
+        customer_id BIGINT#customers
+        FROM JSON([
+            {&quot;ticket_id&quot;: 201, &quot;customer_id&quot;: 1},
+            {&quot;ticket_id&quot;: 202, &quot;customer_id&quot;: 1},
+            {&quot;ticket_id&quot;: 203, &quot;customer_id&quot;: 3}
+        ])
+    ),
+    customer_segment := tables.customers[segment],
+    order_customer_id := tables.orders[customer_id],
+    order_amount := tables.orders[amount],
+    customer_revenue := customer_id.RELATED(
+        SUM(order_amount) GROUP BY (order_customer_id)
+    ),
+    order_segment := RELATED(customer_segment VIA order_customer_id),
+    ticket_customer_id := tables.tickets[customer_id],
+    customer_tickets := customer_id.RELATED(
+        COUNT() GROUP BY (ticket_customer_id)
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.DATA_MODELING.CUSTOMERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.ORDERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.ORDER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TICKETS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.DATA_MODELING.TICKET_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="data_modeling_dimension_shape"><h2>data_modeling_dimension_shape</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#003.data_modeling_dimension_shape</code>; tags: data_modeling; depends on data_modeling_create</p>
+<h3>FeatureQL</h3><pre>RETURN
+    customer_id,
+    customer_segment
+FROM FM.TUTORIALS.DATA_MODELING
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; <span class=muted>BIGINT</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot; <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>gold</td></tr><tr><td>2</td><td>silver</td></tr><tr><td>3</td><td>gold</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS TEXT) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped
+), keys_unnamed_r7f2dcwf__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_data_modeling_customer_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+  FROM keys_unnamed_r7f2dcwf__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+FROM step_fm_tutorials_data_modeling_customer_id__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;SEGMENT&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped
+), keys_unnamed_r7f2dcwf__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_data_modeling_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+  FROM keys_unnamed_r7f2dcwf__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+FROM step_fm_tutorials_data_modeling_customer_id__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped
+), keys_unnamed_r7f2dcwf__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_data_modeling_customer_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+  FROM keys_unnamed_r7f2dcwf__w2
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_r7f2dcwf__w2.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+FROM step_fm_tutorials_data_modeling_customer_id__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SEGMENT&quot;) AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;SEGMENT&quot; AS Nullable(String)) AS &quot;SEGMENT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;SEGMENT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;gold&#x27;), tuple(&#x27;2&#x27;, &#x27;silver&#x27;), tuple(&#x27;3&#x27;, &#x27;gold&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_fm_tutorials_data_modeling_customer_id__w0 AS (
+  SELECT
+    CAST(t.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS Nullable(String)) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(t.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;
+FROM step_fm_tutorials_data_modeling_customer_id__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w1&quot; as (
+  select
+    *,
+    &quot;segment&quot; as &quot;final_row__segment&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;segment&quot; as varchar) as &quot;segment&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) as _source(&quot;customer_id&quot;, &quot;segment&quot;)
+  ) as _wrapped
+), step_fm_tutorials_data_modeling_customer_id_2__w2 as (
+  select
+    cast(&quot;fm.tutorials.data_modeling.customer_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  ) as t
+), source_external_with_bindings_22x5pe5v__w0 as (
+  select
+    step_fm_tutorials_data_modeling_customer_id.&quot;fm.tutorials.data_modeling.customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;, /*  */
+    &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;final_row__segment&quot; as &quot;fm.tutorials.data_modeling.customer_segment&quot;
+  from step_fm_tutorials_data_modeling_customer_id_2__w2 as step_fm_tutorials_data_modeling_customer_id
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w1&quot; as &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;customer_id&quot; = step_fm_tutorials_data_modeling_customer_id.&quot;fm.tutorials.data_modeling.customer_id&quot;
+)
+select
+  &quot;fm.tutorials.data_modeling.customer_id&quot;,
+  &quot;fm.tutorials.data_modeling.customer_segment&quot;
+from source_external_with_bindings_22x5pe5v__w0
+order by
+  &quot;fm.tutorials.data_modeling.customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="data_modeling_fact_shape"><h2>data_modeling_fact_shape</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#004.data_modeling_fact_shape</code>; tags: data_modeling; depends on data_modeling_create</p>
+<h3>FeatureQL</h3><pre>RETURN
+    order_id,
+    order_customer_id,
+    order_amount,
+    order_segment
+FROM FM.TUTORIALS.DATA_MODELING
+FOR
+    order_id := BIND_VALUES(ARRAY(101, 102, 103))
+ORDER BY order_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; <span class=muted>BIGINT</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot; <span class=muted>BIGINT</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot; <span class=muted>DATE</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot; <span class=muted>VARCHAR</span></th></tr><tr><td>101</td><td>1</td><td>30.00</td><td>gold</td></tr><tr><td>102</td><td>1</td><td>20.00</td><td>gold</td></tr><tr><td>103</td><td>2</td><td>15.00</td><td>silver</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS TEXT) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_2(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2nbmq7v9__w3 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+  FROM keys_unnamed_2nbmq7v9__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;SEGMENT&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_2(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2nbmq7v9__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS &quot;t&quot;(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+  FROM keys_unnamed_2nbmq7v9__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_2(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2nbmq7v9__w3 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), CTE_2__w0 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+  FROM keys_unnamed_2nbmq7v9__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = CAST(keys_unnamed_2nbmq7v9__w3.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SEGMENT&quot;) AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_2.&quot;SEGMENT&quot; AS Nullable(String)) AS &quot;SEGMENT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;SEGMENT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;gold&#x27;), tuple(&#x27;2&#x27;, &#x27;silver&#x27;), tuple(&#x27;3&#x27;, &#x27;gold&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Decimal(10, 2))) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;), tuple(&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2))) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(t.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS Nullable(String)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = CAST(t.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_AMOUNT&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_SEGMENT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w4&quot; as (
+  select
+    *,
+    &quot;segment&quot; as &quot;final_row__segment&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;segment&quot; as varchar) as &quot;segment&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) as _source_1(&quot;customer_id&quot;, &quot;segment&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w1&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as decimal(10, 2)) as &quot;amount&quot;
+    from (values
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) as _source_2(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_2
+), step_fm_tutorials_data_modeling_order_id__w3 as (
+  select
+    cast(&quot;fm.tutorials.data_modeling.order_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.order_id&quot;
+  from (
+    select
+      unnest(make_array(cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))) as &quot;fm.tutorials.data_modeling.order_id&quot;
+  ) as t
+), source_external_with_bindings_2ckgahzw__w0 as (
+  select
+    &quot;source_unnamed_2nbmq7v9&quot;.&quot;fm.tutorials.data_modeling.order_id&quot; as &quot;fm.tutorials.data_modeling.order_id&quot;, /*  */
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__customer_id&quot; as &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__amount&quot; as &quot;fm.tutorials.data_modeling.order_amount&quot;
+  from step_fm_tutorials_data_modeling_order_id__w3 as &quot;source_unnamed_2nbmq7v9&quot;
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w1&quot; as &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_2nbmq7v9&quot;.&quot;fm.tutorials.data_modeling.order_id&quot;
+), source_external_with_bindings_7xbrnagj__w2 as (
+  select
+    &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;final_row__segment&quot; as &quot;fm.tutorials.data_modeling.customer_segment&quot;, /*  */
+    &quot;source_sql_overwrite&quot;.&quot;fm.tutorials.data_modeling.order_amount&quot; as &quot;fm.tutorials.data_modeling.order_amount&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;fm.tutorials.data_modeling.order_customer_id&quot; as &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;fm.tutorials.data_modeling.order_id&quot; as &quot;fm.tutorials.data_modeling.order_id&quot;
+  from (
+    select
+      &quot;fm.tutorials.data_modeling.order_amount&quot; as &quot;fm.tutorials.data_modeling.order_amount&quot;,
+      &quot;fm.tutorials.data_modeling.order_customer_id&quot; as &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+      &quot;fm.tutorials.data_modeling.order_id&quot; as &quot;fm.tutorials.data_modeling.order_id&quot;,
+      &quot;fm.tutorials.data_modeling.order_customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;
+    from source_external_with_bindings_2ckgahzw__w0
+  ) as &quot;source_sql_overwrite&quot;
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w4&quot; as &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;customer_id&quot; = &quot;source_sql_overwrite&quot;.&quot;fm.tutorials.data_modeling.customer_id&quot;
+)
+select
+  &quot;fm.tutorials.data_modeling.order_id&quot;,
+  &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+  &quot;fm.tutorials.data_modeling.order_amount&quot;,
+  &quot;fm.tutorials.data_modeling.customer_segment&quot; as &quot;fm.tutorials.data_modeling.order_segment&quot;
+from source_external_with_bindings_7xbrnagj__w2
+order by
+  &quot;fm.tutorials.data_modeling.order_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="data_modeling_nested_shape"><h2>data_modeling_nested_shape</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#005.data_modeling_nested_shape</code>; tags: data_modeling, pip_tier2; depends on data_modeling_create</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customer_orders := customer_id.RELATED(
+        ARRAY_AGG(ROW(order_id, order_amount)) GROUP BY (order_customer_id)
+    )
+RETURN
+    customer_id,
+    customer_segment,
+    customer_orders
+FROM FM.TUTORIALS.DATA_MODELING
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED order_id := BIND_VALUES(ARRAY(101, 102, 103))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; <span class=muted>BIGINT</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot; <span class=muted>VARCHAR</span></th><th>CUSTOMER_ORDERS <span class=muted>Q</span></th></tr><tr><td>1</td><td>gold</td><td>[{order_id: 101, order_amount: 30.00}, {order_id: 102, order_amount: 20.00}]</td></tr><tr><td>2</td><td>silver</td><td>[{order_id: 103, order_amount: 15.00}]</td></tr><tr><td>3</td><td>gold</td><td>[]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_wjuz8z9a__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS TEXT) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2cmp7pvw__w3 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    COALESCE(
+      LIST_SORT(
+        ARRAY_AGG(
+          (
+            {&#x27;order_id&#x27;: &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;, &#x27;order_amount&#x27;: &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;}
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      CAST([] AS STRUCT(&quot;order_id&quot; BIGINT, &quot;order_amount&quot; DECIMAL(10, 2))[])
+    ) AS &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_wjuz8z9a__w5
+  ) AS &quot;source_UNNAMED_WJUZ8Z9A&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2__w0 AS (
+  SELECT
+    keys_unnamed_2cmp7pvw__w3.&quot;_FM_SHARED_1&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+    CASE
+      WHEN keys_unnamed_2cmp7pvw__w3.&quot;_FM_SHARED_1&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_2XEASF&quot; AS STRUCT(&quot;order_id&quot; BIGINT, &quot;order_amount&quot; DECIMAL(10, 2))[]),
+        CAST([] AS STRUCT(&quot;order_id&quot; BIGINT, &quot;order_amount&quot; DECIMAL(10, 2))[])
+      )
+    END AS &quot;CUSTOMER_ORDERS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;_FM_SHARED_1&quot;
+    FROM keys_unnamed_2cmp7pvw__w3
+  ) AS keys_unnamed_2cmp7pvw__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT)
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+  &quot;CUSTOMER_ORDERS&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_wjuz8z9a__w5 AS (
+  SELECT
+    CAST(t_2.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS t_2(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;SEGMENT&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2cmp7pvw__w3 AS (
+  SELECT
+    CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_data_modeling_order_id__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM keys_unnamed_wjuz8z9a__w5
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        (
+          JSONB_BUILD_OBJECT(
+            &#x27;order_id&#x27;,
+            &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+            &#x27;order_amount&#x27;,
+            &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;
+          )
+        ) ORDER BY (
+          JSONB_BUILD_OBJECT(
+            &#x27;order_id&#x27;,
+            &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+            &#x27;order_amount&#x27;,
+            &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;
+          )
+        ) IS NULL ASC, &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; ASC, &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; ASC
+      ),
+      CAST(ARRAY[] AS JSONB[])
+    ) AS &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM step_fm_tutorials_data_modeling_order_id__w5
+  ) AS &quot;source_UNNAMED_WJUZ8Z9A&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+    CASE
+      WHEN keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_2XEASF&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+    END AS &quot;CUSTOMER_ORDERS&quot;
+  FROM keys_unnamed_2cmp7pvw__w3 AS keys_unnamed_2cmp7pvw__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+  CASE
+    WHEN &quot;CUSTOMER_ORDERS&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;order_id&#x27;),
+          &#x27;order_amount&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;order_amount&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;CUSTOMER_ORDERS&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;CUSTOMER_ORDERS&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_wjuz8z9a__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;segment&quot; AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SEGMENT&quot; AS VARCHAR) AS &quot;SEGMENT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) AS _source_1(&quot;CUSTOMER_ID&quot;, &quot;SEGMENT&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2cmp7pvw__w3 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        CAST(ROW(
+          &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+          &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;
+        ) AS ROW(order_id BIGINT, order_amount DECIMAL(10, 2))) ORDER BY CAST(ROW(
+          &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;,
+          &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;
+        ) AS ROW(order_id BIGINT, order_amount DECIMAL(10, 2))) IS NULL ASC, CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) ASC, CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS DECIMAL(10, 2)) ASC
+      ),
+      CAST(ARRAY[] AS ARRAY(ROW(order_id BIGINT, order_amount DECIMAL(10, 2))))
+    ) AS &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_wjuz8z9a__w5
+  ) AS &quot;source_UNNAMED_WJUZ8Z9A&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2__w0 AS (
+  SELECT
+    keys_unnamed_2cmp7pvw__w3.&quot;_FM_SHARED_1&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+    CASE
+      WHEN keys_unnamed_2cmp7pvw__w3.&quot;_FM_SHARED_1&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_2XEASF&quot; AS ARRAY(ROW(order_id BIGINT, order_amount DECIMAL(10, 2)))),
+        CAST(ARRAY[] AS ARRAY(ROW(order_id BIGINT, order_amount DECIMAL(10, 2))))
+      )
+    END AS &quot;CUSTOMER_ORDERS&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;_FM_SHARED_1&quot;
+    FROM keys_unnamed_2cmp7pvw__w3
+  ) AS keys_unnamed_2cmp7pvw__w3
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT)
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2cmp7pvw__w3.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+  &quot;CUSTOMER_ORDERS&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Decimal(10, 2))) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;), tuple(&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_wjuz8z9a__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  ) AS t_2
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SEGMENT&quot;) AS &quot;final_row__segment&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;SEGMENT&quot; AS Nullable(String)) AS &quot;SEGMENT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;SEGMENT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;gold&#x27;), tuple(&#x27;2&#x27;, &#x27;silver&#x27;), tuple(&#x27;3&#x27;, &#x27;gold&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7)
+          ),
+          groupArray(
+            tuple(
+              (
+                tuple(
+                  CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;order_id&quot;,
+                  CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2))) AS &quot;order_amount&quot;
+                )
+              ),
+              isNull(
+                (
+                  tuple(
+                    CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;order_id&quot;,
+                    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2))) AS &quot;order_amount&quot;
+                  )
+                ) IS NULL
+              ),
+              (
+                tuple(
+                  CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;order_id&quot;,
+                  CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2))) AS &quot;order_amount&quot;
+                )
+              ) IS NULL,
+              isNull(
+                CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64))
+              ),
+              CAST(&quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)),
+              isNull(
+                CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2)))
+              ),
+              CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2)))
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), order_amount Nullable(Decimal(10, 2))))))
+    ) AS &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_wjuz8z9a__w5.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_wjuz8z9a__w5
+  ) AS &quot;source_UNNAMED_WJUZ8Z9A&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_WJUZ8Z9A&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2XEASF&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;final_row__segment&quot; AS Nullable(String)) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+    CASE
+      WHEN CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_2XEASF&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), order_amount Nullable(Decimal(10, 2)))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Decimal(10, 2)))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), order_amount Nullable(Decimal(10, 2))))))
+      )
+    END AS &quot;CUSTOMER_ORDERS&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.CUSTOMERS_QUERY__w1&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_CUSTOMERS&quot;.&quot;CUSTOMER_ID&quot; = CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64))
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_SEGMENT&quot;,
+  &quot;CUSTOMER_ORDERS&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w4&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as decimal(10, 2)) as &quot;amount&quot;
+    from (values
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) as _source_1(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w1&quot; as (
+  select
+    *,
+    &quot;segment&quot; as &quot;final_row__segment&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;segment&quot; as varchar) as &quot;segment&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;gold&#x27;),
+      (&#x27;2&#x27;, &#x27;silver&#x27;),
+      (&#x27;3&#x27;, &#x27;gold&#x27;)) as _source_2(&quot;customer_id&quot;, &quot;segment&quot;)
+  ) as _wrapped_2
+), step_fm_tutorials_data_modeling_customer_id_2__w3 as (
+  select
+    cast(&quot;fm.tutorials.data_modeling.customer_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_2k7j22g9__w2 as (
+  select
+    &quot;source_unnamed_wjuz8z9a&quot;.&quot;fm.tutorials.data_modeling.order_id&quot; as &quot;fm.tutorials.data_modeling.order_id&quot;, /*  */
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__customer_id&quot; as &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__amount&quot; as &quot;fm.tutorials.data_modeling.order_amount&quot;
+  from (
+    select distinct
+      cast(&quot;fm.tutorials.data_modeling.order_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))) as &quot;fm.tutorials.data_modeling.order_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_wjuz8z9a&quot;
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w4&quot; as &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_wjuz8z9a&quot;.&quot;fm.tutorials.data_modeling.order_id&quot;
+), source_external_with_bindings_bxyz3x8c__w0 as (
+  select
+    step_fm_tutorials_data_modeling_customer_id.&quot;fm.tutorials.data_modeling.customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;, /*  */
+    &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;final_row__segment&quot; as &quot;fm.tutorials.data_modeling.customer_segment&quot;
+  from step_fm_tutorials_data_modeling_customer_id_2__w3 as step_fm_tutorials_data_modeling_customer_id
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.customers_query__w1&quot; as &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.customers_query&quot;.&quot;customer_id&quot; = step_fm_tutorials_data_modeling_customer_id.&quot;fm.tutorials.data_modeling.customer_id&quot;
+), step_unnamed_feature_2njw14__w2 as (
+  select
+    named_struct(
+      &#x27;order_id&#x27;,
+      &quot;fm.tutorials.data_modeling.order_id&quot;,
+      &#x27;order_amount&#x27;,
+      &quot;fm.tutorials.data_modeling.order_amount&quot;
+    ) as &quot;unnamed_feature_2njw14&quot;,
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;
+  from source_external_with_bindings_2k7j22g9__w2
+), cte_3_aggregation__w2 as (
+  select
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    coalesce(
+      array_agg(
+        &quot;unnamed_feature_2njw14&quot; order by &quot;unnamed_feature_2njw14&quot; is null asc, extract_field(&quot;unnamed_feature_2njw14&quot;, named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_2njw14&quot;, named_struct(&#x27;order_amount&#x27;, &#x27;_&#x27;)) asc
+      ),
+      array_slice(
+        make_array(
+          named_struct(&#x27;order_id&#x27;, cast(null as bigint), &#x27;order_amount&#x27;, cast(null as decimal(10, 2)))
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_2xeasf&quot;
+  from step_unnamed_feature_2njw14__w2
+  group by
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    &quot;unnamed_feature_2xeasf&quot;
+  from cte_3_aggregation__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;fm.tutorials.data_modeling.customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;,
+    prev.&quot;fm.tutorials.data_modeling.customer_segment&quot; as &quot;fm.tutorials.data_modeling.customer_segment&quot;,
+    case
+      when prev.&quot;fm.tutorials.data_modeling.customer_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_2xeasf&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;order_id&#x27;, cast(null as bigint), &#x27;order_amount&#x27;, cast(null as decimal(10, 2)))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;customer_orders&quot;
+  from source_external_with_bindings_bxyz3x8c__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.data_modeling.customer_id&quot; = base_agg.&quot;fm.tutorials.data_modeling.order_customer_id&quot;
+)
+select
+  &quot;fm.tutorials.data_modeling.customer_id&quot;,
+  &quot;fm.tutorials.data_modeling.customer_segment&quot;,
+  &quot;customer_orders&quot;
+from cte_2__w0
+order by
+  &quot;fm.tutorials.data_modeling.customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="data_modeling_drill_across"><h2>data_modeling_drill_across</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#006.data_modeling_drill_across</code>; tags: data_modeling; depends on data_modeling_create</p>
+<h3>FeatureQL</h3><pre>RETURN
+    customer_id,
+    customer_revenue,
+    customer_tickets
+FROM FM.TUTORIALS.DATA_MODELING
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED order_id := BIND_VALUES(ARRAY(101, 102, 103)),
+    NESTED ticket_id := BIND_VALUES(ARRAY(201, 202, 203))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; <span class=muted>BIGINT</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot; <span class=muted>DATE</span></th><th>&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot; <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>50.00</td><td>2</td></tr><tr><td>2</td><td>15.00</td><td>0</td></tr><tr><td>3</td><td>NULL</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;TICKET_ID&quot; AS BIGINT) AS &quot;TICKET_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;201&#x27;, &#x27;1&#x27;),
+      (&#x27;202&#x27;, &#x27;1&#x27;),
+      (&#x27;203&#x27;, &#x27;3&#x27;)) AS _source_2(&quot;TICKET_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_246ff6hd__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), keys_unnamed_2evfs87e__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  FROM UNNEST(CAST([CAST(201 AS BIGINT), CAST(202 AS BIGINT), CAST(203 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;)
+), keys_unnamed_2ttdrw47__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(SUM(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_246ff6hd__w5
+  ) AS &quot;source_UNNAMED_246FF6HD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_246FF6HD&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_aggregation_2__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+    FROM keys_unnamed_2evfs87e__w6
+  ) AS &quot;source_UNNAMED_2EVFS87E&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;TICKET_ID&quot; = &quot;source_UNNAMED_2EVFS87E&quot;.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM CTE_2_aggregation_2__w2 AS CTE_2_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_82TF14&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;
+  FROM keys_unnamed_2ttdrw47__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_26YDGV&quot;, 0)
+    END AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;TICKET_ID&quot; AS BIGINT) AS &quot;TICKET_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;201&#x27;, &#x27;1&#x27;),
+      (&#x27;202&#x27;, &#x27;1&#x27;),
+      (&#x27;203&#x27;, &#x27;3&#x27;)) AS _source_2(&quot;TICKET_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_246ff6hd__w5 AS (
+  SELECT
+    CAST(t_2.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS t_2(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), keys_unnamed_2evfs87e__w6 AS (
+  SELECT
+    CAST(t_3.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  FROM (VALUES
+    (CAST(201 AS BIGINT)),
+    (CAST(202 AS BIGINT)),
+    (CAST(203 AS BIGINT))) AS t_3(&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;)
+), keys_unnamed_2ttdrw47__w0 AS (
+  SELECT
+    CAST(t_1.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_data_modeling_order_id__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM keys_unnamed_246ff6hd__w5
+), step_fm_tutorials_data_modeling_ticket_id__w6 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  FROM keys_unnamed_2evfs87e__w6
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(SUM(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM step_fm_tutorials_data_modeling_order_id__w5
+  ) AS &quot;source_UNNAMED_246FF6HD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_246FF6HD&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_aggregation_2__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+    FROM step_fm_tutorials_data_modeling_ticket_id__w6
+  ) AS &quot;source_UNNAMED_2EVFS87E&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;TICKET_ID&quot; = &quot;source_UNNAMED_2EVFS87E&quot;.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_3_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM CTE_2_aggregation_2__w2 AS CTE_2_aggregation
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_82TF14&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;
+  FROM keys_unnamed_2ttdrw47__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_26YDGV&quot;, 0)
+    END AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS DECIMAL(10, 2)) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;TICKET_ID&quot; AS BIGINT) AS &quot;TICKET_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+    FROM (VALUES
+      (&#x27;201&#x27;, &#x27;1&#x27;),
+      (&#x27;202&#x27;, &#x27;1&#x27;),
+      (&#x27;203&#x27;, &#x27;3&#x27;)) AS _source_2(&quot;TICKET_ID&quot;, &quot;CUSTOMER_ID&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_246ff6hd__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;)
+), keys_unnamed_2evfs87e__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(201 AS BIGINT), CAST(202 AS BIGINT), CAST(203 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;)
+), keys_unnamed_2ttdrw47__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(SUM(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot;) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_246ff6hd__w5
+  ) AS &quot;source_UNNAMED_246FF6HD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_246FF6HD&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_aggregation_2__w2 AS (
+  SELECT
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+    FROM keys_unnamed_2evfs87e__w6
+  ) AS &quot;source_UNNAMED_2EVFS87E&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;TICKET_ID&quot; = &quot;source_UNNAMED_2EVFS87E&quot;.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  GROUP BY
+    &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM CTE_2_aggregation_2__w2 AS CTE_2_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_82TF14&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;
+  FROM keys_unnamed_2ttdrw47__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_26YDGV&quot;, 0)
+    END AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Decimal(10, 2))) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;), tuple(&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;TICKET_ID&quot; AS Nullable(Int64)) AS &quot;TICKET_ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;TICKET_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;201&#x27;, &#x27;1&#x27;), tuple(&#x27;202&#x27;, &#x27;1&#x27;), tuple(&#x27;203&#x27;, &#x27;3&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_246ff6hd__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  ) AS t_1
+), keys_unnamed_2evfs87e__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(201 AS Nullable(Int64)),
+          CAST(202 AS Nullable(Int64)),
+          CAST(203 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  ) AS t_2
+), keys_unnamed_2ttdrw47__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    CAST(SUM(
+      toNullable(
+        CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__amount&quot; AS Nullable(Decimal(10, 2)))
+      )
+    ) AS Nullable(Decimal(38, 2))) AS &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_246ff6hd__w5.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+    FROM keys_unnamed_246ff6hd__w5
+  ) AS &quot;source_UNNAMED_246FF6HD&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.ORDERS_QUERY__w3&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_246FF6HD&quot;.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_ORDERS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_aggregation_2__w2 AS (
+  SELECT
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_26YDGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2evfs87e__w6.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+    FROM keys_unnamed_2evfs87e__w6
+  ) AS &quot;source_UNNAMED_2EVFS87E&quot;
+  LEFT JOIN &quot;_fm_isolated_FM.TUTORIALS.DATA_MODELING.TABLES.TICKETS_QUERY__w4&quot; AS &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;
+    ON &quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;TICKET_ID&quot; = &quot;source_UNNAMED_2EVFS87E&quot;.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_ID&quot;
+  GROUP BY
+    CAST(&quot;FM_TUTORIALS_DATA_MODELING_TABLES_TICKETS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_82TF14&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_26YDGV&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_2_aggregation_2__w2 AS CTE_2_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_82TF14&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;
+  FROM keys_unnamed_2ttdrw47__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2ttdrw47__w0.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.ORDER_CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot; AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_26YDGV&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.DATA_MODELING.TICKET_CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_REVENUE&quot;,
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_TICKETS&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;FM.TUTORIALS.DATA_MODELING.CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w3&quot; as (
+  select
+    *,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as decimal(10, 2)) as &quot;amount&quot;
+    from (values
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;30.0&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20.0&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;15.0&#x27;)) as _source_1(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.tutorials.data_modeling.tables.tickets_query__w4&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;ticket_id&quot; as bigint) as &quot;ticket_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+    from (values
+      (&#x27;201&#x27;, &#x27;1&#x27;),
+      (&#x27;202&#x27;, &#x27;1&#x27;),
+      (&#x27;203&#x27;, &#x27;3&#x27;)) as _source_2(&quot;ticket_id&quot;, &quot;customer_id&quot;)
+  ) as _wrapped_2
+), step_fm_tutorials_data_modeling_customer_id__w0 as (
+  select
+    cast(&quot;fm.tutorials.data_modeling.customer_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;fm.tutorials.data_modeling.customer_id&quot;
+  ) as t_3
+), source_external_with_bindings_jc3qcgqx__w1 as (
+  select
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__amount&quot; as &quot;fm.tutorials.data_modeling.order_amount&quot;,
+    &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;final_row__customer_id&quot; as &quot;fm.tutorials.data_modeling.order_customer_id&quot;
+  from (
+    select distinct
+      cast(&quot;fm.tutorials.data_modeling.order_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))) as &quot;fm.tutorials.data_modeling.order_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_246ff6hd&quot;
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.orders_query__w3&quot; as &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.orders_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_246ff6hd&quot;.&quot;fm.tutorials.data_modeling.order_id&quot;
+), source_external_with_bindings_r8bnk1xg__w2 as (
+  select
+    &quot;source_fm.tutorials.data_modeling.tables.tickets_query&quot;.&quot;final_row__customer_id&quot; as &quot;fm.tutorials.data_modeling.ticket_customer_id&quot;
+  from (
+    select distinct
+      cast(&quot;fm.tutorials.data_modeling.ticket_id&quot; as bigint) as &quot;fm.tutorials.data_modeling.ticket_id&quot;
+    from (
+      select
+        unnest(make_array(cast(201 as bigint), cast(202 as bigint), cast(203 as bigint))) as &quot;fm.tutorials.data_modeling.ticket_id&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_2evfs87e&quot;
+  left join &quot;_fm_isolated_fm.tutorials.data_modeling.tables.tickets_query__w4&quot; as &quot;source_fm.tutorials.data_modeling.tables.tickets_query&quot;
+    on &quot;source_fm.tutorials.data_modeling.tables.tickets_query&quot;.&quot;ticket_id&quot; = &quot;source_unnamed_2evfs87e&quot;.&quot;fm.tutorials.data_modeling.ticket_id&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    cast(sum(&quot;fm.tutorials.data_modeling.order_amount&quot;) as decimal(38, 2)) as &quot;unnamed_feature_82tf14&quot;
+  from source_external_with_bindings_jc3qcgqx__w1
+  group by
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;
+), cte_2_aggregation_2__w2 as (
+  select
+    &quot;fm.tutorials.data_modeling.ticket_customer_id&quot;,
+    cast(count(*) as bigint) as &quot;unnamed_feature_26ydgv&quot;
+  from source_external_with_bindings_r8bnk1xg__w2
+  group by
+    &quot;fm.tutorials.data_modeling.ticket_customer_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.data_modeling.order_customer_id&quot;,
+    &quot;unnamed_feature_82tf14&quot;
+  from cte_2_aggregation__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.data_modeling.ticket_customer_id&quot;,
+    &quot;unnamed_feature_26ydgv&quot;
+  from cte_2_aggregation_2__w2 as cte_2_aggregation
+), cte_2__w0 as (
+  select
+    prev.&quot;fm.tutorials.data_modeling.customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;,
+    base_agg.&quot;unnamed_feature_82tf14&quot; as &quot;fm.tutorials.data_modeling.customer_revenue&quot;
+  from step_fm_tutorials_data_modeling_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.data_modeling.customer_id&quot; = base_agg.&quot;fm.tutorials.data_modeling.order_customer_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;fm.tutorials.data_modeling.customer_id&quot; as &quot;fm.tutorials.data_modeling.customer_id&quot;,
+    prev.&quot;fm.tutorials.data_modeling.customer_revenue&quot; as &quot;fm.tutorials.data_modeling.customer_revenue&quot;,
+    case
+      when prev.&quot;fm.tutorials.data_modeling.customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_26ydgv&quot;, 0)
+    end as &quot;fm.tutorials.data_modeling.customer_tickets&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.data_modeling.customer_id&quot; = base_agg.&quot;fm.tutorials.data_modeling.ticket_customer_id&quot;
+)
+select
+  &quot;fm.tutorials.data_modeling.customer_id&quot;,
+  &quot;fm.tutorials.data_modeling.customer_revenue&quot;,
+  &quot;fm.tutorials.data_modeling.customer_tickets&quot;
+from cte_3__w0
+order by
+  &quot;fm.tutorials.data_modeling.customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="data_modeling_teardown"><h2>data_modeling_teardown</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/4-data_modeling.slt#007.data_modeling_teardown</code></p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.DATA_MODELING UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. A statement, not a query: definitions run on the registry and generate no SQL; raw SQL runs as written above.</p>
+</section>
+</body>
+</html>

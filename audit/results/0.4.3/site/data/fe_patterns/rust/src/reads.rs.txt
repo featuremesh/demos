@@ -1,0 +1,382 @@
+//! Postgres reads: the prepared SQL and the memoised reads of one request.
+
+use crate::prelude::*;
+
+pub(crate) const PG_DEFAULT: &str =
+    "host=localhost port=25432 dbname=featuremesh user=featuremesh password=featuremesh";
+
+pub(crate) const SQL: &[(&str, &str)] = &[
+    (
+        "user",
+        "SELECT country, segment, home_lat, home_lon, utc_offset_minutes, credit_limit::float8 FROM fe.users WHERE user_id = $1",
+    ),
+    (
+        "merchant",
+        "SELECT country FROM fe.merchants WHERE merchant_id = $1",
+    ),
+    (
+        "profile",
+        "SELECT country FROM fe.user_profile_history WHERE user_id = $1 AND valid_from <= $2 ORDER BY valid_from DESC LIMIT 1",
+    ),
+    (
+        "fx",
+        "SELECT rate_to_eur FROM fe.fx_rates WHERE currency = $1 AND valid_from <= $2 ORDER BY valid_from DESC LIMIT 1",
+    ),
+    (
+        "holiday",
+        "SELECT coalesce(bool_or(is_holiday), false) FROM fe.calendar WHERE country = $1 AND day = $2",
+    ),
+    (
+        "blocklist",
+        "SELECT count(*) FROM fe.blocklist WHERE device_id = $1 AND added_ts <= $2 AND (removed_ts IS NULL OR removed_ts > $2)",
+    ),
+    (
+        "merchant_score",
+        "SELECT risk_score, valid_from FROM fe.merchant_scores WHERE merchant_id = $1 AND valid_from <= $2 ORDER BY valid_from DESC LIMIT 1",
+    ),
+    (
+        "card",
+        "SELECT txn_id, ts, amount::float8, status, channel, lat, lon, merchant_id, device_id FROM fe.txn \
+         WHERE card_id = $1 AND ts <= $2 ORDER BY ts, txn_id",
+    ),
+    (
+        "user_cards",
+        "SELECT card_id FROM fe.txn WHERE user_id = $1 AND ts >= $2 AND ts < $3",
+    ),
+    (
+        "merchant_stats",
+        "SELECT count(*) FILTER (WHERE ts >= $3), count(DISTINCT card_id) FILTER (WHERE ts >= $4), \
+         count(*) FILTER (WHERE ts >= $5), count(*) FILTER (WHERE ts >= $5 AND status = 'declined'), \
+         avg(amount::float8) FILTER (WHERE ts >= $6), count(*) \
+         FROM fe.txn WHERE merchant_id = $1 AND ts >= $2 AND ts < $7",
+    ),
+    (
+        "merchant_24h",
+        "SELECT count(*) FROM fe.txn WHERE merchant_id = $1 AND ts >= $2 AND ts < $3",
+    ),
+    (
+        "device",
+        "SELECT user_id, card_id FROM fe.txn WHERE device_id = $1 AND ts >= $2 AND ts < $3",
+    ),
+    (
+        "devices",
+        "SELECT count(DISTINCT card_id) FROM fe.txn WHERE device_id = ANY($1::bigint[]) AND ts >= $2 AND ts < $3 GROUP BY device_id",
+    ),
+    (
+        "device_cb",
+        "SELECT count(DISTINCT card_id) FROM fe.chargebacks WHERE device_id = $1 AND reported_ts < $2",
+    ),
+    (
+        "merchant_cb",
+        "SELECT count(*) FROM fe.chargebacks WHERE merchant_id = $1 AND txn_ts >= $2 AND txn_ts < $3 AND reported_ts < $3",
+    ),
+    (
+        "scores_24h",
+        "SELECT max(score), avg(score) FROM fe.predictions WHERE card_id = $1 AND scored_ts >= $2 AND scored_ts < $3",
+    ),
+    (
+        "last_scores",
+        "SELECT score FROM fe.predictions WHERE card_id = $1 AND scored_ts < $2 ORDER BY scored_ts DESC, txn_id DESC LIMIT 6",
+    ),
+    (
+        "blocks",
+        "SELECT count(*) FROM fe.decisions WHERE card_id = $1 AND action = 'block' AND decided_ts >= $2 AND decided_ts < $3",
+    ),
+    (
+        "reviews",
+        "SELECT count(*) FROM fe.decisions WHERE user_id = $1 AND action = 'review' AND decided_ts >= $2 AND decided_ts < $3",
+    ),
+];
+
+pub(crate) struct Pg {
+    /// Connections with their prepared statements; tokio-postgres pipelines concurrent queries on each
+    pub(crate) conns: Vec<(Client, HashMap<&'static str, Statement>)>,
+    pub(crate) next: AtomicUsize,
+}
+
+impl Pg {
+    pub(crate) async fn connect(dsn: &str, size: usize) -> Pg {
+        let mut conns = Vec::with_capacity(size);
+        for _ in 0..size {
+            let (client, connection) = tokio_postgres::connect(dsn, NoTls).await.expect("postgres");
+            tokio::spawn(connection);
+            let mut statements = HashMap::new();
+            for (name, sql) in SQL {
+                statements.insert(
+                    *name,
+                    client
+                        .prepare(sql)
+                        .await
+                        .unwrap_or_else(|e| panic!("{name}: {e}")),
+                );
+            }
+            conns.push((client, statements));
+        }
+        Pg {
+            conns,
+            next: AtomicUsize::new(0),
+        }
+    }
+
+    pub(crate) async fn query(&self, name: &str, params: &[&(dyn ToSql + Sync)]) -> Vec<Row> {
+        let (client, statements) =
+            &self.conns[self.next.fetch_add(1, Ordering::Relaxed) % self.conns.len()];
+        client
+            .query(&statements[name], params)
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    pub(crate) async fn one(&self, name: &str, params: &[&(dyn ToSql + Sync)]) -> Option<Row> {
+        self.query(name, params).await.into_iter().next()
+    }
+
+    pub(crate) async fn count(&self, name: &str, params: &[&(dyn ToSql + Sync)]) -> i64 {
+        self.one(name, params)
+            .await
+            .map(|r| r.get::<_, i64>(0))
+            .unwrap_or(0)
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RawRequest {
+    pub(crate) txn_id: i64,
+    pub(crate) card_id: i64,
+    pub(crate) user_id: i64,
+    pub(crate) merchant_id: i64,
+    pub(crate) device_id: i64,
+    pub(crate) ts: String,
+    pub(crate) amount: f64,
+    pub(crate) currency: Option<String>,
+    pub(crate) channel: Option<String>,
+    pub(crate) lat: Option<f64>,
+    pub(crate) lon: Option<f64>,
+    pub(crate) ip: Option<String>,
+    pub(crate) user_agent: Option<String>,
+}
+
+pub(crate) struct Req {
+    pub(crate) raw: RawRequest,
+    pub(crate) ts: NaiveDateTime,
+}
+
+#[derive(Clone)]
+pub(crate) struct User {
+    pub(crate) country: Option<String>,
+    pub(crate) segment: Option<String>,
+    pub(crate) home_lat: Option<f64>,
+    pub(crate) home_lon: Option<f64>,
+    pub(crate) utc_offset_minutes: Option<i64>,
+    pub(crate) credit_limit: Option<f64>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Tx {
+    pub(crate) txn_id: i64,
+    pub(crate) ts: NaiveDateTime,
+    pub(crate) amount: f64,
+    pub(crate) status: Option<String>,
+    pub(crate) channel: Option<String>,
+    pub(crate) lat: Option<f64>,
+    pub(crate) lon: Option<f64>,
+    pub(crate) merchant_id: Option<i64>,
+    pub(crate) device_id: Option<i64>,
+}
+
+#[derive(Clone)]
+pub(crate) struct MerchantStats {
+    pub(crate) n_30min: i64,
+    pub(crate) distinct_cards_1h: i64,
+    pub(crate) n_7d: i64,
+    pub(crate) declined_7d: i64,
+    pub(crate) avg_30d: Option<f64>,
+    pub(crate) n_90d: i64,
+}
+
+/// What one request reads, each at most once
+pub(crate) struct Reads {
+    pub(crate) pg: Arc<Pg>,
+    pub(crate) req: Req,
+    pub(crate) user: OnceCell<Option<User>>,
+    pub(crate) merchant_country: OnceCell<Option<String>>,
+    pub(crate) blocklist: OnceCell<i64>,
+    pub(crate) merchant_score: OnceCell<Option<(Option<f64>, NaiveDateTime)>>,
+    pub(crate) card: OnceCell<Vec<Tx>>,
+    pub(crate) merchant_stats: OnceCell<MerchantStats>,
+    pub(crate) device: OnceCell<Vec<(Option<i64>, Option<i64>)>>,
+}
+
+impl Reads {
+    pub(crate) fn new(pg: Arc<Pg>, req: Req) -> Reads {
+        Reads {
+            pg,
+            req,
+            user: OnceCell::new(),
+            merchant_country: OnceCell::new(),
+            blocklist: OnceCell::new(),
+            merchant_score: OnceCell::new(),
+            card: OnceCell::new(),
+            merchant_stats: OnceCell::new(),
+            device: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn ts(&self) -> NaiveDateTime {
+        self.req.ts
+    }
+
+    pub(crate) async fn user(&self) -> Option<User> {
+        self.user
+            .get_or_init(|| async {
+                self.pg
+                    .one("user", &[&self.req.raw.user_id])
+                    .await
+                    .map(|r| User {
+                        country: r.get(0),
+                        segment: r.get(1),
+                        home_lat: r.get(2),
+                        home_lon: r.get(3),
+                        utc_offset_minutes: r.get(4),
+                        credit_limit: r.get(5),
+                    })
+            })
+            .await
+            .clone()
+    }
+
+    pub(crate) async fn merchant_country(&self) -> Option<String> {
+        self.merchant_country
+            .get_or_init(|| async {
+                self.pg
+                    .one("merchant", &[&self.req.raw.merchant_id])
+                    .await
+                    .and_then(|r| r.get(0))
+            })
+            .await
+            .clone()
+    }
+
+    pub(crate) async fn blocklisted(&self) -> bool {
+        *self
+            .blocklist
+            .get_or_init(|| async {
+                self.pg
+                    .count("blocklist", &[&self.req.raw.device_id, &self.req.ts])
+                    .await
+            })
+            .await
+            > 0
+    }
+
+    pub(crate) async fn merchant_score(&self) -> Option<(Option<f64>, NaiveDateTime)> {
+        *self
+            .merchant_score
+            .get_or_init(|| async {
+                self.pg
+                    .one("merchant_score", &[&self.req.raw.merchant_id, &self.req.ts])
+                    .await
+                    .map(|r| (r.get(0), r.get(1)))
+            })
+            .await
+    }
+
+    /// One card's events up to the request's time, oldest first (ts, txn_id)
+    pub(crate) async fn card(&self) -> &Vec<Tx> {
+        self.card
+            .get_or_init(|| async {
+                self.pg
+                    .query("card", &[&self.req.raw.card_id, &self.req.ts])
+                    .await
+                    .iter()
+                    .map(|r| Tx {
+                        txn_id: r.get(0),
+                        ts: r.get(1),
+                        amount: r.get(2),
+                        status: r.get(3),
+                        channel: r.get(4),
+                        lat: r.get(5),
+                        lon: r.get(6),
+                        merchant_id: r.get(7),
+                        device_id: r.get(8),
+                    })
+                    .collect()
+            })
+            .await
+    }
+
+    /// Events strictly before the request in event order: (ts, txn_id) < (REQ_TS, REQ_TXN_ID)
+    pub(crate) async fn card_before(&self) -> Vec<&Tx> {
+        let key = (self.req.ts, self.req.raw.txn_id);
+        self.card()
+            .await
+            .iter()
+            .filter(|t| (t.ts, t.txn_id) < key)
+            .collect()
+    }
+
+    /// Events with REQ_TS - start <= ts < REQ_TS - end
+    pub(crate) async fn card_window(&self, start: Duration, end: Duration) -> Vec<&Tx> {
+        let (lo, hi) = (self.req.ts - start, self.req.ts - end);
+        self.card()
+            .await
+            .iter()
+            .filter(|t| lo <= t.ts && t.ts < hi)
+            .collect()
+    }
+
+    pub(crate) async fn merchant_stats(&self) -> MerchantStats {
+        self.merchant_stats
+            .get_or_init(|| async {
+                let t = self.req.ts;
+                let bounds = [
+                    t - Duration::days(90),
+                    t - Duration::minutes(30),
+                    t - Duration::hours(1),
+                    t - Duration::days(7),
+                    t - Duration::days(30),
+                    t,
+                ];
+                let r = self
+                    .pg
+                    .one(
+                        "merchant_stats",
+                        &[
+                            &self.req.raw.merchant_id,
+                            &bounds[0],
+                            &bounds[1],
+                            &bounds[2],
+                            &bounds[3],
+                            &bounds[4],
+                            &bounds[5],
+                        ],
+                    )
+                    .await
+                    .expect("one aggregate row");
+                MerchantStats {
+                    n_30min: r.get(0),
+                    distinct_cards_1h: r.get(1),
+                    n_7d: r.get(2),
+                    declined_7d: r.get(3),
+                    avg_30d: r.get(4),
+                    n_90d: r.get(5),
+                }
+            })
+            .await
+            .clone()
+    }
+
+    pub(crate) async fn device_30d(&self) -> &Vec<(Option<i64>, Option<i64>)> {
+        self.device
+            .get_or_init(|| async {
+                let lo = self.req.ts - Duration::days(30);
+                self.pg
+                    .query("device", &[&self.req.raw.device_id, &lo, &self.req.ts])
+                    .await
+                    .iter()
+                    .map(|r| (r.get(0), r.get(1)))
+                    .collect()
+            })
+            .await
+    }
+}

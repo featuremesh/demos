@@ -1,0 +1,3043 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self join (llms/5-cross_entity_patterns/self_join.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/self_join.slt</code></p><h1>Self join</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/self_join.md">https://docs.featuremesh.com/llms/self_join.md</a>. 4 snippets.</p><ul><li><a href="#help_sql_self_join_roster">help_sql_self_join_roster</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_sql_self_join_temporal">help_sql_self_join_temporal</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_sql_inequality_join">help_sql_inequality_join</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_sql_lateral_join">help_sql_lateral_join</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_sql_self_join_roster"><h2>help_sql_self_join_roster</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/self_join.slt#001.help_sql_self_join_roster</code>; tags: self_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    roster := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT) AS emp_id,
+        ARRAY(&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;) AS name,
+        ARRAY(3::BIGINT, 3::BIGINT, 0::BIGINT) AS manager_id
+    ),
+    mgr_lookup := ZIP(
+        roster[emp_id] AS manager_id,
+        roster[name] AS manager_name
+    ),
+    with_mgr := ARRAY_MERGE(
+        roster,
+        mgr_lookup
+        VIA manager_id
+    )
+RETURN
+    with_mgr
+;</pre>
+<h3>Expected result</h3><table><tr><th>WITH_MGR <span class=muted>Q</span></th></tr><tr><td>[{emp_id: 1, name: Alice, manager_id: 3, manager_name: Carol}, {emp_id: 2, name: Bob, manager_id: 3, manager_name: Carol}, {emp_id: 3, name: Carol, manager_id: 0, manager_name: NULL}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_roster__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST([&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS TEXT[]) IS NULL
+      )
+      OR CAST([CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])),
+            ARRAY_LENGTH(CAST([&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(CAST([CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[]))
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(CAST([&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(CAST([CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[]), _fm_i)
+        )
+      ) AS STRUCT(&quot;emp_id&quot; BIGINT, &quot;name&quot; TEXT, &quot;manager_id&quot; BIGINT)[])
+    END AS &quot;ROSTER&quot;
+), step_mgr_lookup__w0 AS (
+  SELECT
+    LIST_EXTRACT(
+      LIST_TRANSFORM(
+        [CAST(LIST_TRANSFORM(&quot;ROSTER&quot;, LAMBDA _fm_x : _fm_x.&quot;emp_id&quot;) AS BIGINT[])],
+        LAMBDA _fm_s1 : CASE
+          WHEN _fm_s1 IS NULL
+          OR CAST(LIST_TRANSFORM(&quot;ROSTER&quot;, LAMBDA _fm_x : _fm_x.&quot;name&quot;) AS TEXT[]) IS NULL
+          THEN NULL
+          ELSE CAST(LIST_TRANSFORM(
+            GENERATE_SERIES(
+              1,
+              GREATEST(
+                ARRAY_LENGTH(_fm_s1),
+                ARRAY_LENGTH(CAST(LIST_TRANSFORM(&quot;ROSTER&quot;, LAMBDA _fm_x : _fm_x.&quot;name&quot;) AS TEXT[]))
+              )
+            ),
+            LAMBDA _fm_i : ROW(
+              LIST_ELEMENT(CAST(LIST_TRANSFORM(&quot;ROSTER&quot;, LAMBDA _fm_x : _fm_x.&quot;emp_id&quot;) AS BIGINT[]), _fm_i),
+              LIST_ELEMENT(CAST(LIST_TRANSFORM(&quot;ROSTER&quot;, LAMBDA _fm_x : _fm_x.&quot;name&quot;) AS TEXT[]), _fm_i)
+            )
+          ) AS STRUCT(&quot;manager_id&quot; BIGINT, &quot;manager_name&quot; TEXT)[])
+        END
+      ),
+      1
+    ) AS &quot;MGR_LOOKUP&quot;,
+    &quot;ROSTER&quot;
+  FROM step_roster__w0
+), CTE_2__w0 AS (
+  SELECT
+    &quot;ROSTER&quot; AS &quot;ROSTER&quot;,
+    &quot;MGR_LOOKUP&quot; AS &quot;MGR_LOOKUP&quot;,
+    CASE
+      WHEN &quot;ROSTER&quot; IS NULL
+      THEN NULL
+      WHEN &quot;MGR_LOOKUP&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(ARRAY_LENGTH(&quot;ROSTER&quot;), 0) = 0
+      THEN []
+      ELSE COALESCE(
+        FLATTEN(
+          LIST_TRANSFORM(
+            &quot;ROSTER&quot;,
+            LAMBDA _fm_l : LIST_TRANSFORM(
+              [
+                LIST_FILTER(&quot;MGR_LOOKUP&quot;, LAMBDA _fm_r : _fm_r.&quot;manager_id&quot; = _fm_l.&quot;manager_id&quot;)
+              ],
+              LAMBDA _fm_m : CASE
+                WHEN ARRAY_LENGTH(_fm_m) &gt; 0
+                THEN LIST_TRANSFORM(
+                  _fm_m,
+                  LAMBDA _fm_r : CAST({&#x27;emp_id&#x27;: _fm_l.&quot;emp_id&quot;, &#x27;name&#x27;: _fm_l.&quot;name&quot;, &#x27;manager_id&#x27;: _fm_l.&quot;manager_id&quot;, &#x27;manager_name&#x27;: _fm_r.&quot;manager_name&quot;} AS STRUCT(emp_id BIGINT, name TEXT, manager_id BIGINT, manager_name TEXT))
+                )
+                ELSE [
+                  CAST({&#x27;emp_id&#x27;: _fm_l.&quot;emp_id&quot;, &#x27;name&#x27;: _fm_l.&quot;name&quot;, &#x27;manager_id&#x27;: _fm_l.&quot;manager_id&quot;, &#x27;manager_name&#x27;: NULL} AS STRUCT(emp_id BIGINT, name TEXT, manager_id BIGINT, manager_name TEXT))
+                ]
+              END
+            )[1]
+          )
+        ),
+        []
+      )
+    END AS &quot;WITH_MGR&quot;
+  FROM step_mgr_lookup__w0
+)
+SELECT
+  &quot;WITH_MGR&quot; AS &quot;WITH_MGR&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_roster__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;emp_id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;name&#x27;,
+          (
+            CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;manager_id&#x27;,
+          (
+            CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ROSTER&quot;
+), step_mgr_lookup__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(CASE
+        WHEN &quot;ROSTER&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;emp_id&#x27;
+        FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS BIGINT[]) IS NULL
+      OR CAST(CASE
+        WHEN &quot;ROSTER&quot; IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;name&#x27;
+        FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS VARCHAR[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;manager_id&#x27;,
+          (
+            CAST(CASE
+              WHEN &quot;ROSTER&quot; IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;emp_id&#x27;
+              FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t2(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS BIGINT[])
+          )[i],
+          &#x27;manager_name&#x27;,
+          (
+            CAST(CASE
+              WHEN &quot;ROSTER&quot; IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;name&#x27;
+              FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t3(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS VARCHAR[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(CASE
+                WHEN &quot;ROSTER&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;emp_id&#x27;
+                FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t4(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(CASE
+                WHEN &quot;ROSTER&quot; IS NULL
+                THEN NULL
+                ELSE ARRAY(SELECT
+                  _fm_x -&gt;&gt; &#x27;name&#x27;
+                FROM UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS _t5(_fm_x, _fm_o)
+                ORDER BY
+                  _fm_o)
+              END AS VARCHAR[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;MGR_LOOKUP&quot;,
+    &quot;ROSTER&quot;
+  FROM step_roster__w0
+), CTE_2_merge_grain__w0 AS (
+  SELECT
+    MIN(&quot;ROSTER&quot;) AS &quot;ROSTER&quot;,
+    MIN(&quot;MGR_LOOKUP&quot;) AS &quot;MGR_LOOKUP&quot;
+  FROM step_mgr_lookup__w0
+), CTE_2_unnested_0__w0 AS (
+  SELECT
+    &quot;ROSTER&quot;,
+    &quot;MGR_LOOKUP&quot;,
+    t.array_0_unnested,
+    t.&quot;array_merge_ord_0&quot;
+  FROM CTE_2_merge_grain__w0
+  LEFT JOIN UNNEST(&quot;ROSTER&quot;) WITH ORDINALITY AS t(array_0_unnested, &quot;array_merge_ord_0&quot;)
+    ON TRUE
+), CTE_2_unnested_1__w0 AS (
+  SELECT
+    t.array_1_unnested,
+    t.&quot;array_merge_ord_1&quot;
+  FROM CTE_2_merge_grain__w0
+  LEFT JOIN UNNEST(&quot;MGR_LOOKUP&quot;) WITH ORDINALITY AS t(array_1_unnested, &quot;array_merge_ord_1&quot;)
+    ON TRUE
+), CTE_2_reaggregated__w0 AS (
+  SELECT
+    MIN(u0.&quot;ROSTER&quot;) AS &quot;ROSTER&quot;,
+    MIN(u0.&quot;MGR_LOOKUP&quot;) AS &quot;MGR_LOOKUP&quot;,
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(
+        &#x27;emp_id&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;emp_id&#x27; AS BIGINT),
+        &#x27;name&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;name&#x27; AS VARCHAR),
+        &#x27;manager_id&#x27;,
+        CAST(u0.array_0_unnested -&gt;&gt; &#x27;manager_id&#x27; AS BIGINT),
+        &#x27;manager_name&#x27;,
+        CAST(u1.array_1_unnested -&gt;&gt; &#x27;manager_name&#x27; AS VARCHAR)
+      ) ORDER BY u0.&quot;array_merge_ord_0&quot;, u1.&quot;array_merge_ord_1&quot;
+    ) AS &quot;WITH_MGR&quot;
+  FROM CTE_2_unnested_0__w0 AS u0
+  LEFT JOIN CTE_2_unnested_1__w0 AS u1
+    ON u0.array_0_unnested -&gt;&gt; &#x27;manager_id&#x27; = u1.array_1_unnested -&gt;&gt; &#x27;manager_id&#x27;
+), CTE_2__w0 AS (
+  SELECT
+    g.&quot;ROSTER&quot; AS &quot;ROSTER&quot;,
+    g.&quot;MGR_LOOKUP&quot; AS &quot;MGR_LOOKUP&quot;,
+    CASE
+      WHEN g.&quot;ROSTER&quot; IS NULL
+      THEN NULL
+      WHEN g.&quot;MGR_LOOKUP&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(ARRAY_LENGTH(g.&quot;ROSTER&quot;, 1), 0) = 0
+      THEN &#x27;{}&#x27;
+      ELSE COALESCE(m.&quot;WITH_MGR&quot;, &#x27;{}&#x27;)
+    END AS &quot;WITH_MGR&quot;
+  FROM step_mgr_lookup__w0 AS g
+  LEFT JOIN CTE_2_reaggregated__w0 AS m
+    ON TRUE
+)
+SELECT
+  CASE
+    WHEN &quot;WITH_MGR&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;emp_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;emp_id&#x27;),
+          &#x27;name&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;name&#x27;),
+          &#x27;manager_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;manager_id&#x27;),
+          &#x27;manager_name&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;manager_name&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;WITH_MGR&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;WITH_MGR&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH step_roster__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+        OR CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS ARRAY(VARCHAR)) IS NULL
+      )
+      OR CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+          ),
+          CARDINALITY(CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(
+            CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+              ),
+              CARDINALITY(CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(
+                CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(CAST(ARRAY[&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(3 AS BIGINT), CAST(3 AS BIGINT), CAST(0 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(emp_id BIGINT, name VARCHAR, manager_id BIGINT)))
+    END AS &quot;ROSTER&quot;
+), step_mgr_lookup__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.emp_id) AS ARRAY(BIGINT)) IS NULL
+      OR CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.name) AS ARRAY(VARCHAR)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.emp_id) AS ARRAY(BIGINT))),
+          CARDINALITY(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.name) AS ARRAY(VARCHAR)))
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.emp_id) AS ARRAY(BIGINT))),
+              CARDINALITY(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.name) AS ARRAY(VARCHAR)))
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.emp_id) AS ARRAY(BIGINT)), _fm_i),
+            ELEMENT_AT(CAST(TRANSFORM(&quot;ROSTER&quot;, _fm_x -&gt; _fm_x.name) AS ARRAY(VARCHAR)), _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(manager_id BIGINT, manager_name VARCHAR)))
+    END AS &quot;MGR_LOOKUP&quot;,
+    &quot;ROSTER&quot;
+  FROM step_roster__w0
+), CTE_2__w0 AS (
+  SELECT
+    &quot;ROSTER&quot; AS &quot;ROSTER&quot;,
+    &quot;MGR_LOOKUP&quot; AS &quot;MGR_LOOKUP&quot;,
+    ARBITRARY(&quot;_fm_m&quot;) OVER () AS &quot;WITH_MGR&quot;
+  FROM (
+    SELECT
+      &quot;ROSTER&quot;,
+      &quot;MGR_LOOKUP&quot;,
+      CASE
+        WHEN &quot;_fm_first&quot;
+        THEN CASE
+          WHEN &quot;ROSTER&quot; IS NULL
+          THEN NULL
+          WHEN &quot;MGR_LOOKUP&quot; IS NULL
+          THEN NULL
+          WHEN COALESCE(CARDINALITY(&quot;ROSTER&quot;), 0) = 0
+          THEN ARRAY[]
+          ELSE COALESCE(
+            FLATTEN(
+              TRANSFORM(
+                &quot;ROSTER&quot;,
+                _fm_l -&gt; COALESCE(
+                  TRANSFORM(
+                    IF(
+                      NOT (
+                        _fm_l IS NULL
+                      ) AND NOT (
+                        _fm_l.manager_id IS NULL
+                      ),
+                      ELEMENT_AT(&quot;_fm_mm&quot;, _fm_l.manager_id)
+                    ),
+                    _fm_r -&gt; CAST(ROW(_fm_l.emp_id, _fm_l.name, _fm_l.manager_id, _fm_r.manager_name) AS ROW(emp_id BIGINT, name VARCHAR, manager_id BIGINT, manager_name VARCHAR))
+                  ),
+                  ARRAY[CAST(ROW(_fm_l.emp_id, _fm_l.name, _fm_l.manager_id, NULL) AS ROW(emp_id BIGINT, name VARCHAR, manager_id BIGINT, manager_name VARCHAR))]
+                )
+              )
+            ),
+            ARRAY[]
+          )
+        END
+      END AS _fm_m
+    FROM (
+      SELECT
+        &quot;ROSTER&quot;,
+        &quot;MGR_LOOKUP&quot;,
+        ROW_NUMBER() OVER () = 1 AS _fm_first,
+        CASE
+          WHEN ROW_NUMBER() OVER () = 1
+          THEN MULTIMAP_FROM_ENTRIES(
+            TRANSFORM(
+              FILTER(
+                &quot;MGR_LOOKUP&quot;,
+                _fm_r -&gt; NOT (
+                  _fm_r IS NULL
+                ) AND NOT (
+                  _fm_r.manager_id IS NULL
+                )
+              ),
+              _fm_r -&gt; ROW(_fm_r.manager_id, _fm_r)
+            )
+          )
+        END AS _fm_mm
+      FROM step_mgr_lookup__w0
+    ) AS _fm_keyed
+  ) AS _fm_merged
+)
+SELECT
+  &quot;WITH_MGR&quot; AS &quot;WITH_MGR&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_roster__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(CAST([&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(3 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64)),
+            CAST(0 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(CAST([&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(0 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Int64))))) AS Array(
+      Nullable(Tuple(emp_id Nullable(Int64), name Nullable(String), manager_id Nullable(Int64)))
+    )) AS &quot;ROSTER&quot;
+), step_mgr_lookup__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;ROSTER&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(
+            CAST(arrayMap(
+              _fm_x -&gt; _fm_x.emp_id,
+              CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            ) AS Array(Nullable(Int64))),
+            _fm_i
+          ),
+          arrayElementOrNull(
+            CAST(arrayMap(
+              _fm_x -&gt; _fm_x.name,
+              CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+            ) AS Array(Nullable(String))),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              GREATEST(
+                LENGTH(
+                  CAST(arrayMap(
+                    _fm_x -&gt; _fm_x.emp_id,
+                    CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                  ) AS Array(Nullable(Int64)))
+                ),
+                LENGTH(
+                  CAST(arrayMap(
+                    _fm_x -&gt; _fm_x.name,
+                    CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+                  ) AS Array(Nullable(String)))
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(String))))) AS Array(Nullable(Tuple(manager_id Nullable(Int64), manager_name Nullable(String)))))
+    END AS &quot;MGR_LOOKUP&quot;,
+    &quot;ROSTER&quot;
+  FROM step_roster__w0
+), CTE_2_merge_grain__w0 AS (
+  SELECT
+    any(step_mgr_lookup__w0.&quot;ROSTER&quot;) AS &quot;ROSTER&quot;,
+    any(step_mgr_lookup__w0.&quot;MGR_LOOKUP&quot;) AS &quot;MGR_LOOKUP&quot;
+  FROM step_mgr_lookup__w0
+), CTE_2_unnested_0__w0 AS (
+  SELECT
+    &quot;ROSTER&quot;,
+    &quot;MGR_LOOKUP&quot;,
+    array_0_unnested,
+    &quot;array_merge_ord_0&quot;
+  FROM CTE_2_merge_grain__w0
+  LEFT ARRAY JOIN CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)) AS array_0_unnested,
+    arrayEnumerate(
+      CAST(&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+    ) AS &quot;array_merge_ord_0&quot;
+), CTE_2_unnested_1__w0 AS (
+  SELECT
+    array_1_unnested,
+    &quot;array_merge_ord_1&quot;
+  FROM CTE_2_merge_grain__w0
+  LEFT ARRAY JOIN CAST(
+    &quot;MGR_LOOKUP&quot;,
+    replaceRegexpOne(toTypeName(&quot;MGR_LOOKUP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+  ) AS array_1_unnested,
+    arrayEnumerate(
+      CAST(
+        &quot;MGR_LOOKUP&quot;,
+        replaceRegexpOne(toTypeName(&quot;MGR_LOOKUP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+      )
+    ) AS &quot;array_merge_ord_1&quot;
+), CTE_2_reaggregated__w0 AS (
+  SELECT
+    any(u0.&quot;ROSTER&quot;) AS &quot;ROSTER&quot;,
+    any(u0.&quot;MGR_LOOKUP&quot;) AS &quot;MGR_LOOKUP&quot;,
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(
+              u0.array_0_unnested.emp_id AS &quot;emp_id&quot;,
+              u0.array_0_unnested.name AS &quot;name&quot;,
+              u0.array_0_unnested.manager_id AS &quot;manager_id&quot;,
+              u1.array_1_unnested.manager_name AS &quot;manager_name&quot;
+            ),
+            isNull(u0.&quot;array_merge_ord_0&quot;),
+            u0.&quot;array_merge_ord_0&quot;,
+            isNull(u1.&quot;array_merge_ord_1&quot;),
+            u1.&quot;array_merge_ord_1&quot;
+          )
+        )
+      )
+    ) AS &quot;WITH_MGR&quot;
+  FROM CTE_2_unnested_0__w0 AS u0
+  LEFT JOIN CTE_2_unnested_1__w0 AS u1
+    ON u0.array_0_unnested.manager_id = u1.array_1_unnested.manager_id
+), CTE_2__w0 AS (
+  SELECT
+    g.&quot;ROSTER&quot; AS &quot;ROSTER&quot;,
+    g.&quot;MGR_LOOKUP&quot; AS &quot;MGR_LOOKUP&quot;,
+    CASE
+      WHEN g.&quot;ROSTER&quot; IS NULL
+      THEN NULL
+      WHEN g.&quot;MGR_LOOKUP&quot; IS NULL
+      THEN NULL
+      WHEN COALESCE(
+        CASE
+          WHEN isNull(g.&quot;ROSTER&quot;)
+          THEN NULL
+          ELSE LENGTH(
+            CAST(g.&quot;ROSTER&quot;, replaceRegexpOne(toTypeName(g.&quot;ROSTER&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+          )
+        END,
+        0
+      ) = 0
+      THEN CAST(CAST([] AS Array(
+        Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Int64), Nullable(String)))
+      )) AS Array(
+        Nullable(Tuple(
+          emp_id Nullable(Int64),
+          name Nullable(String),
+          manager_id Nullable(Int64),
+          manager_name Nullable(String)
+        ))
+      ))
+      ELSE COALESCE(
+        CAST(CAST(m.&quot;WITH_MGR&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Int64), Nullable(String)))
+        )) AS Array(
+          Nullable(Tuple(
+            emp_id Nullable(Int64),
+            name Nullable(String),
+            manager_id Nullable(Int64),
+            manager_name Nullable(String)
+          ))
+        )),
+        CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Int64), Nullable(String)))
+        )) AS Array(
+          Nullable(Tuple(
+            emp_id Nullable(Int64),
+            name Nullable(String),
+            manager_id Nullable(Int64),
+            manager_name Nullable(String)
+          ))
+        ))
+      )
+    END AS &quot;WITH_MGR&quot;
+  FROM step_mgr_lookup__w0 AS g
+  LEFT JOIN CTE_2_reaggregated__w0 AS m
+    ON ifNull(cityHash64(toString(g.&quot;MGR_LOOKUP&quot;)), 0) * 0 = ifNull(cityHash64(toString(m.&quot;ROSTER&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;WITH_MGR&quot; AS &quot;WITH_MGR&quot;
+FROM CTE_2__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_roster__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;emp_id&#x27;),
+      array_to_structs(make_array(&#x27;Alice&#x27;, &#x27;Bob&#x27;, &#x27;Carol&#x27;), &#x27;name&#x27;),
+      array_to_structs(make_array(cast(3 as bigint), cast(3 as bigint), cast(0 as bigint)), &#x27;manager_id&#x27;)
+    ) as &quot;roster&quot;
+), step_mgr_lookup__w0 as (
+  select
+    zip_merge(
+      array_to_structs(extract_field(&quot;roster&quot;, named_struct(&#x27;emp_id&#x27;, &#x27;_&#x27;)), &#x27;manager_id&#x27;),
+      array_to_structs(extract_field(&quot;roster&quot;, named_struct(&#x27;name&#x27;, &#x27;_&#x27;)), &#x27;manager_name&#x27;)
+    ) as &quot;mgr_lookup&quot;,
+    &quot;roster&quot;
+  from step_roster__w0
+), cte_2_merge_grain__w0 as (
+  select
+    first_value(&quot;roster&quot;) ignore nulls as &quot;roster&quot;,
+    first_value(&quot;mgr_lookup&quot;) ignore nulls as &quot;mgr_lookup&quot;
+  from step_mgr_lookup__w0
+), cte_2_unnested_0__w0 as (
+  select
+    &quot;roster&quot;,
+    &quot;mgr_lookup&quot;,
+    unnest(&quot;roster&quot;) as &quot;array_0_unnested&quot;,
+    unnest(generate_series(1, cast(array_length(&quot;roster&quot;, 1) as int))) as &quot;array_merge_ord_0&quot;
+  from cte_2_merge_grain__w0
+), cte_2_unnested_1__w0 as (
+  select
+    unnest(&quot;mgr_lookup&quot;) as &quot;array_1_unnested&quot;,
+    unnest(generate_series(1, cast(array_length(&quot;mgr_lookup&quot;, 1) as int))) as &quot;array_merge_ord_1&quot;
+  from cte_2_merge_grain__w0
+), cte_2_joined__w0 as (
+  select
+    u0.&quot;array_0_unnested&quot;.&quot;emp_id&quot; as &quot;emp_id&quot;,
+    u0.&quot;array_0_unnested&quot;.&quot;name&quot; as &quot;name&quot;,
+    u0.&quot;array_0_unnested&quot;.&quot;manager_id&quot; as &quot;manager_id&quot;,
+    u1.&quot;array_1_unnested&quot;.&quot;manager_name&quot; as &quot;manager_name&quot;,
+    u0.&quot;roster&quot; as &quot;roster&quot;,
+    u0.&quot;mgr_lookup&quot; as &quot;mgr_lookup&quot;,
+    u0.&quot;array_merge_ord_0&quot; as &quot;array_merge_ord_0&quot;,
+    u1.&quot;array_merge_ord_1&quot; as &quot;array_merge_ord_1&quot;
+  from cte_2_unnested_0__w0 as u0
+  left join cte_2_unnested_1__w0 as u1
+    on u0.&quot;array_0_unnested&quot;.&quot;manager_id&quot; = u1.&quot;array_1_unnested&quot;.&quot;manager_id&quot;
+), cte_2_reaggregated__w0 as (
+  select
+    first_value(&quot;roster&quot;) ignore nulls as &quot;roster&quot;,
+    first_value(&quot;mgr_lookup&quot;) ignore nulls as &quot;mgr_lookup&quot;,
+    extract_field(
+      array_sort(
+        array_agg(
+          named_struct(
+            &#x27;k0_0&#x27;,
+            &quot;array_merge_ord_0&quot;,
+            &#x27;k1_0&#x27;,
+            &quot;array_merge_ord_1&quot;,
+            &#x27;v_0&#x27;,
+            named_struct(&#x27;emp_id&#x27;, &quot;emp_id&quot;, &#x27;name&#x27;, &quot;name&quot;, &#x27;manager_id&#x27;, &quot;manager_id&quot;, &#x27;manager_name&#x27;, &quot;manager_name&quot;)
+          )
+        ),
+        &#x27;ASC&#x27;,
+        &#x27;NULLS LAST&#x27;
+      ),
+      named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+    ) as &quot;with_mgr&quot;
+  from cte_2_joined__w0
+), cte_2__w0 as (
+  select
+    g.&quot;roster&quot; as &quot;roster&quot;,
+    g.&quot;mgr_lookup&quot; as &quot;mgr_lookup&quot;,
+    case
+      when g.&quot;roster&quot; is null
+      then null
+      when g.&quot;mgr_lookup&quot; is null
+      then null
+      when coalesce(array_length(g.&quot;roster&quot;, 1), 0) = 0
+      then array_slice(
+        make_array(
+          named_struct(
+            &#x27;emp_id&#x27;,
+            cast(null as bigint),
+            &#x27;name&#x27;,
+            cast(null as varchar),
+            &#x27;manager_id&#x27;,
+            cast(null as bigint),
+            &#x27;manager_name&#x27;,
+            cast(null as varchar)
+          )
+        ),
+        1,
+        0
+      )
+      else coalesce(
+        m.&quot;with_mgr&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;emp_id&#x27;,
+              cast(null as bigint),
+              &#x27;name&#x27;,
+              cast(null as varchar),
+              &#x27;manager_id&#x27;,
+              cast(null as bigint),
+              &#x27;manager_name&#x27;,
+              cast(null as varchar)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;with_mgr&quot;
+  from step_mgr_lookup__w0 as g
+  left join cte_2_reaggregated__w0 as m
+    on true
+)
+select
+  &quot;with_mgr&quot; as &quot;with_mgr&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_sql_self_join_temporal"><h2>help_sql_self_join_temporal</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/self_join.slt#002.help_sql_self_join_temporal</code>; tags: self_join_temporal</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    events := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT) AS event_id,
+        ARRAY(DATE &#x27;2024-01-01&#x27;, DATE &#x27;2024-01-05&#x27;, DATE &#x27;2024-01-10&#x27;) AS event_date,
+        ARRAY(100::BIGINT, 110::BIGINT, 105::BIGINT) AS value
+    ),
+    with_prev := events.TRANSFORM(
+        RETURN
+            event_id,
+            event_date,
+            value,
+            prev_value := LAG(value, 1) OVER (ORDER BY event_date)
+        ORDER BY event_date
+    )
+RETURN
+    with_prev
+;</pre>
+<h3>Expected result</h3><table><tr><th>WITH_PREV <span class=muted>Q</span></th></tr><tr><td>[{event_id: 1, event_date: 2024-01-01, value: 100, prev_value: NULL}, {event_id: 2, event_date: 2024-01-05, value: 110, prev_value: 100}, {event_id: 3, event_date: 2024-01-10, value: 105, prev_value: 110}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST([
+          CAST(&#x27;2024-01-01&#x27; AS DATE),
+          CAST(&#x27;2024-01-05&#x27; AS DATE),
+          CAST(&#x27;2024-01-10&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+      )
+      OR CAST([CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-01-01&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-10&#x27; AS DATE)
+              ] AS DATE[])
+            ),
+            ARRAY_LENGTH(
+              CAST([CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-01-01&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-10&#x27; AS DATE)
+            ] AS DATE[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(
+            CAST([CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;event_id&quot; BIGINT, &quot;event_date&quot; DATE, &quot;value&quot; BIGINT)[])
+    END AS &quot;EVENTS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SELECT(
+          &quot;_fm_r3&quot;,
+          LIST_TRANSFORM(
+            LIST_SORT(
+              LIST_TRANSFORM(
+                &quot;_fm_r3&quot;,
+                LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;event_date&quot; AS DATE) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;event_date&quot; AS DATE), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+              ),
+              &#x27;ASC&#x27;
+            ),
+            LAMBDA _fm_e : _fm_e.p
+          )
+        ),
+        LAMBDA _fm_t : {&#x27;event_id&#x27;: CAST(_fm_t.&quot;event_id&quot; AS BIGINT), &#x27;event_date&#x27;: CAST(_fm_t.&quot;event_date&quot; AS DATE), &#x27;value&#x27;: CAST(_fm_t.&quot;value&quot; AS BIGINT), &#x27;prev_value&#x27;: CAST(_fm_t._fm_w0 AS BIGINT)}
+      )
+    END AS &quot;WITH_PREV&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_SELECT(&quot;_fm_r2&quot;, LIST_GRADE_UP(&quot;_fm_r0&quot;)) AS &quot;_fm_r3&quot;
+    FROM (
+      SELECT
+        *,
+        LIST_TRANSFORM(
+          &quot;_fm_r1&quot;,
+          LAMBDA _fm_t, _fm_i : STRUCT_INSERT(
+            _fm_t,
+            _fm_w0 := CASE
+              WHEN _fm_i - 1 &gt;= 1
+              THEN CAST(LIST_EXTRACT(&quot;_fm_r1&quot;, _fm_i - 1).&quot;value&quot; AS BIGINT)
+            END
+          )
+        ) AS &quot;_fm_r2&quot;
+      FROM (
+        SELECT
+          *,
+          LIST_SELECT(&quot;EVENTS&quot;, &quot;_fm_r0&quot;) AS &quot;_fm_r1&quot;
+        FROM (
+          SELECT
+            *,
+            CASE
+              WHEN LIST_BOOL_AND(
+                LIST_TRANSFORM(
+                  &quot;EVENTS&quot;,
+                  LAMBDA _fm_t, _fm_i : _fm_i = 1
+                  OR COALESCE(
+                    CAST(LIST_EXTRACT(&quot;EVENTS&quot;, _fm_i - 1).&quot;event_date&quot; AS DATE) &gt; CAST(_fm_t.&quot;event_date&quot; AS DATE),
+                    FALSE
+                  )
+                )
+              )
+              THEN RANGE(LEN(&quot;EVENTS&quot;), 0, -1)
+              WHEN LIST_BOOL_AND(
+                LIST_TRANSFORM(
+                  &quot;EVENTS&quot;,
+                  LAMBDA _fm_t, _fm_i : _fm_i = 1
+                  OR COALESCE(
+                    CAST(LIST_EXTRACT(&quot;EVENTS&quot;, _fm_i - 1).&quot;event_date&quot; AS DATE) &lt; CAST(_fm_t.&quot;event_date&quot; AS DATE),
+                    FALSE
+                  )
+                )
+              )
+              THEN RANGE(1, LEN(&quot;EVENTS&quot;) + 1)
+              ELSE LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    &quot;EVENTS&quot;,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;event_date&quot; AS DATE) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;event_date&quot; AS DATE), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;ASC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              )
+            END AS &quot;_fm_r0&quot;
+          FROM step_events__w0
+        ) AS s_4
+      ) AS s_3
+    ) AS s_2
+  ) AS s_1
+)
+SELECT
+  &quot;WITH_PREV&quot; AS &quot;WITH_PREV&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_events__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(&#x27;2024-01-01&#x27; AS DATE),
+        CAST(&#x27;2024-01-05&#x27; AS DATE),
+        CAST(&#x27;2024-01-10&#x27; AS DATE)
+      ] AS DATE[]) IS NULL
+      OR CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;event_id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;event_date&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-01-01&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-10&#x27; AS DATE)
+            ] AS DATE[])
+          )[i],
+          &#x27;value&#x27;,
+          (
+            CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-01&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-10&#x27; AS DATE)
+              ] AS DATE[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_PREV__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;event_id&#x27; AS &quot;event_id&quot;,
+    t.st -&gt;&gt; &#x27;event_date&#x27; AS &quot;event_date&quot;,
+    t.st -&gt;&gt; &#x27;value&#x27; AS &quot;value&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;EVENTS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+      t2.&quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+      t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;event_id&quot; AS &quot;EVENT_ID&quot;,
+        &quot;event_date&quot; AS &quot;EVENT_DATE&quot;,
+        &quot;value&quot; AS &quot;VALUE&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_WITH_PREV__w0
+    ) AS t2
+  ), step_event_date__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;EVENT_DATE&quot; AS DATE) AS &quot;EVENT_DATE&quot;,
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_prev_value__w1 AS (
+    SELECT
+      LAG(&quot;VALUE&quot;, CAST(CAST(1 AS BIGINT) AS INT)) OVER (ORDER BY &quot;EVENT_DATE&quot; ASC, &quot;XORD&quot; ASC) AS &quot;PREV_VALUE&quot;,
+      &quot;EVENT_DATE&quot;,
+      &quot;EVENT_ID&quot;,
+      &quot;VALUE&quot;,
+      &quot;XORD&quot;
+    FROM step_event_date__w1
+  )
+  SELECT
+    &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+    &quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;PREV_VALUE&quot; AS &quot;PREV_VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_prev_value__w1
+  ORDER BY
+    &quot;EVENT_DATE&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(
+        &#x27;event_id&#x27;,
+        &quot;EVENT_ID&quot;,
+        &#x27;event_date&#x27;,
+        &quot;EVENT_DATE&quot;,
+        &#x27;value&#x27;,
+        &quot;VALUE&quot;,
+        &#x27;prev_value&#x27;,
+        &quot;PREV_VALUE&quot;
+      ) ORDER BY &quot;EVENT_DATE&quot; ASC, &quot;XORD&quot; ASC
+    ) AS &quot;WITH_PREV&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;EVENTS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;WITH_PREV&quot;, &#x27;{}&#x27;) END AS &quot;WITH_PREV&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  CASE
+    WHEN &quot;WITH_PREV&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;event_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;event_id&#x27;),
+          &#x27;event_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;event_date&#x27;),
+          &#x27;value&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;value&#x27;),
+          &#x27;prev_value&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;prev_value&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;WITH_PREV&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;WITH_PREV&quot;
+FROM CTE_1__w0</pre>
+<p>Trino:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+        OR CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE)] AS ARRAY(DATE)) IS NULL
+      )
+      OR CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+          ),
+          CARDINALITY(
+            CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE)] AS ARRAY(DATE))
+          ),
+          CARDINALITY(
+            CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+              ),
+              CARDINALITY(
+                CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE)] AS ARRAY(DATE))
+              ),
+              CARDINALITY(
+                CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE)] AS ARRAY(DATE)),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(100 AS BIGINT), CAST(110 AS BIGINT), CAST(105 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(event_id BIGINT, event_date DATE, value BIGINT)))
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_PREV__w0 AS (
+  SELECT
+    t.event_id AS &quot;event_id&quot;,
+    t.event_date AS &quot;event_date&quot;,
+    t.value AS &quot;value&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;EVENTS&quot;) WITH ORDINALITY AS t(event_id, event_date, value, xord)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+      t2.&quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+      t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;event_id&quot; AS &quot;EVENT_ID&quot;,
+        &quot;event_date&quot; AS &quot;EVENT_DATE&quot;,
+        &quot;value&quot; AS &quot;VALUE&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_WITH_PREV__w0
+    ) AS t2
+  ), step_event_date__w1 AS (
+    SELECT
+      CAST(&quot;EVENT_DATE&quot; AS DATE) AS &quot;EVENT_DATE&quot;,
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_prev_value__w1 AS (
+    SELECT
+      LAG(&quot;VALUE&quot;, CAST(1 AS BIGINT)) OVER (ORDER BY &quot;EVENT_DATE&quot; ASC, &quot;XORD&quot; ASC) AS &quot;PREV_VALUE&quot;,
+      &quot;EVENT_DATE&quot;,
+      &quot;EVENT_ID&quot;,
+      &quot;VALUE&quot;,
+      &quot;XORD&quot;
+    FROM step_event_date__w1
+  )
+  SELECT
+    &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+    &quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;PREV_VALUE&quot; AS &quot;PREV_VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_prev_value__w1
+  ORDER BY
+    &quot;EVENT_DATE&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;EVENT_ID&quot;, &quot;EVENT_DATE&quot;, &quot;VALUE&quot;, &quot;PREV_VALUE&quot;) AS ROW(event_id BIGINT, event_date DATE, value BIGINT, prev_value BIGINT)) ORDER BY &quot;EVENT_DATE&quot; ASC, &quot;XORD&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;WITH_PREV&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE WHEN s.&quot;EVENTS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;WITH_PREV&quot;, ARRAY[]) END AS &quot;WITH_PREV&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;WITH_PREV&quot; AS &quot;WITH_PREV&quot;
+FROM CTE_1__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32))
+          ] AS Array(Nullable(Date32))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(100 AS Nullable(Int64)),
+            CAST(110 AS Nullable(Int64)),
+            CAST(105 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32))
+                ] AS Array(Nullable(Date32)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(100 AS Nullable(Int64)),
+                  CAST(110 AS Nullable(Int64)),
+                  CAST(105 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64))))) AS Array(
+      Nullable(Tuple(event_id Nullable(Int64), event_date Nullable(Date32), value Nullable(Int64)))
+    )) AS &quot;EVENTS&quot;
+), CTE_SOURCE_WITH_PREV__w0 AS (
+  SELECT
+    st.&quot;event_id&quot; AS &quot;event_id&quot;,
+    st.&quot;event_date&quot; AS &quot;event_date&quot;,
+    st.&quot;value&quot; AS &quot;value&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_events__w0.&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64))))) AS Array(
+      Nullable(Tuple(event_id Nullable(Int64), event_date Nullable(Date32), value Nullable(Int64)))
+    ))
+    ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64))))) AS Array(
+      Nullable(Tuple(event_id Nullable(Int64), event_date Nullable(Date32), value Nullable(Int64)))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64))))) AS Array(
+          Nullable(Tuple(event_id Nullable(Int64), event_date Nullable(Date32), value Nullable(Int64)))
+        ))
+        ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64))))) AS Array(
+          Nullable(Tuple(event_id Nullable(Int64), event_date Nullable(Date32), value Nullable(Int64)))
+        ))
+      END
+    ) AS ordinality
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS (
+    SELECT
+      t2.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+      t2.&quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+      t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;event_id&quot; AS &quot;EVENT_ID&quot;,
+        &quot;event_date&quot; AS &quot;EVENT_DATE&quot;,
+        &quot;value&quot; AS &quot;VALUE&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_WITH_PREV__w0
+    ) AS t2
+  ), step_event_date__w1 AS (
+    SELECT
+      CAST(keys_source_import__w1.&quot;EVENT_DATE&quot; AS Nullable(Date32)) AS &quot;EVENT_DATE&quot;,
+      CAST(keys_source_import__w1.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;,
+      CAST(keys_source_import__w1.&quot;VALUE&quot; AS Nullable(Int64)) AS &quot;VALUE&quot;,
+      CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_prev_value__w1 AS (
+    SELECT
+      lagInFrame(&quot;VALUE&quot;, 1) OVER (
+        ORDER BY &quot;EVENT_DATE&quot; ASC, &quot;XORD&quot; ASC
+        ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+      ) AS &quot;PREV_VALUE&quot;,
+      &quot;EVENT_DATE&quot;,
+      &quot;EVENT_ID&quot;,
+      &quot;VALUE&quot;,
+      &quot;XORD&quot;
+    FROM step_event_date__w1
+  )
+  SELECT
+    &quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;,
+    &quot;EVENT_DATE&quot; AS &quot;EVENT_DATE&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;PREV_VALUE&quot; AS &quot;PREV_VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;
+  FROM step_prev_value__w1
+  ORDER BY
+    &quot;EVENT_DATE&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(
+              &quot;EVENT_ID&quot; AS &quot;event_id&quot;,
+              &quot;EVENT_DATE&quot; AS &quot;event_date&quot;,
+              &quot;VALUE&quot; AS &quot;value&quot;,
+              &quot;PREV_VALUE&quot; AS &quot;prev_value&quot;
+            ),
+            isNull(&quot;EVENT_DATE&quot;),
+            &quot;EVENT_DATE&quot;,
+            isNull(&quot;XORD&quot;),
+            &quot;XORD&quot;
+          )
+        )
+      )
+    ) AS &quot;WITH_PREV&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;WITH_PREV&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            event_id Nullable(Int64),
+            event_date Nullable(Date32),
+            value Nullable(Int64),
+            prev_value Nullable(Int64)
+          ))
+        )),
+        CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Int64), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            event_id Nullable(Int64),
+            event_date Nullable(Date32),
+            value Nullable(Int64),
+            prev_value Nullable(Int64)
+          ))
+        ))
+      )
+    END AS &quot;WITH_PREV&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;EVENTS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;WITH_PREV&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;WITH_PREV&quot; AS &quot;WITH_PREV&quot;
+FROM CTE_1__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_events__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;event_id&#x27;),
+      array_to_structs(
+        make_array(cast(&#x27;2024-01-01&#x27; as date), cast(&#x27;2024-01-05&#x27; as date), cast(&#x27;2024-01-10&#x27; as date)),
+        &#x27;event_date&#x27;
+      ),
+      array_to_structs(make_array(cast(100 as bigint), cast(110 as bigint), cast(105 as bigint)), &#x27;value&#x27;)
+    ) as &quot;events&quot;
+), cte_source_with_prev__w0 as (
+  select
+    &quot;st&quot;[&#x27;event_id&#x27;] as &quot;event_id&quot;,
+    &quot;st&quot;[&#x27;event_date&#x27;] as &quot;event_date&quot;,
+    &quot;st&quot;[&#x27;value&#x27;] as &quot;value&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys.&quot;events&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;events&quot;) ignore nulls as &quot;events&quot;
+      from step_events__w0
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w1 as (
+  select
+    t2.&quot;event_id&quot; as &quot;event_id&quot;,
+    t2.&quot;event_date&quot; as &quot;event_date&quot;,
+    t2.&quot;value&quot; as &quot;value&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;event_id&quot;,
+      &quot;event_date&quot;,
+      &quot;value&quot;,
+      &quot;xord&quot;
+    from cte_source_with_prev__w0
+  ) as t2
+), step_event_date__w1 as (
+  select
+    cast(&quot;event_date&quot; as date) as &quot;event_date&quot;,
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+    cast(&quot;value&quot; as bigint) as &quot;value&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), step_prev_value__w1 as (
+  select
+    cast(lag(&quot;value&quot;, cast(1 as bigint)) over (order by &quot;event_date&quot; asc, &quot;xord&quot; asc) as bigint) as &quot;prev_value&quot;,
+    &quot;event_date&quot;,
+    &quot;event_id&quot;,
+    &quot;value&quot;,
+    &quot;xord&quot;
+  from step_event_date__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;event_id&quot; as &quot;event_id&quot;,
+    &quot;event_date&quot; as &quot;event_date&quot;,
+    &quot;value&quot; as &quot;value&quot;,
+    &quot;prev_value&quot; as &quot;prev_value&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_prev_value__w1
+  order by
+    &quot;event_date&quot; asc
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;event_date&quot;,
+              &#x27;k1_0&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(
+                &#x27;event_id&#x27;,
+                &quot;event_id&quot;,
+                &#x27;event_date&#x27;,
+                &quot;event_date&quot;,
+                &#x27;value&#x27;,
+                &quot;value&quot;,
+                &#x27;prev_value&#x27;,
+                &quot;prev_value&quot;
+              )
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;with_prev&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;events&quot; is null
+      then null
+      else coalesce(
+        p.&quot;with_prev&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;event_id&#x27;,
+              cast(null as bigint),
+              &#x27;event_date&#x27;,
+              cast(null as date),
+              &#x27;value&#x27;,
+              cast(null as bigint),
+              &#x27;prev_value&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;with_prev&quot;
+  from step_events__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+)
+select
+  &quot;with_prev&quot; as &quot;with_prev&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_sql_inequality_join"><h2>help_sql_inequality_join</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/self_join.slt#003.help_sql_inequality_join</code>; tags: inequality_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    intervals := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT) AS interval_id,
+        ARRAY(DATE &#x27;2024-01-01&#x27;, DATE &#x27;2024-01-10&#x27;, DATE &#x27;2024-02-01&#x27;) AS start_date,
+        ARRAY(DATE &#x27;2024-01-15&#x27;, DATE &#x27;2024-01-20&#x27;, DATE &#x27;2024-02-10&#x27;) AS end_date
+    ),
+    ref_date := DATE &#x27;2024-01-12&#x27;,
+    active := CARRY(ref_date AS ref_date INTO intervals).TRANSFORM(
+        RETURN
+            interval_id,
+            start_date,
+            end_date,
+            ref_date
+        WHERE start_date &lt;= ref_date AND end_date &gt;= ref_date
+    )
+RETURN
+    active
+;</pre>
+<h3>Expected result</h3><table><tr><th>ACTIVE <span class=muted>Q</span></th></tr><tr><td>[{interval_id: 1, start_date: 2024-01-01, end_date: 2024-01-15, ref_date: 2024-01-12}, {interval_id: 2, start_date: 2024-01-10, end_date: 2024-01-20, ref_date: 2024-01-12}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_2g9n1f__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      CASE
+        WHEN (
+          CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+          OR CAST([
+            CAST(&#x27;2024-01-01&#x27; AS DATE),
+            CAST(&#x27;2024-01-10&#x27; AS DATE),
+            CAST(&#x27;2024-02-01&#x27; AS DATE)
+          ] AS DATE[]) IS NULL
+        )
+        OR CAST([
+          CAST(&#x27;2024-01-15&#x27; AS DATE),
+          CAST(&#x27;2024-01-20&#x27; AS DATE),
+          CAST(&#x27;2024-02-10&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+        THEN NULL
+        ELSE CAST(LIST_TRANSFORM(
+          GENERATE_SERIES(
+            1,
+            GREATEST(
+              ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])),
+              ARRAY_LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-01&#x27; AS DATE),
+                  CAST(&#x27;2024-01-10&#x27; AS DATE),
+                  CAST(&#x27;2024-02-01&#x27; AS DATE)
+                ] AS DATE[])
+              ),
+              ARRAY_LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-15&#x27; AS DATE),
+                  CAST(&#x27;2024-01-20&#x27; AS DATE),
+                  CAST(&#x27;2024-02-10&#x27; AS DATE)
+                ] AS DATE[])
+              )
+            )
+          ),
+          LAMBDA _fm_i : ROW(
+            LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i),
+            LIST_ELEMENT(
+              CAST([
+                CAST(&#x27;2024-01-01&#x27; AS DATE),
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[]),
+              _fm_i
+            ),
+            LIST_ELEMENT(
+              CAST([
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-02-10&#x27; AS DATE)
+              ] AS DATE[]),
+              _fm_i
+            )
+          )
+        ) AS STRUCT(&quot;interval_id&quot; BIGINT, &quot;start_date&quot; DATE, &quot;end_date&quot; DATE)[])
+      END,
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;ref_date&quot; := CAST(&#x27;2024-01-12&#x27; AS DATE))
+    ) AS STRUCT(&quot;interval_id&quot; BIGINT, &quot;start_date&quot; DATE, &quot;end_date&quot; DATE, &quot;ref_date&quot; DATE)[]) AS &quot;UNNAMED_FEATURE_2G9N1F&quot;
+), CTE_1__w0 AS (
+  SELECT
+    LIST_FILTER(
+      &quot;UNNAMED_FEATURE_2G9N1F&quot;,
+      LAMBDA _fm_t : (
+        CAST(_fm_t.&quot;start_date&quot; AS DATE) &lt;= CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+        AND CAST(_fm_t.&quot;end_date&quot; AS DATE) &gt;= CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+      )
+    ) AS &quot;ACTIVE&quot;
+  FROM step_unnamed_feature_2g9n1f__w0 AS s
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_2g9n1f__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;2024-01-01&#x27; AS DATE),
+          CAST(&#x27;2024-01-10&#x27; AS DATE),
+          CAST(&#x27;2024-02-01&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;2024-01-15&#x27; AS DATE),
+          CAST(&#x27;2024-01-20&#x27; AS DATE),
+          CAST(&#x27;2024-02-10&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+        THEN NULL
+        ELSE CAST(ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;interval_id&#x27;,
+            (
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+            )[i],
+            &#x27;start_date&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-01&#x27; AS DATE),
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[])
+            )[i],
+            &#x27;end_date&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-02-10&#x27; AS DATE)
+              ] AS DATE[])
+            )[i]
+          )
+        FROM GENERATE_SERIES(
+          1,
+          GREATEST(
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;2024-01-01&#x27; AS DATE),
+                  CAST(&#x27;2024-01-10&#x27; AS DATE),
+                  CAST(&#x27;2024-02-01&#x27; AS DATE)
+                ] AS DATE[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;2024-01-15&#x27; AS DATE),
+                  CAST(&#x27;2024-01-20&#x27; AS DATE),
+                  CAST(&#x27;2024-02-10&#x27; AS DATE)
+                ] AS DATE[]),
+                1
+              ),
+              0
+            )
+          )
+        ) AS _fm_g(i)
+        ORDER BY
+          i) AS JSONB[])
+      END IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;interval_id&#x27;,
+          _fm_x -&gt; &#x27;interval_id&#x27;,
+          &#x27;start_date&#x27;,
+          _fm_x -&gt; &#x27;start_date&#x27;,
+          &#x27;end_date&#x27;,
+          _fm_x -&gt; &#x27;end_date&#x27;,
+          &#x27;ref_date&#x27;,
+          CAST(&#x27;2024-01-12&#x27; AS DATE)
+        )
+      FROM UNNEST(CASE
+        WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;2024-01-01&#x27; AS DATE),
+          CAST(&#x27;2024-01-10&#x27; AS DATE),
+          CAST(&#x27;2024-02-01&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;2024-01-15&#x27; AS DATE),
+          CAST(&#x27;2024-01-20&#x27; AS DATE),
+          CAST(&#x27;2024-02-10&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+        THEN NULL
+        ELSE CAST(ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;interval_id&#x27;,
+            (
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+            )[i],
+            &#x27;start_date&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-01&#x27; AS DATE),
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[])
+            )[i],
+            &#x27;end_date&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-02-10&#x27; AS DATE)
+              ] AS DATE[])
+            )[i]
+          )
+        FROM GENERATE_SERIES(
+          1,
+          GREATEST(
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;2024-01-01&#x27; AS DATE),
+                  CAST(&#x27;2024-01-10&#x27; AS DATE),
+                  CAST(&#x27;2024-02-01&#x27; AS DATE)
+                ] AS DATE[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;2024-01-15&#x27; AS DATE),
+                  CAST(&#x27;2024-01-20&#x27; AS DATE),
+                  CAST(&#x27;2024-02-10&#x27; AS DATE)
+                ] AS DATE[]),
+                1
+              ),
+              0
+            )
+          )
+        ) AS _fm_g(i)
+        ORDER BY
+          i) AS JSONB[])
+      END) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_2G9N1F&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2G9N1F&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;interval_id&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;interval_id&#x27; AS BIGINT) AS BIGINT),
+          &#x27;start_date&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;start_date&#x27; AS DATE) AS DATE),
+          &#x27;end_date&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;end_date&#x27; AS DATE) AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE) AS DATE)
+        )
+      FROM UNNEST(&quot;UNNAMED_FEATURE_2G9N1F&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;start_date&#x27; AS DATE) AS DATE) &lt;= CAST(CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE) AS DATE)
+          AND CAST(CAST(_fm_t -&gt;&gt; &#x27;end_date&#x27; AS DATE) AS DATE) &gt;= CAST(CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE) AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;ACTIVE&quot;
+  FROM step_unnamed_feature_2g9n1f__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;ACTIVE&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;interval_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;interval_id&#x27;),
+          &#x27;start_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;start_date&#x27;),
+          &#x27;end_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;end_date&#x27;),
+          &#x27;ref_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;ref_date&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ACTIVE&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ACTIVE&quot;
+FROM CTE_1__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_2g9n1f__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      CASE
+        WHEN (
+          CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+          OR CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE)) IS NULL
+        )
+        OR CAST(ARRAY[CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-02-10&#x27; AS DATE)] AS ARRAY(DATE)) IS NULL
+        THEN NULL
+        ELSE CAST(IF(
+          GREATEST(
+            CARDINALITY(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+            ),
+            CARDINALITY(
+              CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE))
+            ),
+            CARDINALITY(
+              CAST(ARRAY[CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-02-10&#x27; AS DATE)] AS ARRAY(DATE))
+            )
+          ) &lt; 1,
+          ARRAY[],
+          TRANSFORM(
+            SEQUENCE(
+              1,
+              GREATEST(
+                CARDINALITY(
+                  CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+                ),
+                CARDINALITY(
+                  CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE))
+                ),
+                CARDINALITY(
+                  CAST(ARRAY[CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-02-10&#x27; AS DATE)] AS ARRAY(DATE))
+                )
+              )
+            ),
+            _fm_i -&gt; ROW(
+              ELEMENT_AT(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+                _fm_i
+              ),
+              ELEMENT_AT(
+                CAST(ARRAY[CAST(&#x27;2024-01-01&#x27; AS DATE), CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE)),
+                _fm_i
+              ),
+              ELEMENT_AT(
+                CAST(ARRAY[CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-02-10&#x27; AS DATE)] AS ARRAY(DATE)),
+                _fm_i
+              )
+            )
+          )
+        ) AS ARRAY(ROW(interval_id BIGINT, start_date DATE, end_date DATE)))
+      END,
+      _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], _fm_x[3], CAST(&#x27;2024-01-12&#x27; AS DATE))
+    ) AS ARRAY(ROW(interval_id BIGINT, start_date DATE, end_date DATE, ref_date DATE))) AS &quot;UNNAMED_FEATURE_2G9N1F&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2G9N1F&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_2G9N1F&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.start_date AS DATE) &lt;= CAST(_fm_t.ref_date AS DATE)
+            AND CAST(_fm_t.end_date AS DATE) &gt;= CAST(_fm_t.ref_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.interval_id AS BIGINT),
+          CAST(_fm_t.start_date AS DATE),
+          CAST(_fm_t.end_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(interval_id BIGINT, start_date DATE, end_date DATE, ref_date DATE))
+      )
+    END AS &quot;ACTIVE&quot;
+  FROM step_unnamed_feature_2g9n1f__w0 AS s
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM CTE_1__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_2g9n1f__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_x -&gt; tuple(
+        tupleElement(_fm_x, 1),
+        tupleElement(_fm_x, 2),
+        tupleElement(_fm_x, 3),
+        CAST(&#x27;2024-01-12&#x27; AS Nullable(Date32))
+      ),
+      CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(
+            CAST([
+              CAST(1 AS Nullable(Int64)),
+              CAST(2 AS Nullable(Int64)),
+              CAST(3 AS Nullable(Int64))
+            ] AS Array(Nullable(Int64))),
+            _fm_i
+          ),
+          arrayElementOrNull(
+            CAST([
+              CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+              CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+              CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+            ] AS Array(Nullable(Date32))),
+            _fm_i
+          ),
+          arrayElementOrNull(
+            CAST([
+              CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+              CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+              CAST(&#x27;2024-02-10&#x27; AS Nullable(Date32))
+            ] AS Array(Nullable(Date32))),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              GREATEST(
+                LENGTH(
+                  CAST([
+                    CAST(1 AS Nullable(Int64)),
+                    CAST(2 AS Nullable(Int64)),
+                    CAST(3 AS Nullable(Int64))
+                  ] AS Array(Nullable(Int64)))
+                ),
+                LENGTH(
+                  CAST([
+                    CAST(&#x27;2024-01-01&#x27; AS Nullable(Date32)),
+                    CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+                    CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+                  ] AS Array(Nullable(Date32)))
+                ),
+                LENGTH(
+                  CAST([
+                    CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+                    CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+                    CAST(&#x27;2024-02-10&#x27; AS Nullable(Date32))
+                  ] AS Array(Nullable(Date32)))
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Date32))))) AS Array(
+        Nullable(Tuple(
+          interval_id Nullable(Int64),
+          start_date Nullable(Date32),
+          end_date Nullable(Date32)
+        ))
+      ))
+    ) AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(Date32), Nullable(Date32), Nullable(Date32)))
+    )) AS Array(
+      Nullable(Tuple(
+        interval_id Nullable(Int64),
+        start_date Nullable(Date32),
+        end_date Nullable(Date32),
+        ref_date Nullable(Date32)
+      ))
+    )) AS &quot;UNNAMED_FEATURE_2G9N1F&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2G9N1F&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_2G9N1F&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.interval_id AS Nullable(Int64)),
+            CAST(_fm_t.start_date AS Nullable(Date32)),
+            CAST(_fm_t.end_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;interval_id&quot; Nullable(Int64),
+            &quot;start_date&quot; Nullable(Date32),
+            &quot;end_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.start_date AS Nullable(Date32)) &lt;= CAST(_fm_t.ref_date AS Nullable(Date32))
+              AND CAST(_fm_t.end_date AS Nullable(Date32)) &gt;= CAST(_fm_t.ref_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;UNNAMED_FEATURE_2G9N1F&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2G9N1F&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;ACTIVE&quot;
+  FROM step_unnamed_feature_2g9n1f__w0 AS s
+)
+SELECT
+  &quot;ACTIVE&quot; AS &quot;ACTIVE&quot;
+FROM CTE_1__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_2g9n1f__w0 as (
+  select
+    zip_merge(
+      zip_merge(
+        array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;interval_id&#x27;),
+        array_to_structs(
+          make_array(cast(&#x27;2024-01-01&#x27; as date), cast(&#x27;2024-01-10&#x27; as date), cast(&#x27;2024-02-01&#x27; as date)),
+          &#x27;start_date&#x27;
+        ),
+        array_to_structs(
+          make_array(cast(&#x27;2024-01-15&#x27; as date), cast(&#x27;2024-01-20&#x27; as date), cast(&#x27;2024-02-10&#x27; as date)),
+          &#x27;end_date&#x27;
+        )
+      ),
+      array_repeat(
+        named_struct(&#x27;ref_date&#x27;, cast(&#x27;2024-01-12&#x27; as date)),
+        array_length(
+          zip_merge(
+            array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;interval_id&#x27;),
+            array_to_structs(
+              make_array(cast(&#x27;2024-01-01&#x27; as date), cast(&#x27;2024-01-10&#x27; as date), cast(&#x27;2024-02-01&#x27; as date)),
+              &#x27;start_date&#x27;
+            ),
+            array_to_structs(
+              make_array(cast(&#x27;2024-01-15&#x27; as date), cast(&#x27;2024-01-20&#x27; as date), cast(&#x27;2024-02-10&#x27; as date)),
+              &#x27;end_date&#x27;
+            )
+          ),
+          1
+        )
+      )
+    ) as &quot;unnamed_feature_2g9n1f&quot;
+), cte_1__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_2g9n1f&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_2g9n1f&quot;,
+          (_fm_t) -&gt; (
+            cast(_fm_t[&#x27;start_date&#x27;] as date) &lt;= cast(_fm_t[&#x27;ref_date&#x27;] as date)
+            and cast(_fm_t[&#x27;end_date&#x27;] as date) &gt;= cast(_fm_t[&#x27;ref_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;interval_id&#x27;,
+          cast(_fm_t[&#x27;interval_id&#x27;] as bigint),
+          &#x27;start_date&#x27;,
+          cast(_fm_t[&#x27;start_date&#x27;] as date),
+          &#x27;end_date&#x27;,
+          cast(_fm_t[&#x27;end_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;active&quot;
+  from step_unnamed_feature_2g9n1f__w0 as s
+)
+select
+  &quot;active&quot; as &quot;active&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_sql_lateral_join"><h2>help_sql_lateral_join</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/self_join.slt#004.help_sql_lateral_join</code>; tags: lateral_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    products := ZIP(
+        ARRAY(10::BIGINT, 11::BIGINT, 12::BIGINT) AS product_id,
+        ARRAY(80e0, 150e0, 300e0) AS price
+    ),
+    min_p := 100e0,
+    qualifying := products.CARRY(min_p AS min_price).TRANSFORM(
+        RETURN
+            product_id,
+            price
+        WHERE price &gt;=.2 min_price
+    )
+RETURN
+    qualifying
+;</pre>
+<h3>Expected result</h3><table><tr><th>QUALIFYING <span class=muted>Q</span></th></tr><tr><td>[{product_id: 11, price: 150.0}, {product_id: 12, price: 300.0}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_rg32pd__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      CASE
+        WHEN CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST([CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS DOUBLE[]) IS NULL
+        THEN NULL
+        ELSE CAST(LIST_TRANSFORM(
+          GENERATE_SERIES(
+            1,
+            GREATEST(
+              ARRAY_LENGTH(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])),
+              ARRAY_LENGTH(
+                CAST([CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS DOUBLE[])
+              )
+            )
+          ),
+          LAMBDA _fm_i : ROW(
+            LIST_ELEMENT(
+              CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]),
+              _fm_i
+            ),
+            LIST_ELEMENT(
+              CAST([CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS DOUBLE[]),
+              _fm_i
+            )
+          )
+        ) AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DOUBLE)[])
+      END,
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;min_price&quot; := CAST(&#x27;100.0&#x27; AS DOUBLE))
+    ) AS STRUCT(&quot;product_id&quot; BIGINT, &quot;price&quot; DOUBLE, &quot;min_price&quot; DOUBLE)[]) AS &quot;UNNAMED_FEATURE_RG32PD&quot;
+), CTE_1__w0 AS (
+  SELECT
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_RG32PD&quot;,
+        LAMBDA _fm_t : CASE
+          WHEN TRY_CAST(CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+          END AS DECIMAL(38, 2)) IS NULL
+          OR TRY_CAST(CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;min_price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;min_price&quot; AS DOUBLE)
+          END AS DECIMAL(38, 2)) IS NULL
+          THEN CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+          END &gt;= CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;min_price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;min_price&quot; AS DOUBLE)
+          END
+          ELSE TRY_CAST(CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+          END AS DECIMAL(38, 2)) &gt;= TRY_CAST(CASE
+            WHEN NOT ISFINITE(CAST(_fm_t.&quot;min_price&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.&quot;min_price&quot; AS DOUBLE)
+          END AS DECIMAL(38, 2))
+        END
+      ),
+      LAMBDA _fm_t : {&#x27;product_id&#x27;: CAST(_fm_t.&quot;product_id&quot; AS BIGINT), &#x27;price&#x27;: CASE
+        WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+        THEN ERROR(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+      END}
+    ) AS &quot;QUALIFYING&quot;
+  FROM step_unnamed_feature_rg32pd__w0 AS s
+)
+SELECT
+  &quot;QUALIFYING&quot; AS &quot;QUALIFYING&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_rg32pd__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+        ] AS DOUBLE PRECISION[]) IS NULL
+        THEN NULL
+        ELSE CAST(ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;product_id&#x27;,
+            (
+              CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])
+            )[i],
+            &#x27;price&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+              ] AS DOUBLE PRECISION[])
+            )[i]
+          )
+        FROM GENERATE_SERIES(
+          1,
+          GREATEST(
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+                ] AS DOUBLE PRECISION[]),
+                1
+              ),
+              0
+            )
+          )
+        ) AS _fm_g(i)
+        ORDER BY
+          i) AS JSONB[])
+      END IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          _fm_x -&gt; &#x27;product_id&#x27;,
+          &#x27;price&#x27;,
+          _fm_x -&gt; &#x27;price&#x27;,
+          &#x27;min_price&#x27;,
+          CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION)
+        )
+      FROM UNNEST(CASE
+        WHEN CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]) IS NULL
+        OR CAST(ARRAY[
+          CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+        ] AS DOUBLE PRECISION[]) IS NULL
+        THEN NULL
+        ELSE CAST(ARRAY(SELECT
+          JSONB_BUILD_OBJECT(
+            &#x27;product_id&#x27;,
+            (
+              CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[])
+            )[i],
+            &#x27;price&#x27;,
+            (
+              CAST(ARRAY[
+                CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+              ] AS DOUBLE PRECISION[])
+            )[i]
+          )
+        FROM GENERATE_SERIES(
+          1,
+          GREATEST(
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            ),
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[
+                  CAST(&#x27;80.0&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;150.0&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;300.0&#x27; AS DOUBLE PRECISION)
+                ] AS DOUBLE PRECISION[]),
+                1
+              ),
+              0
+            )
+          )
+        ) AS _fm_g(i)
+        ORDER BY
+          i) AS JSONB[])
+      END) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_RG32PD&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG32PD&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;product_id&#x27; AS BIGINT) AS BIGINT),
+          &#x27;price&#x27;,
+          CASE
+            WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+            ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+          END
+        )
+      FROM UNNEST(&quot;UNNAMED_FEATURE_RG32PD&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        CASE
+          WHEN CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END IS NULL
+          OR CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END IS NULL
+          THEN CASE
+            WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+            ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+          END &gt;= CASE
+            WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+            ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+          END
+          ELSE CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END &gt;= CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(CAST(_fm_t -&gt;&gt; &#x27;min_price&#x27; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END
+        END
+      ORDER BY
+        _fm_o)
+    END AS &quot;QUALIFYING&quot;
+  FROM step_unnamed_feature_rg32pd__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;QUALIFYING&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;product_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;product_id&#x27;),
+          &#x27;price&#x27;,
+          CASE
+            WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(_fm_j0, &#x27;price&#x27;)) = &#x27;number&#x27;
+            AND NOT CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;price&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+            THEN CAST(CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;price&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+            ELSE JSONB_EXTRACT_PATH(_fm_j0, &#x27;price&#x27;)
+          END
+        )
+      END
+    FROM UNNEST(&quot;QUALIFYING&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;QUALIFYING&quot;
+FROM CTE_1__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_rg32pd__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      CASE
+        WHEN CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+        OR CAST(ARRAY[CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE)) IS NULL
+        THEN NULL
+        ELSE CAST(IF(
+          GREATEST(
+            CARDINALITY(
+              CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))
+            ),
+            CARDINALITY(
+              CAST(ARRAY[CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE))
+            )
+          ) &lt; 1,
+          ARRAY[],
+          TRANSFORM(
+            SEQUENCE(
+              1,
+              GREATEST(
+                CARDINALITY(
+                  CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT))
+                ),
+                CARDINALITY(
+                  CAST(ARRAY[CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE))
+                )
+              )
+            ),
+            _fm_i -&gt; ROW(
+              ELEMENT_AT(
+                CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT), CAST(12 AS BIGINT)] AS ARRAY(BIGINT)),
+                _fm_i
+              ),
+              ELEMENT_AT(
+                CAST(ARRAY[CAST(&#x27;80.0&#x27; AS DOUBLE), CAST(&#x27;150.0&#x27; AS DOUBLE), CAST(&#x27;300.0&#x27; AS DOUBLE)] AS ARRAY(DOUBLE)),
+                _fm_i
+              )
+            )
+          )
+        ) AS ARRAY(ROW(product_id BIGINT, price DOUBLE)))
+      END,
+      _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], CAST(&#x27;100.0&#x27; AS DOUBLE))
+    ) AS ARRAY(ROW(product_id BIGINT, price DOUBLE, min_price DOUBLE))) AS &quot;UNNAMED_FEATURE_RG32PD&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG32PD&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_RG32PD&quot;,
+          _fm_t -&gt; CASE
+            WHEN TRY_CAST(CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.price AS DOUBLE)
+            END AS DECIMAL(38, 2)) IS NULL
+            OR TRY_CAST(CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.min_price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.min_price AS DOUBLE)
+            END AS DECIMAL(38, 2)) IS NULL
+            THEN CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.price AS DOUBLE)
+            END &gt;= CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.min_price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.min_price AS DOUBLE)
+            END
+            ELSE TRY_CAST(CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.price AS DOUBLE)
+            END AS DECIMAL(38, 2)) &gt;= TRY_CAST(CASE
+              WHEN NOT IS_FINITE(CAST(_fm_t.min_price AS DOUBLE))
+              THEN FAIL(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              )
+              ELSE CAST(_fm_t.min_price AS DOUBLE)
+            END AS DECIMAL(38, 2))
+          END
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.product_id AS BIGINT),
+          CASE
+            WHEN NOT IS_FINITE(CAST(_fm_t.price AS DOUBLE))
+            THEN FAIL(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(_fm_t.price AS DOUBLE)
+          END
+        ) AS ROW(product_id BIGINT, price DOUBLE))
+      )
+    END AS &quot;QUALIFYING&quot;
+  FROM step_unnamed_feature_rg32pd__w0 AS s
+)
+SELECT
+  &quot;QUALIFYING&quot; AS &quot;QUALIFYING&quot;
+FROM CTE_1__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_rg32pd__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_x -&gt; tuple(tupleElement(_fm_x, 1), tupleElement(_fm_x, 2), CAST(&#x27;100.0&#x27; AS Nullable(Float64))),
+      CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(
+            CAST([
+              CAST(10 AS Nullable(Int64)),
+              CAST(11 AS Nullable(Int64)),
+              CAST(12 AS Nullable(Int64))
+            ] AS Array(Nullable(Int64))),
+            _fm_i
+          ),
+          arrayElementOrNull(
+            CAST([
+              CAST(&#x27;80.0&#x27; AS Nullable(Float64)),
+              CAST(&#x27;150.0&#x27; AS Nullable(Float64)),
+              CAST(&#x27;300.0&#x27; AS Nullable(Float64))
+            ] AS Array(Nullable(Float64))),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              GREATEST(
+                LENGTH(
+                  CAST([
+                    CAST(10 AS Nullable(Int64)),
+                    CAST(11 AS Nullable(Int64)),
+                    CAST(12 AS Nullable(Int64))
+                  ] AS Array(Nullable(Int64)))
+                ),
+                LENGTH(
+                  CAST([
+                    CAST(&#x27;80.0&#x27; AS Nullable(Float64)),
+                    CAST(&#x27;150.0&#x27; AS Nullable(Float64)),
+                    CAST(&#x27;300.0&#x27; AS Nullable(Float64))
+                  ] AS Array(Nullable(Float64)))
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64))))) AS Array(Nullable(Tuple(product_id Nullable(Int64), price Nullable(Float64)))))
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Float64), Nullable(Float64))))) AS Array(
+      Nullable(Tuple(product_id Nullable(Int64), price Nullable(Float64), min_price Nullable(Float64)))
+    )) AS &quot;UNNAMED_FEATURE_RG32PD&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_RG32PD&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_RG32PD&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(
+            tuple(
+              CAST(_fm_t.product_id AS Nullable(Int64)),
+              tupleElement(
+                (
+                  throwIf(
+                    COALESCE(NOT isFinite(CAST(_fm_t.price AS Nullable(Float64))), FALSE),
+                    &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                  ),
+                  CAST(_fm_t.price AS Nullable(Float64))
+                ),
+                2
+              )
+            ),
+            concat(
+              &#x27;Tuple(&#x27;,
+              &#x27;`product_id` &#x27;,
+              toTypeName(CAST(_fm_t.product_id AS Nullable(Int64))),
+              &#x27;, `price` &#x27;,
+              toTypeName(
+                tupleElement(
+                  (
+                    throwIf(
+                      COALESCE(NOT isFinite(CAST(_fm_t.price AS Nullable(Float64))), FALSE),
+                      &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                    ),
+                    CAST(_fm_t.price AS Nullable(Float64))
+                  ),
+                  2
+                )
+              ),
+              &#x27;)&#x27;
+            )
+          ),
+          arrayFilter(
+            _fm_t -&gt; CASE
+              WHEN toDecimal128OrNull(
+                toString(
+                  tupleElement(
+                    (
+                      throwIf(
+                        COALESCE(NOT isFinite(CAST(_fm_t.price AS Nullable(Float64))), FALSE),
+                        &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                      ),
+                      CAST(_fm_t.price AS Nullable(Float64))
+                    ),
+                    2
+                  )
+                ),
+                2
+              ) IS NULL
+              OR toDecimal128OrNull(
+                toString(
+                  tupleElement(
+                    (
+                      throwIf(
+                        COALESCE(NOT isFinite(CAST(_fm_t.min_price AS Nullable(Float64))), FALSE),
+                        &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+                      ),
+                      CAST(_fm_t.min_price AS Nullable(Float64))
+                    ),
+                    2
+                  )
+                ),
+                2
+              ) IS NULL
+              THEN tupleElement(
+                (
+                  throwIf(
+                    COALESCE(NOT isFinite(CAST(_fm_t.price AS Nullable(Float64))), FALSE),
+                    &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                  ),
+                  CAST(_fm_t.price AS Nullable(Float64))
+                ),
+                2
+              ) &gt;= tupleElement(
+                (
+                  throwIf(
+                    COALESCE(NOT isFinite(CAST(_fm_t.min_price AS Nullable(Float64))), FALSE),
+                    &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+                  ),
+                  CAST(_fm_t.min_price AS Nullable(Float64))
+                ),
+                2
+              )
+              ELSE toDecimal128OrNull(
+                toString(
+                  ROUND(
+                    tupleElement(
+                      (
+                        throwIf(
+                          COALESCE(NOT isFinite(CAST(_fm_t.price AS Nullable(Float64))), FALSE),
+                          &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                        ),
+                        CAST(_fm_t.price AS Nullable(Float64))
+                      ),
+                      2
+                    ),
+                    2
+                  )
+                ),
+                2
+              ) &gt;= toDecimal128OrNull(
+                toString(
+                  ROUND(
+                    tupleElement(
+                      (
+                        throwIf(
+                          COALESCE(NOT isFinite(CAST(_fm_t.min_price AS Nullable(Float64))), FALSE),
+                          &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+                        ),
+                        CAST(_fm_t.min_price AS Nullable(Float64))
+                      ),
+                      2
+                    ),
+                    2
+                  )
+                ),
+                2
+              )
+            END,
+            CAST(
+              &quot;UNNAMED_FEATURE_RG32PD&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_RG32PD&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;QUALIFYING&quot;
+  FROM step_unnamed_feature_rg32pd__w0 AS s
+)
+SELECT
+  &quot;QUALIFYING&quot; AS &quot;QUALIFYING&quot;
+FROM CTE_1__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_rg32pd__w0 as (
+  select
+    zip_merge(
+      zip_merge(
+        array_to_structs(
+          make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint)),
+          &#x27;product_id&#x27;
+        ),
+        array_to_structs(
+          make_array(cast(&#x27;80.0&#x27; as double), cast(&#x27;150.0&#x27; as double), cast(&#x27;300.0&#x27; as double)),
+          &#x27;price&#x27;
+        )
+      ),
+      array_repeat(
+        named_struct(&#x27;min_price&#x27;, cast(&#x27;100.0&#x27; as double)),
+        array_length(
+          zip_merge(
+            array_to_structs(
+              make_array(cast(10 as bigint), cast(11 as bigint), cast(12 as bigint)),
+              &#x27;product_id&#x27;
+            ),
+            array_to_structs(
+              make_array(cast(&#x27;80.0&#x27; as double), cast(&#x27;150.0&#x27; as double), cast(&#x27;300.0&#x27; as double)),
+              &#x27;price&#x27;
+            )
+          ),
+          1
+        )
+      )
+    ) as &quot;unnamed_feature_rg32pd&quot;
+), cte_1__w0 as (
+  select
+    case
+      when &quot;unnamed_feature_rg32pd&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_rg32pd&quot;,
+          (_fm_t) -&gt; case
+            when try_cast(case
+              when isnan(cast(_fm_t[&#x27;price&#x27;] as double)) or isinf(cast(_fm_t[&#x27;price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;price&#x27;] as double)
+            end as decimal(38, 2)) is null
+            or try_cast(case
+              when isnan(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              or isinf(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;min_price&#x27;] as double)
+            end as decimal(38, 2)) is null
+            then case
+              when isnan(cast(_fm_t[&#x27;price&#x27;] as double)) or isinf(cast(_fm_t[&#x27;price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;price&#x27;] as double)
+            end &gt;= case
+              when isnan(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              or isinf(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;min_price&#x27;] as double)
+            end
+            else try_cast(case
+              when isnan(cast(_fm_t[&#x27;price&#x27;] as double)) or isinf(cast(_fm_t[&#x27;price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;price&#x27;] as double)
+            end as decimal(38, 2)) &gt;= try_cast(case
+              when isnan(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              or isinf(cast(_fm_t[&#x27;min_price&#x27;] as double))
+              then cast(featuremesh_raise(
+                &#x27;NON-FINITE-RESULT at runtime when computing the feature MIN_PRICE. Please check your data or adapt the definition.&#x27;
+              ) as double)
+              else cast(_fm_t[&#x27;min_price&#x27;] as double)
+            end as decimal(38, 2))
+          end
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;product_id&#x27;,
+          cast(_fm_t[&#x27;product_id&#x27;] as bigint),
+          &#x27;price&#x27;,
+          case
+            when isnan(cast(_fm_t[&#x27;price&#x27;] as double)) or isinf(cast(_fm_t[&#x27;price&#x27;] as double))
+            then cast(featuremesh_raise(
+              &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+            ) as double)
+            else cast(_fm_t[&#x27;price&#x27;] as double)
+          end
+        )
+      )
+    end as &quot;qualifying&quot;
+  from step_unnamed_feature_rg32pd__w0 as s
+)
+select
+  &quot;qualifying&quot; as &quot;qualifying&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

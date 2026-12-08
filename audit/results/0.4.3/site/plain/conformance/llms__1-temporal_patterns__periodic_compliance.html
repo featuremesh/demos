@@ -1,0 +1,3944 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Periodic compliance (llms/1-temporal_patterns/periodic_compliance.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Temporal patterns · <code>llms/1-temporal_patterns/periodic_compliance.slt</code></p><h1>Periodic compliance</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/periodic_compliance.md">https://docs.featuremesh.com/llms/periodic_compliance.md</a>. 3 snippets.</p><ul><li><a href="#help_care_gap_status">help_care_gap_status</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_care_gap_compliance_by_site">help_care_gap_compliance_by_site</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_hba1c_compliance">help_hba1c_compliance</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_care_gap_status"><h2>help_care_gap_status</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/periodic_compliance.slt#001.help_care_gap_status</code>; tags: care_gap_compliance</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    patients := ENTITY(),
+    patient_id := INPUT(BIGINT#patients),
+    gaps_keys := ENTITY(),
+    gaps_key := INPUT(BIGINT#gaps_keys),
+    gaps := INLINE_COLUMNS(
+        gaps_key BIGINT#gaps_keys BIND TO gaps_key,
+        patient_id BIGINT,
+        due_date DATE,
+        has_completion BOOLEAN,
+        completion_date DATE
+        FROM CSV(
+            gaps_key,patient_id,due_date,has_completion,completion_date
+            1,1,2024-02-01,TRUE,2024-01-28
+            2,1,2024-03-01,FALSE,2024-01-01
+        )
+    ),
+    all_gaps := patient_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                gaps[due_date] AS due_date,
+                IF(gaps[has_completion], gaps[completion_date], NULL::DATE) AS completed_date
+            )
+        )
+        GROUP BY (gaps[patient_id])
+    ),
+    ref_date := DATE &#x27;2024-03-31&#x27;,
+    all_gaps_dated := CARRY(ref_date AS ref_date INTO all_gaps),
+    closed_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NOT NULL AND completed_date &lt;= due_date
+    ),
+    overdue_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NULL AND due_date &lt; ref_date
+    ),
+    open_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NULL AND due_date &gt;= ref_date
+    )
+RETURN
+    n_closed := COALESCE(ARRAY_COUNT(closed_gaps), 0),
+    n_overdue := COALESCE(ARRAY_COUNT(overdue_gaps), 0),
+    n_open := COALESCE(ARRAY_COUNT(open_gaps), 0)
+FOR
+    patient_id := BIND_VALUES(ARRAY(1)),
+    NESTED gaps_key := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result</h3><table><tr><th>N_CLOSED <span class=muted>BIGINT</span></th><th>N_OVERDUE <span class=muted>BIGINT</span></th><th>N_OPEN <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>1</td><td>0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;due_date&quot; AS &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;GAPS_KEY&quot; AS BIGINT) AS &quot;GAPS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;DUE_DATE&quot; AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(&quot;COMPLETION_DATE&quot; AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source(&quot;GAPS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_kbz5knz8__w4 AS (
+  SELECT
+    &quot;GAPS_KEY&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;GAPS_KEY&quot;)
+), keys_unnamed_2uhg37qu_2__w3 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;PATIENT_ID&quot;)
+), step_patient_id_2__w3 AS (
+  SELECT
+    CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_2uhg37qu_2__w3 AS keys_unnamed_2uhg37qu
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;PATIENT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[]) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(&quot;UNNAMED_FEATURE_2FECCA&quot;),
+          CAST([] AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[])
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+      FROM (
+        SELECT
+          (
+            {&#x27;due_date&#x27;: &quot;GAPS&quot;.&quot;final_row__due_date&quot;, &#x27;completed_date&#x27;: CASE
+              WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot;
+              THEN &quot;GAPS&quot;.&quot;final_row__completion_date&quot;
+              ELSE CAST(NULL AS DATE)
+            END}
+          ) AS &quot;UNNAMED_FEATURE_2FECCA&quot;,
+          &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;
+        FROM keys_unnamed_kbz5knz8__w4
+        LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS &quot;GAPS&quot;
+          ON &quot;GAPS&quot;.&quot;GAPS_KEY&quot; = CAST(keys_unnamed_kbz5knz8__w4.&quot;GAPS_KEY&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          &quot;PATIENT_ID&quot; AS _fm_fa_p0
+        FROM step_patient_id_2__w3 AS step_patient_id
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      (
+        CASE
+          WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[]),
+            CAST([] AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[])
+          )
+        END
+      ),
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;ref_date&quot; := CAST(&#x27;2024-03-31&#x27; AS DATE))
+    ) AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE, &quot;ref_date&quot; DATE)[]) AS &quot;ALL_GAPS_DATED&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM step_patient_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;PATIENT_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          (CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NOT NULL)
+          AND CAST(_fm_t.&quot;completed_date&quot; AS DATE) &lt;= CAST(_fm_t.&quot;due_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NULL
+          AND CAST(_fm_t.&quot;due_date&quot; AS DATE) &lt; CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NULL
+          AND CAST(_fm_t.&quot;due_date&quot; AS DATE) &gt;= CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+)
+SELECT
+  COALESCE(LENGTH(&quot;CLOSED_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_CLOSED&quot;,
+  COALESCE(LENGTH(&quot;OVERDUE_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_OVERDUE&quot;,
+  COALESCE(LENGTH(&quot;OPEN_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_OPEN&quot;
+FROM CTE_6__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;DUE_DATE&quot; AS &quot;final_row__due_date&quot;,
+    &quot;HAS_COMPLETION&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;COMPLETION_DATE&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;PATIENT_ID&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;GAPS_KEY&quot; AS BIGINT) AS &quot;GAPS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;DUE_DATE&quot; AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(&quot;COMPLETION_DATE&quot; AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source(&quot;GAPS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_kbz5knz8__w4 AS (
+  SELECT
+    CAST(t_3.&quot;GAPS_KEY&quot; AS BIGINT) AS &quot;GAPS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_3(&quot;GAPS_KEY&quot;)
+), keys_unnamed_2uhg37qu_2__w3 AS (
+  SELECT
+    CAST(t_2.&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS t_2(&quot;PATIENT_ID&quot;)
+), step_patient_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_2uhg37qu_2__w3 AS keys_unnamed_2uhg37qu
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;PATIENT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS JSONB[]) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; AS _fm_fa_p0,
+        COALESCE(ARRAY_AGG(&quot;UNNAMED_FEATURE_2FECCA&quot;), CAST(ARRAY[] AS JSONB[])) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+      FROM (
+        SELECT
+          (
+            JSONB_BUILD_OBJECT(
+              &#x27;due_date&#x27;,
+              &quot;GAPS&quot;.&quot;final_row__due_date&quot;,
+              &#x27;completed_date&#x27;,
+              CASE
+                WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot; IS NULL
+                THEN CAST(NULL AS DATE)
+                ELSE CASE
+                  WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot;
+                  THEN &quot;GAPS&quot;.&quot;final_row__completion_date&quot;
+                  ELSE CAST(NULL AS DATE)
+                END
+              END
+            )
+          ) AS &quot;UNNAMED_FEATURE_2FECCA&quot;,
+          &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;
+        FROM keys_unnamed_kbz5knz8__w4
+        LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS &quot;GAPS&quot;
+          ON &quot;GAPS&quot;.&quot;GAPS_KEY&quot; = keys_unnamed_kbz5knz8__w4.&quot;GAPS_KEY&quot;
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          &quot;PATIENT_ID&quot; AS _fm_fa_p0
+        FROM step_patient_id_2__w3 AS step_patient_id
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_all_gaps_dated__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN (
+        CASE
+          WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS JSONB[]),
+            CAST(ARRAY[] AS JSONB[])
+          )
+        END
+      ) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          _fm_x -&gt; &#x27;due_date&#x27;,
+          &#x27;completed_date&#x27;,
+          _fm_x -&gt; &#x27;completed_date&#x27;,
+          &#x27;ref_date&#x27;,
+          CAST(&#x27;2024-03-31&#x27; AS DATE)
+        )
+      FROM UNNEST((
+        CASE
+          WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS JSONB[]),
+            CAST(ARRAY[] AS JSONB[])
+          )
+        END
+      )) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ALL_GAPS_DATED&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM step_patient_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;PATIENT_ID&quot;
+), CTE_4__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        (
+          (CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NOT NULL)
+          AND CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) &lt;= CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t2(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NULL
+          AND CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE) &lt; CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t3(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NULL
+          AND CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE) &gt;= CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+)
+SELECT
+  COALESCE(CAST(CARDINALITY(&quot;CLOSED_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;N_CLOSED&quot;,
+  COALESCE(CAST(CARDINALITY(&quot;OVERDUE_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;N_OVERDUE&quot;,
+  COALESCE(CAST(CARDINALITY(&quot;OPEN_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;N_OPEN&quot;
+FROM CTE_6__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;due_date&quot; AS &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;GAPS_KEY&quot; AS BIGINT) AS &quot;GAPS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;DUE_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;COMPLETION_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source(&quot;GAPS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped
+), keys_unnamed_kbz5knz8__w4 AS (
+  SELECT
+    &quot;GAPS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;GAPS_KEY&quot;)
+), keys_unnamed_2uhg37qu_2__w3 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PATIENT_ID&quot;)
+), step_patient_id_2__w3 AS (
+  SELECT
+    CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_2uhg37qu_2__w3 AS keys_unnamed_2uhg37qu
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;PATIENT_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS ARRAY(ROW(due_date DATE, completed_date DATE))) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; AS _fm_fa_p0,
+        COALESCE(
+          ARRAY_AGG(&quot;UNNAMED_FEATURE_2FECCA&quot;),
+          CAST(ARRAY[] AS ARRAY(ROW(due_date DATE, completed_date DATE)))
+        ) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+      FROM (
+        SELECT
+          CAST(ROW(
+            &quot;GAPS&quot;.&quot;final_row__due_date&quot;,
+            IF(
+              &quot;GAPS&quot;.&quot;final_row__has_completion&quot; IS NULL,
+              CAST(NULL AS DATE),
+              IF(
+                &quot;GAPS&quot;.&quot;final_row__has_completion&quot;,
+                &quot;GAPS&quot;.&quot;final_row__completion_date&quot;,
+                CAST(NULL AS DATE)
+              )
+            )
+          ) AS ROW(due_date DATE, completed_date DATE)) AS &quot;UNNAMED_FEATURE_2FECCA&quot;,
+          &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;
+        FROM keys_unnamed_kbz5knz8__w4
+        LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS &quot;GAPS&quot;
+          ON &quot;GAPS&quot;.&quot;GAPS_KEY&quot; = CAST(keys_unnamed_kbz5knz8__w4.&quot;GAPS_KEY&quot; AS BIGINT)
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          &quot;PATIENT_ID&quot; AS _fm_fa_p0
+        FROM step_patient_id_2__w3 AS step_patient_id
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      (
+        CASE
+          WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS ARRAY(ROW(due_date DATE, completed_date DATE))),
+            CAST(ARRAY[] AS ARRAY(ROW(due_date DATE, completed_date DATE)))
+          )
+        END
+      ),
+      _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], CAST(&#x27;2024-03-31&#x27; AS DATE))
+    ) AS ARRAY(ROW(due_date DATE, completed_date DATE, ref_date DATE))) AS &quot;ALL_GAPS_DATED&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM step_patient_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;PATIENT_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            (CAST(_fm_t.completed_date AS DATE) IS NOT NULL)
+            AND CAST(_fm_t.completed_date AS DATE) &lt;= CAST(_fm_t.due_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.completed_date AS DATE) IS NULL
+            AND CAST(_fm_t.due_date AS DATE) &lt; CAST(_fm_t.ref_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.completed_date AS DATE) IS NULL
+            AND CAST(_fm_t.due_date AS DATE) &gt;= CAST(_fm_t.ref_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+)
+SELECT
+  COALESCE(CARDINALITY(&quot;CLOSED_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_CLOSED&quot;,
+  COALESCE(CARDINALITY(&quot;OVERDUE_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_OVERDUE&quot;,
+  COALESCE(CARDINALITY(&quot;OPEN_GAPS&quot;), CAST(0 AS BIGINT)) AS &quot;N_OPEN&quot;
+FROM CTE_6__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;DUE_DATE&quot;) AS &quot;final_row__due_date&quot;,
+    toNullable(&quot;HAS_COMPLETION&quot;) AS &quot;final_row__has_completion&quot;,
+    toNullable(&quot;COMPLETION_DATE&quot;) AS &quot;final_row__completion_date&quot;,
+    toNullable(&quot;PATIENT_ID&quot;) AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;GAPS_KEY&quot; AS Nullable(Int64)) AS &quot;GAPS_KEY&quot;,
+      CAST(_source.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+      CAST(_source.&quot;DUE_DATE&quot; AS Nullable(Date32)) AS &quot;DUE_DATE&quot;,
+      CAST(_source.&quot;HAS_COMPLETION&quot; AS Nullable(Bool)) AS &quot;HAS_COMPLETION&quot;,
+      CAST(_source.&quot;COMPLETION_DATE&quot; AS Nullable(Date32)) AS &quot;COMPLETION_DATE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;GAPS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PATIENT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DUE_DATE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;HAS_COMPLETION&quot;,
+        tupleElement(_fm_t, 5) AS &quot;COMPLETION_DATE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2uhg37qu_2__w3 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;PATIENT_ID&quot;
+  ) AS t
+), step_patient_id_2__w3 AS (
+  SELECT
+    CAST(keys_unnamed_2uhg37qu.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_2uhg37qu_2__w3 AS keys_unnamed_2uhg37qu
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;PATIENT_ID&quot; AS &quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+  FROM (
+    SELECT
+      _fm_fa_q.&quot;PATIENT_ID&quot; AS &quot;PATIENT_ID&quot;,
+      CAST(CAST(COALESCE(
+        arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          groupArray(
+            tuple(
+              (
+                tuple(
+                  CAST(&quot;GAPS&quot;.&quot;final_row__due_date&quot; AS Nullable(Date32)) AS &quot;due_date&quot;,
+                  CASE
+                    WHEN CAST(&quot;GAPS&quot;.&quot;final_row__has_completion&quot; AS Nullable(Bool))
+                    THEN CAST(&quot;GAPS&quot;.&quot;final_row__completion_date&quot; AS Nullable(Date32))
+                    ELSE CAST(NULL AS Nullable(Date32))
+                  END AS &quot;completed_date&quot;
+                )
+              )
+            )
+          )
+        ),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32)))))
+      ) AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(&quot;due_date&quot; Nullable(Date32), &quot;completed_date&quot; Nullable(Date32))))) AS &quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+        ) AS &quot;GAPS_KEY&quot;
+    ) AS t
+    JOIN &quot;_fm_isolated_GAPS_QUERY__w2&quot; AS &quot;GAPS&quot;
+      ON &quot;GAPS&quot;.&quot;GAPS_KEY&quot; = CAST(t.&quot;GAPS_KEY&quot; AS Nullable(Int64))
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;PATIENT_ID&quot;
+      FROM step_patient_id_2__w3 AS step_patient_id
+    ) AS _fm_fa_q
+      ON CAST(&quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64)) = _fm_fa_q.&quot;PATIENT_ID&quot;
+    WHERE
+      CAST(&quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64)) = _fm_fa_q.&quot;PATIENT_ID&quot;
+    GROUP BY
+      _fm_fa_q.&quot;PATIENT_ID&quot;
+  ) AS _fm_fa_v
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CASE
+      WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; tuple(
+          tupleElement(_fm_x, 1),
+          tupleElement(_fm_x, 2),
+          CAST(&#x27;2024-03-31&#x27; AS Nullable(Date32))
+        ),
+        COALESCE(
+          CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_7PFWSV1P&quot; AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32))))),
+          CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32)))))
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32), Nullable(Date32))))) AS Array(
+        Nullable(Tuple(
+          due_date Nullable(Date32),
+          completed_date Nullable(Date32),
+          ref_date Nullable(Date32)
+        ))
+      ))
+    END AS &quot;ALL_GAPS_DATED&quot;,
+    prev.&quot;PATIENT_ID&quot; AS &quot;PATIENT_ID&quot;
+  FROM step_patient_id_2__w3 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;PATIENT_ID&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              (CAST(_fm_t.completed_date AS Nullable(Date32)) IS NOT NULL)
+              AND CAST(_fm_t.completed_date AS Nullable(Date32)) &lt;= CAST(_fm_t.due_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.completed_date AS Nullable(Date32)) IS NULL
+              AND CAST(_fm_t.due_date AS Nullable(Date32)) &lt; CAST(_fm_t.ref_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.completed_date AS Nullable(Date32)) IS NULL
+              AND CAST(_fm_t.due_date AS Nullable(Date32)) &gt;= CAST(_fm_t.ref_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+)
+SELECT
+  COALESCE(
+    CAST(CASE
+      WHEN isNull(&quot;CLOSED_GAPS&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        CAST(
+          &quot;CLOSED_GAPS&quot;,
+          replaceRegexpOne(toTypeName(&quot;CLOSED_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      )
+    END AS Nullable(Int64)),
+    CAST(0 AS Nullable(Int64))
+  ) AS &quot;N_CLOSED&quot;,
+  COALESCE(
+    CAST(CASE
+      WHEN isNull(&quot;OVERDUE_GAPS&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        CAST(
+          &quot;OVERDUE_GAPS&quot;,
+          replaceRegexpOne(toTypeName(&quot;OVERDUE_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      )
+    END AS Nullable(Int64)),
+    CAST(0 AS Nullable(Int64))
+  ) AS &quot;N_OVERDUE&quot;,
+  COALESCE(
+    CAST(CASE
+      WHEN isNull(&quot;OPEN_GAPS&quot;)
+      THEN NULL
+      ELSE LENGTH(
+        CAST(
+          &quot;OPEN_GAPS&quot;,
+          replaceRegexpOne(toTypeName(&quot;OPEN_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      )
+    END AS Nullable(Int64)),
+    CAST(0 AS Nullable(Int64))
+  ) AS &quot;N_OPEN&quot;
+FROM CTE_6__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_gaps_query__w2&quot; as (
+  select
+    *,
+    &quot;due_date&quot; as &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; as &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; as &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; as &quot;final_row__patient_id&quot;
+  from (
+    select
+      cast(&quot;gaps_key&quot; as bigint) as &quot;gaps_key&quot;,
+      cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;,
+      cast(&quot;due_date&quot; as date) as &quot;due_date&quot;,
+      cast(&quot;has_completion&quot; as boolean) as &quot;has_completion&quot;,
+      cast(&quot;completion_date&quot; as date) as &quot;completion_date&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) as _source(&quot;gaps_key&quot;, &quot;patient_id&quot;, &quot;due_date&quot;, &quot;has_completion&quot;, &quot;completion_date&quot;)
+  ) as _wrapped
+), step_patient_id_2__w3 as (
+  select
+    cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;patient_id&quot;
+  ) as t_1
+), source_external_with_bindings_uwdv1rmr__w1 as (
+  select
+    &quot;source_unnamed_2uhg37qu&quot;.&quot;patient_id&quot; as &quot;patient_id&quot;, /*  */
+    &quot;source_gaps_query&quot;.&quot;final_row__due_date&quot; as &quot;unnamed_feature_spyba9&quot;,
+    &quot;source_gaps_query&quot;.&quot;final_row__has_completion&quot; as &quot;unnamed_feature_2c48dn&quot;,
+    &quot;source_gaps_query&quot;.&quot;final_row__completion_date&quot; as &quot;unnamed_feature_z2sdzr&quot;,
+    &quot;source_gaps_query&quot;.&quot;final_row__patient_id&quot; as &quot;unnamed_feature_2jas4u&quot;
+  from (
+    select distinct
+      &quot;patient_id&quot;
+    from step_patient_id_2__w3 as step_patient_id
+  ) as &quot;source_unnamed_2uhg37qu&quot;
+  cross join (
+    select distinct
+      cast(&quot;gaps_key&quot; as bigint) as &quot;gaps_key&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;gaps_key&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_kbz5knz8&quot;
+  left join &quot;_fm_isolated_gaps_query__w2&quot; as &quot;source_gaps_query&quot;
+    on &quot;source_gaps_query&quot;.&quot;gaps_key&quot; = &quot;source_unnamed_kbz5knz8&quot;.&quot;gaps_key&quot;
+), step_unnamed_feature_2fecca__w1 as (
+  select
+    named_struct(
+      &#x27;due_date&#x27;,
+      &quot;unnamed_feature_spyba9&quot;,
+      &#x27;completed_date&#x27;,
+      case
+        when &quot;unnamed_feature_2c48dn&quot;
+        then &quot;unnamed_feature_z2sdzr&quot;
+        else cast(null as date)
+      end
+    ) as &quot;unnamed_feature_2fecca&quot;,
+    &quot;unnamed_feature_2jas4u&quot; = &quot;patient_id&quot; as &quot;unnamed_feature_rgbon_p_7pfwsv1p&quot;,
+    &quot;patient_id&quot;
+  from source_external_with_bindings_uwdv1rmr__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;patient_id&quot;,
+    coalesce(
+      array_agg(&quot;unnamed_feature_2fecca&quot;),
+      array_slice(
+        make_array(
+          named_struct(&#x27;due_date&#x27;, cast(null as date), &#x27;completed_date&#x27;, cast(null as date))
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_rgbon_a_7pfwsv1p&quot;
+  from step_unnamed_feature_2fecca__w1
+  where
+    &quot;unnamed_feature_rgbon_p_7pfwsv1p&quot;
+  group by
+    &quot;patient_id&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;patient_id&quot;,
+    &quot;unnamed_feature_rgbon_a_7pfwsv1p&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;patient_id&quot; as &quot;patient_id&quot;,
+    case
+      when prev.&quot;patient_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_rgbon_a_7pfwsv1p&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;due_date&#x27;, cast(null as date), &#x27;completed_date&#x27;, cast(null as date))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;all_gaps&quot;
+  from step_patient_id_2__w3 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;patient_id&quot; = base_agg.&quot;patient_id&quot;
+), step_all_gaps_dated__w0 as (
+  select
+    zip_merge(
+      &quot;all_gaps&quot;,
+      array_repeat(named_struct(&#x27;ref_date&#x27;, cast(&#x27;2024-03-31&#x27; as date)), array_length(&quot;all_gaps&quot;, 1))
+    ) as &quot;all_gaps_dated&quot;
+  from cte_2__w0
+), cte_4__w0 as (
+  select
+    s.&quot;all_gaps_dated&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            (cast(_fm_t[&#x27;completed_date&#x27;] as date) is not null)
+            and cast(_fm_t[&#x27;completed_date&#x27;] as date) &lt;= cast(_fm_t[&#x27;due_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;closed_gaps&quot;
+  from step_all_gaps_dated__w0 as s
+), cte_5__w0 as (
+  select
+    s.&quot;all_gaps_dated&quot;,
+    s.&quot;closed_gaps&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            cast(_fm_t[&#x27;completed_date&#x27;] as date) is null
+            and cast(_fm_t[&#x27;due_date&#x27;] as date) &lt; cast(_fm_t[&#x27;ref_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;overdue_gaps&quot;
+  from cte_4__w0 as s
+), cte_6__w0 as (
+  select
+    s.&quot;closed_gaps&quot;,
+    s.&quot;overdue_gaps&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            cast(_fm_t[&#x27;completed_date&#x27;] as date) is null
+            and cast(_fm_t[&#x27;due_date&#x27;] as date) &gt;= cast(_fm_t[&#x27;ref_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;open_gaps&quot;
+  from cte_5__w0 as s
+)
+select
+  coalesce(array_length(&quot;closed_gaps&quot;, 1), cast(0 as bigint)) as &quot;n_closed&quot;,
+  coalesce(array_length(&quot;overdue_gaps&quot;, 1), cast(0 as bigint)) as &quot;n_overdue&quot;,
+  coalesce(array_length(&quot;open_gaps&quot;, 1), cast(0 as bigint)) as &quot;n_open&quot;
+from cte_6__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_care_gap_compliance_by_site"><h2>help_care_gap_compliance_by_site</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/periodic_compliance.slt#002.help_care_gap_compliance_by_site</code>; tags: care_gap_compliance</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    patients := ENTITY(),
+    patient_id := INPUT(BIGINT#patients),
+    primary_site := INLINE_COLUMNS(
+        patient_id BIGINT#patients BIND TO patient_id,
+        site VARCHAR
+        FROM CSV(
+            patient_id,site
+            1,north
+            2,north
+            3,north
+            4,south
+            5,south
+            6,south
+            7,east
+            8,east
+        )
+    )[site],
+    gaps := INLINE_COLUMNS(
+        patient_id BIGINT#patients BIND TO patient_id,
+        due_date DATE,
+        has_completion BOOLEAN,
+        completion_date DATE
+        FROM CSV(
+            patient_id,due_date,has_completion,completion_date
+            1,2024-01-15,TRUE,2024-01-10
+            2,2024-02-01,TRUE,2024-01-28
+            3,2024-02-15,FALSE,2024-01-01
+            4,2024-01-20,TRUE,2024-01-18
+            5,2024-02-10,FALSE,2024-01-01
+            6,2024-04-01,FALSE,2024-01-01
+            7,2024-02-01,FALSE,2024-01-01
+            8,2024-04-20,FALSE,2024-01-01
+        )
+    ),
+    all_gaps := patient_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                gaps[due_date] AS due_date,
+                IF(gaps[has_completion], gaps[completion_date], NULL::DATE) AS completed_date
+            )
+        )
+        GROUP BY (gaps[patient_id])
+    ),
+    ref_date := DATE &#x27;2024-03-31&#x27;,
+    all_gaps_dated := CARRY(ref_date AS ref_date INTO all_gaps),
+    closed_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NOT NULL AND completed_date &lt;= due_date
+    ),
+    overdue_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NULL AND due_date &lt; ref_date
+    ),
+    open_gaps := all_gaps_dated.TRANSFORM(
+        RETURN
+            due_date,
+            completed_date,
+            ref_date
+        WHERE completed_date IS NULL AND due_date &gt;= ref_date
+    ),
+    n_closed := COALESCE(ARRAY_COUNT(closed_gaps), 0),
+    n_overdue := COALESCE(ARRAY_COUNT(overdue_gaps), 0),
+    n_open := COALESCE(ARRAY_COUNT(open_gaps), 0),
+    closed_on_time := SUM(n_closed) GROUP BY (primary_site),
+    overdue_ct := SUM(n_overdue) GROUP BY (primary_site),
+    open_ct := SUM(n_open) GROUP BY (primary_site),
+    compliance_pct := ROUND(
+        100e0 * closed_on_time::DOUBLE
+        / NULLIF(closed_on_time + overdue_ct, 0)::DOUBLE,
+        1
+    )
+RETURN
+    primary_site,
+    closed_on_time,
+    overdue_ct,
+    open_ct,
+    compliance_pct
+FOR
+    patient_id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5, 6, 7, 8))
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRIMARY_SITE <span class=muted>VARCHAR</span></th><th>CLOSED_ON_TIME <span class=muted>BIGINT</span></th><th>OVERDUE_CT <span class=muted>BIGINT</span></th><th>OPEN_CT <span class=muted>BIGINT</span></th><th>COMPLIANCE_PCT <span class=muted>DATE</span></th></tr><tr><td>east</td><td>0</td><td>1</td><td>1</td><td>0</td></tr><tr><td>north</td><td>2</td><td>1</td><td>0</td><td>66.7</td></tr><tr><td>south</td><td>1</td><td>1</td><td>1</td><td>50</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  AGGREGATE_2G5SQ4E2 computes AGGREGATE_2G5SQ4E2
+  UNNAMED_FEATURE_25DZ2Z := ARRAY_AGG(ROW(GAPS[due_date] AS due_dat...ted_date)) GROUP BY (GAPS[patient_id])
+  UNNAMED_FEATURE_2JAS4U := GAPS[patient_id]
+  UNNAMED_FEATURE_T1EK2F := 100e0 * CLOSED_ON_TIME::DOUBLE
+*/
+
+WITH &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;due_date&quot; AS &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;DUE_DATE&quot; AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(&quot;COMPLETION_DATE&quot; AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-01-15&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;3&#x27;, &#x27;2024-02-15&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;4&#x27;, &#x27;2024-01-20&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-18&#x27;),
+      (&#x27;5&#x27;, &#x27;2024-02-10&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;6&#x27;, &#x27;2024-04-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;7&#x27;, &#x27;2024-02-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;8&#x27;, &#x27;2024-04-20&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source_2(&quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_4vnhwnqy_2__w5 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT),
+    CAST(6 AS BIGINT),
+    CAST(7 AS BIGINT),
+    CAST(8 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;PATIENT_ID&quot;)
+), &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;site&quot; AS &quot;final_row__site&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;SITE&quot; AS TEXT) AS &quot;SITE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;),
+      (&#x27;3&#x27;, &#x27;north&#x27;),
+      (&#x27;4&#x27;, &#x27;south&#x27;),
+      (&#x27;5&#x27;, &#x27;south&#x27;),
+      (&#x27;6&#x27;, &#x27;south&#x27;),
+      (&#x27;7&#x27;, &#x27;east&#x27;),
+      (&#x27;8&#x27;, &#x27;east&#x27;)) AS _source_1(&quot;PATIENT_ID&quot;, &quot;SITE&quot;)
+  ) AS _wrapped_1
+), step_patient_id_2__w5 AS (
+  SELECT
+    CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_4vnhwnqy_2__w5 AS keys_unnamed_4vnhwnqy
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        (
+          {&#x27;due_date&#x27;: &quot;GAPS&quot;.&quot;final_row__due_date&quot;, &#x27;completed_date&#x27;: CASE
+            WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot;
+            THEN &quot;GAPS&quot;.&quot;final_row__completion_date&quot;
+            ELSE CAST(NULL AS DATE)
+          END}
+        )
+      ),
+      CAST([] AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[])
+    ) AS &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PATIENT_ID&quot;
+    FROM step_patient_id_2__w5 AS step_patient_id
+  ) AS source_UNNAMED_4VNHWNQY_2
+  LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS &quot;GAPS&quot;
+    ON &quot;GAPS&quot;.&quot;PATIENT_ID&quot; = source_UNNAMED_4VNHWNQY_2.&quot;PATIENT_ID&quot;
+  GROUP BY
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM CTE_3_aggregation__w2
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      (
+        CASE
+          WHEN step_patient_id.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_25DZ2Z&quot; AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[]),
+            CAST([] AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE)[])
+          )
+        END
+      ),
+      LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;ref_date&quot; := CAST(&#x27;2024-03-31&#x27; AS DATE))
+    ) AS STRUCT(&quot;due_date&quot; DATE, &quot;completed_date&quot; DATE, &quot;ref_date&quot; DATE)[]) AS &quot;ALL_GAPS_DATED&quot;,
+    step_patient_id.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;final_row__site&quot; AS &quot;PRIMARY_SITE&quot;
+  FROM step_patient_id_2__w5 AS step_patient_id
+  LEFT JOIN &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS &quot;UNNAMED_FEATURE_7MUQYU&quot;
+    ON &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;PATIENT_ID&quot; = step_patient_id.&quot;PATIENT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_patient_id.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          (CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NOT NULL)
+          AND CAST(_fm_t.&quot;completed_date&quot; AS DATE) &lt;= CAST(_fm_t.&quot;due_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NULL
+          AND CAST(_fm_t.&quot;due_date&quot; AS DATE) &lt; CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;ALL_GAPS_DATED&quot;,
+        LAMBDA _fm_t : (
+          CAST(_fm_t.&quot;completed_date&quot; AS DATE) IS NULL
+          AND CAST(_fm_t.&quot;due_date&quot; AS DATE) &gt;= CAST(_fm_t.&quot;ref_date&quot; AS DATE)
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;due_date&#x27;: CAST(_fm_t.&quot;due_date&quot; AS DATE), &#x27;completed_date&#x27;: CAST(_fm_t.&quot;completed_date&quot; AS DATE), &#x27;ref_date&#x27;: CAST(_fm_t.&quot;ref_date&quot; AS DATE)}
+    ) AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;PRIMARY_SITE&quot;,
+    {&#x27;feature_or_field_q9rx1f6h&#x27;: COALESCE(
+      TRY_CAST(SUM(COALESCE(LENGTH(&quot;CLOSED_GAPS&quot;), CAST(0 AS BIGINT))) AS BIGINT),
+      CASE
+        WHEN (SUM(COALESCE(LENGTH(&quot;CLOSED_GAPS&quot;), CAST(0 AS BIGINT))) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature CLOSED_ON_TIME. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ), &#x27;feature_or_field_2ts3pjaz&#x27;: COALESCE(
+      TRY_CAST(SUM(COALESCE(LENGTH(&quot;OPEN_GAPS&quot;), CAST(0 AS BIGINT))) AS BIGINT),
+      CASE
+        WHEN (SUM(COALESCE(LENGTH(&quot;OPEN_GAPS&quot;), CAST(0 AS BIGINT))) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OPEN_CT. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ), &#x27;feature_or_field_25k325p4&#x27;: COALESCE(
+      TRY_CAST(SUM(COALESCE(LENGTH(&quot;OVERDUE_GAPS&quot;), CAST(0 AS BIGINT))) AS BIGINT),
+      CASE
+        WHEN (SUM(COALESCE(LENGTH(&quot;OVERDUE_GAPS&quot;), CAST(0 AS BIGINT))) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OVERDUE_CT. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    )} AS &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM CTE_6__w0
+  GROUP BY
+    &quot;PRIMARY_SITE&quot;
+), step_closed_on_time__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_q9rx1f6h&quot; AS BIGINT) AS &quot;CLOSED_ON_TIME&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_2ts3pjaz&quot; AS BIGINT) AS &quot;OPEN_CT&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_25k325p4&quot; AS BIGINT) AS &quot;OVERDUE_CT&quot;,
+    &quot;PRIMARY_SITE&quot;,
+    &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;PRIMARY_SITE&quot;,
+  &quot;CLOSED_ON_TIME&quot;,
+  &quot;OVERDUE_CT&quot;,
+  &quot;OPEN_CT&quot;,
+  CAST(ROUND(
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_1&quot;)
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END,
+    CAST(CAST(1 AS BIGINT) AS INT)
+  ) AS DOUBLE) AS &quot;COMPLIANCE_PCT&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;_FM_SHARED_2&quot; IS NULL OR &quot;UNNAMED_FEATURE_T1EK2F&quot; IS NULL
+      THEN CAST(NULL AS DOUBLE)
+      WHEN NOT &quot;_FM_SHARED_2&quot; &lt;&gt; 0 AND NOT ISNAN(&quot;_FM_SHARED_2&quot;)
+      THEN ERROR(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;UNNAMED_FEATURE_T1EK2F&quot; / &quot;_FM_SHARED_2&quot; AS DOUBLE)
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM (
+    SELECT
+      CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(&quot;CLOSED_ON_TIME&quot; AS DOUBLE) AS DOUBLE) AS &quot;UNNAMED_FEATURE_T1EK2F&quot;,
+      &quot;CLOSED_ON_TIME&quot;,
+      &quot;OPEN_CT&quot;,
+      &quot;OVERDUE_CT&quot;,
+      &quot;PRIMARY_SITE&quot;,
+      &quot;AGGREGATE_2G5SQ4E2&quot;,
+      CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE) AS &quot;_FM_SHARED_2&quot;
+    FROM step_closed_on_time__w0
+  ) AS step_unnamed_feature_t1ek2f__w0
+) AS step_unnamed_feature_t1ek2f__w0</pre>
+<p>PostgreSQL:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  AGGREGATE_2G5SQ4E2 computes AGGREGATE_2G5SQ4E2
+  UNNAMED_FEATURE_25DZ2Z := ARRAY_AGG(ROW(GAPS[due_date] AS due_dat...ted_date)) GROUP BY (GAPS[patient_id])
+  UNNAMED_FEATURE_2JAS4U := GAPS[patient_id]
+  UNNAMED_FEATURE_T1EK2F := 100e0 * CLOSED_ON_TIME::DOUBLE
+*/
+
+WITH &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;DUE_DATE&quot; AS &quot;final_row__due_date&quot;,
+    &quot;HAS_COMPLETION&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;COMPLETION_DATE&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;PATIENT_ID&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;DUE_DATE&quot; AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(&quot;COMPLETION_DATE&quot; AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-01-15&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;3&#x27;, &#x27;2024-02-15&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;4&#x27;, &#x27;2024-01-20&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-18&#x27;),
+      (&#x27;5&#x27;, &#x27;2024-02-10&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;6&#x27;, &#x27;2024-04-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;7&#x27;, &#x27;2024-02-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;8&#x27;, &#x27;2024-04-20&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source_2(&quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_4vnhwnqy_2__w5 AS (
+  SELECT
+    CAST(t_2.&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT)),
+    (CAST(6 AS BIGINT)),
+    (CAST(7 AS BIGINT)),
+    (CAST(8 AS BIGINT))) AS t_2(&quot;PATIENT_ID&quot;)
+), &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;SITE&quot; AS &quot;final_row__site&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;SITE&quot; AS VARCHAR) AS &quot;SITE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;),
+      (&#x27;3&#x27;, &#x27;north&#x27;),
+      (&#x27;4&#x27;, &#x27;south&#x27;),
+      (&#x27;5&#x27;, &#x27;south&#x27;),
+      (&#x27;6&#x27;, &#x27;south&#x27;),
+      (&#x27;7&#x27;, &#x27;east&#x27;),
+      (&#x27;8&#x27;, &#x27;east&#x27;)) AS _source_1(&quot;PATIENT_ID&quot;, &quot;SITE&quot;)
+  ) AS _wrapped_1
+), step_patient_id_2__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_4vnhwnqy_2__w5 AS keys_unnamed_4vnhwnqy
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        (
+          JSONB_BUILD_OBJECT(
+            &#x27;due_date&#x27;,
+            &quot;GAPS&quot;.&quot;final_row__due_date&quot;,
+            &#x27;completed_date&#x27;,
+            CASE
+              WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot; IS NULL
+              THEN CAST(NULL AS DATE)
+              ELSE CASE
+                WHEN &quot;GAPS&quot;.&quot;final_row__has_completion&quot;
+                THEN &quot;GAPS&quot;.&quot;final_row__completion_date&quot;
+                ELSE CAST(NULL AS DATE)
+              END
+            END
+          )
+        )
+      ),
+      CAST(ARRAY[] AS JSONB[])
+    ) AS &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PATIENT_ID&quot;
+    FROM step_patient_id_2__w5 AS step_patient_id
+  ) AS source_UNNAMED_4VNHWNQY_2
+  LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS &quot;GAPS&quot;
+    ON &quot;GAPS&quot;.&quot;PATIENT_ID&quot; = source_UNNAMED_4VNHWNQY_2.&quot;PATIENT_ID&quot;
+  GROUP BY
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM CTE_3_aggregation__w2
+), step_all_gaps_dated__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN (
+        CASE
+          WHEN step_patient_id.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_25DZ2Z&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+        END
+      ) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          _fm_x -&gt; &#x27;due_date&#x27;,
+          &#x27;completed_date&#x27;,
+          _fm_x -&gt; &#x27;completed_date&#x27;,
+          &#x27;ref_date&#x27;,
+          CAST(&#x27;2024-03-31&#x27; AS DATE)
+        )
+      FROM UNNEST((
+        CASE
+          WHEN step_patient_id.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_25DZ2Z&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+        END
+      )) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ALL_GAPS_DATED&quot;,
+    step_patient_id.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;final_row__site&quot; AS &quot;PRIMARY_SITE&quot;
+  FROM step_patient_id_2__w5 AS step_patient_id
+  LEFT JOIN &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS &quot;UNNAMED_FEATURE_7MUQYU&quot;
+    ON &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;PATIENT_ID&quot; = step_patient_id.&quot;PATIENT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_patient_id.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+), CTE_4__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        (
+          (CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NOT NULL)
+          AND CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) &lt;= CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t2(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NULL
+          AND CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE) &lt; CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;due_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE),
+          &#x27;completed_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE),
+          &#x27;ref_date&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      FROM UNNEST(&quot;ALL_GAPS_DATED&quot;) WITH ORDINALITY AS _t3(_fm_t, _fm_o)
+      WHERE
+        (
+          CAST(_fm_t -&gt;&gt; &#x27;completed_date&#x27; AS DATE) IS NULL
+          AND CAST(_fm_t -&gt;&gt; &#x27;due_date&#x27; AS DATE) &gt;= CAST(_fm_t -&gt;&gt; &#x27;ref_date&#x27; AS DATE)
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;PRIMARY_SITE&quot;,
+    JSONB_BUILD_OBJECT(
+      &#x27;feature_or_field_q9rx1f6h&#x27;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_3&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_3&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature CLOSED_ON_TIME. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_3&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_3&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_3&quot;)
+        END AS BIGINT)
+      END,
+      &#x27;feature_or_field_2ts3pjaz&#x27;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OPEN_CT. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_4&quot;)
+        END AS BIGINT)
+      END,
+      &#x27;feature_or_field_25k325p4&#x27;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_2&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_2&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OVERDUE_CT. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS BIGINT)
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_2&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_2&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_2&quot;)
+        END AS BIGINT)
+      END
+    ) AS &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM (
+    SELECT
+      *,
+      COALESCE(CAST(CARDINALITY(&quot;OPEN_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;_FM_SHARED_4&quot;
+    FROM (
+      SELECT
+        *,
+        COALESCE(CAST(CARDINALITY(&quot;CLOSED_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;_FM_SHARED_3&quot;
+      FROM (
+        SELECT
+          *,
+          COALESCE(CAST(CARDINALITY(&quot;OVERDUE_GAPS&quot;) AS BIGINT), CAST(0 AS BIGINT)) AS &quot;_FM_SHARED_2&quot;
+        FROM CTE_6__w0
+      ) AS CTE_6__w0
+    ) AS CTE_6__w0
+  ) AS CTE_6__w0
+  GROUP BY
+    &quot;PRIMARY_SITE&quot;
+), step_closed_on_time__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot; -&gt;&gt; &#x27;feature_or_field_q9rx1f6h&#x27; AS BIGINT) AS &quot;CLOSED_ON_TIME&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot; -&gt;&gt; &#x27;feature_or_field_2ts3pjaz&#x27; AS BIGINT) AS &quot;OPEN_CT&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot; -&gt;&gt; &#x27;feature_or_field_25k325p4&#x27; AS BIGINT) AS &quot;OVERDUE_CT&quot;,
+    &quot;PRIMARY_SITE&quot;,
+    &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM CTE_7_aggregation__w0
+), step_unnamed_feature_t1ek2f__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) * CAST(&quot;CLOSED_ON_TIME&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_T1EK2F&quot;,
+    &quot;CLOSED_ON_TIME&quot;,
+    &quot;OPEN_CT&quot;,
+    &quot;OVERDUE_CT&quot;,
+    &quot;PRIMARY_SITE&quot;,
+    &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM step_closed_on_time__w0
+)
+SELECT
+  &quot;PRIMARY_SITE&quot;,
+  &quot;CLOSED_ON_TIME&quot;,
+  &quot;OVERDUE_CT&quot;,
+  &quot;OPEN_CT&quot;,
+  CAST(ROUND(
+    CAST(CASE
+      WHEN CASE
+        WHEN &quot;_FM_SHARED_1&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST(&quot;UNNAMED_FEATURE_T1EK2F&quot; / CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_1&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST(&quot;UNNAMED_FEATURE_T1EK2F&quot; / CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END
+    END AS DECIMAL),
+    CAST(CAST(1 AS BIGINT) AS INT)
+  ) AS DOUBLE PRECISION) AS &quot;COMPLIANCE_PCT&quot;
+FROM (
+  SELECT
+    *,
+    CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE PRECISION) IS NULL
+    OR &quot;UNNAMED_FEATURE_T1EK2F&quot; IS NULL AS &quot;_FM_SHARED_1&quot;
+  FROM step_unnamed_feature_t1ek2f__w0
+) AS step_unnamed_feature_t1ek2f__w0</pre>
+<p>Trino:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  AGGREGATE_2G5SQ4E2 computes AGGREGATE_2G5SQ4E2
+  UNNAMED_FEATURE_25DZ2Z := ARRAY_AGG(ROW(GAPS[due_date] AS due_dat...ted_date)) GROUP BY (GAPS[patient_id])
+  UNNAMED_FEATURE_2JAS4U := GAPS[patient_id]
+  UNNAMED_FEATURE_T1EK2F := 100e0 * CLOSED_ON_TIME::DOUBLE
+*/
+
+WITH &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;due_date&quot; AS &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; AS &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; AS &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;DUE_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;DUE_DATE&quot;,
+      CAST(&quot;HAS_COMPLETION&quot; AS BOOLEAN) AS &quot;HAS_COMPLETION&quot;,
+      CAST(SUBSTR(REPLACE(&quot;COMPLETION_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;COMPLETION_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2024-01-15&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;3&#x27;, &#x27;2024-02-15&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;4&#x27;, &#x27;2024-01-20&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-18&#x27;),
+      (&#x27;5&#x27;, &#x27;2024-02-10&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;6&#x27;, &#x27;2024-04-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;7&#x27;, &#x27;2024-02-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;8&#x27;, &#x27;2024-04-20&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) AS _source_2(&quot;PATIENT_ID&quot;, &quot;DUE_DATE&quot;, &quot;HAS_COMPLETION&quot;, &quot;COMPLETION_DATE&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_4vnhwnqy_2__w5 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT), CAST(6 AS BIGINT), CAST(7 AS BIGINT), CAST(8 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PATIENT_ID&quot;)
+), &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;site&quot; AS &quot;final_row__site&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;SITE&quot; AS VARCHAR) AS &quot;SITE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;),
+      (&#x27;3&#x27;, &#x27;north&#x27;),
+      (&#x27;4&#x27;, &#x27;south&#x27;),
+      (&#x27;5&#x27;, &#x27;south&#x27;),
+      (&#x27;6&#x27;, &#x27;south&#x27;),
+      (&#x27;7&#x27;, &#x27;east&#x27;),
+      (&#x27;8&#x27;, &#x27;east&#x27;)) AS _source_1(&quot;PATIENT_ID&quot;, &quot;SITE&quot;)
+  ) AS _wrapped_1
+), step_patient_id_2__w5 AS (
+  SELECT
+    CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_4vnhwnqy_2__w5 AS keys_unnamed_4vnhwnqy
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        CAST(ROW(
+          &quot;GAPS&quot;.&quot;final_row__due_date&quot;,
+          IF(
+            &quot;GAPS&quot;.&quot;final_row__has_completion&quot; IS NULL,
+            CAST(NULL AS DATE),
+            IF(
+              &quot;GAPS&quot;.&quot;final_row__has_completion&quot;,
+              &quot;GAPS&quot;.&quot;final_row__completion_date&quot;,
+              CAST(NULL AS DATE)
+            )
+          )
+        ) AS ROW(due_date DATE, completed_date DATE))
+      ),
+      CAST(ARRAY[] AS ARRAY(ROW(due_date DATE, completed_date DATE)))
+    ) AS &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PATIENT_ID&quot;
+    FROM step_patient_id_2__w5 AS step_patient_id
+  ) AS source_UNNAMED_4VNHWNQY_2
+  LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS &quot;GAPS&quot;
+    ON &quot;GAPS&quot;.&quot;PATIENT_ID&quot; = source_UNNAMED_4VNHWNQY_2.&quot;PATIENT_ID&quot;
+  GROUP BY
+    &quot;GAPS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM CTE_3_aggregation__w2
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      (
+        CASE
+          WHEN step_patient_id.&quot;PATIENT_ID&quot; IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(base_agg.&quot;UNNAMED_FEATURE_25DZ2Z&quot; AS ARRAY(ROW(due_date DATE, completed_date DATE))),
+            CAST(ARRAY[] AS ARRAY(ROW(due_date DATE, completed_date DATE)))
+          )
+        END
+      ),
+      _fm_x -&gt; ROW(_fm_x[1], _fm_x[2], CAST(&#x27;2024-03-31&#x27; AS DATE))
+    ) AS ARRAY(ROW(due_date DATE, completed_date DATE, ref_date DATE))) AS &quot;ALL_GAPS_DATED&quot;,
+    step_patient_id.&quot;PATIENT_ID&quot;,
+    &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;final_row__site&quot; AS &quot;PRIMARY_SITE&quot;
+  FROM step_patient_id_2__w5 AS step_patient_id
+  LEFT JOIN &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS &quot;UNNAMED_FEATURE_7MUQYU&quot;
+    ON &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;PATIENT_ID&quot; = step_patient_id.&quot;PATIENT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON step_patient_id.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            (CAST(_fm_t.completed_date AS DATE) IS NOT NULL)
+            AND CAST(_fm_t.completed_date AS DATE) &lt;= CAST(_fm_t.due_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.completed_date AS DATE) IS NULL
+            AND CAST(_fm_t.due_date AS DATE) &lt; CAST(_fm_t.ref_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;ALL_GAPS_DATED&quot;,
+          _fm_t -&gt; (
+            CAST(_fm_t.completed_date AS DATE) IS NULL
+            AND CAST(_fm_t.due_date AS DATE) &gt;= CAST(_fm_t.ref_date AS DATE)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(
+          CAST(_fm_t.due_date AS DATE),
+          CAST(_fm_t.completed_date AS DATE),
+          CAST(_fm_t.ref_date AS DATE)
+        ) AS ROW(due_date DATE, completed_date DATE, ref_date DATE))
+      )
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;PRIMARY_SITE&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature CLOSED_ON_TIME. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_4&quot;)
+        END AS BIGINT)
+      END,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_5&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_5&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OPEN_CT. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_5&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_5&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_5&quot;)
+        END AS BIGINT)
+      END,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_3&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_3&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OVERDUE_CT. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_3&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_3&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_3&quot;)
+        END AS BIGINT)
+      END
+    ) AS ROW(
+      feature_or_field_q9rx1f6h BIGINT,
+      feature_or_field_2ts3pjaz BIGINT,
+      feature_or_field_25k325p4 BIGINT
+    )) AS &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(COALESCE(CARDINALITY(&quot;OPEN_GAPS&quot;), CAST(0 AS BIGINT)) AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_5&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(COALESCE(CARDINALITY(&quot;CLOSED_GAPS&quot;), CAST(0 AS BIGINT)) AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_4&quot;
+      FROM (
+        SELECT
+          *,
+          CAST(COALESCE(CARDINALITY(&quot;OVERDUE_GAPS&quot;), CAST(0 AS BIGINT)) AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_3&quot;
+        FROM CTE_6__w0
+      ) AS CTE_6__w0
+    ) AS CTE_6__w0
+  ) AS CTE_6__w0
+  GROUP BY
+    &quot;PRIMARY_SITE&quot;
+), step_closed_on_time__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_q9rx1f6h&quot; AS BIGINT) AS &quot;CLOSED_ON_TIME&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_2ts3pjaz&quot; AS BIGINT) AS &quot;OPEN_CT&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_25k325p4&quot; AS BIGINT) AS &quot;OVERDUE_CT&quot;,
+    &quot;PRIMARY_SITE&quot;,
+    &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;PRIMARY_SITE&quot;,
+  &quot;CLOSED_ON_TIME&quot;,
+  &quot;OVERDUE_CT&quot;,
+  &quot;OPEN_CT&quot;,
+  CAST(ROUND(
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_1&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END,
+    CAST(CAST(1 AS BIGINT) AS INTEGER)
+  ) AS DOUBLE) AS &quot;COMPLIANCE_PCT&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;_FM_SHARED_2&quot; IS NULL OR &quot;UNNAMED_FEATURE_T1EK2F&quot; IS NULL
+      THEN CAST(NULL AS DOUBLE)
+      WHEN NOT &quot;_FM_SHARED_2&quot; &lt;&gt; 0 AND NOT IS_NAN(&quot;_FM_SHARED_2&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(&quot;UNNAMED_FEATURE_T1EK2F&quot; AS DOUBLE) / &quot;_FM_SHARED_2&quot; AS DOUBLE)
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM (
+    SELECT
+      CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(&quot;CLOSED_ON_TIME&quot; AS DOUBLE) AS DOUBLE) AS &quot;UNNAMED_FEATURE_T1EK2F&quot;,
+      &quot;CLOSED_ON_TIME&quot;,
+      &quot;OPEN_CT&quot;,
+      &quot;OVERDUE_CT&quot;,
+      &quot;PRIMARY_SITE&quot;,
+      &quot;AGGREGATE_2G5SQ4E2&quot;,
+      CAST(NULLIF(CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS BIGINT), CAST(0 AS BIGINT)) AS DOUBLE) AS &quot;_FM_SHARED_2&quot;
+    FROM step_closed_on_time__w0
+  ) AS step_unnamed_feature_t1ek2f__w0
+) AS step_unnamed_feature_t1ek2f__w0</pre>
+<p>ClickHouse:</p><pre>/* START_OF_QUERY reference: default
+Generated names in this SQL:
+  AGGREGATE_2G5SQ4E2 computes AGGREGATE_2G5SQ4E2
+  UNNAMED_FEATURE_25DZ2Z := ARRAY_AGG(ROW(GAPS[due_date] AS due_dat...ted_date)) GROUP BY (GAPS[patient_id])
+  UNNAMED_FEATURE_2JAS4U := GAPS[patient_id]
+  UNNAMED_FEATURE_T1EK2F := 100e0 * CLOSED_ON_TIME::DOUBLE
+*/
+
+WITH &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;DUE_DATE&quot;) AS &quot;final_row__due_date&quot;,
+    toNullable(&quot;HAS_COMPLETION&quot;) AS &quot;final_row__has_completion&quot;,
+    toNullable(&quot;COMPLETION_DATE&quot;) AS &quot;final_row__completion_date&quot;,
+    toNullable(&quot;PATIENT_ID&quot;) AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+      CAST(_source_2.&quot;DUE_DATE&quot; AS Nullable(Date32)) AS &quot;DUE_DATE&quot;,
+      CAST(_source_2.&quot;HAS_COMPLETION&quot; AS Nullable(Bool)) AS &quot;HAS_COMPLETION&quot;,
+      CAST(_source_2.&quot;COMPLETION_DATE&quot; AS Nullable(Date32)) AS &quot;COMPLETION_DATE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;PATIENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;DUE_DATE&quot;,
+        tupleElement(_fm_t, 3) AS &quot;HAS_COMPLETION&quot;,
+        tupleElement(_fm_t, 4) AS &quot;COMPLETION_DATE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;2024-01-15&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2024-02-15&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2024-01-20&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-18&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2024-02-10&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+              tuple(&#x27;6&#x27;, &#x27;2024-04-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+              tuple(&#x27;7&#x27;, &#x27;2024-02-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+              tuple(&#x27;8&#x27;, &#x27;2024-04-20&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_4vnhwnqy_2__w5 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64)),
+          CAST(6 AS Nullable(Int64)),
+          CAST(7 AS Nullable(Int64)),
+          CAST(8 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;PATIENT_ID&quot;
+  ) AS t_2
+), &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SITE&quot;) AS &quot;final_row__site&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+      CAST(_source_1.&quot;SITE&quot; AS Nullable(String)) AS &quot;SITE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;PATIENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;SITE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;north&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;north&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;north&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;south&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;south&#x27;),
+              tuple(&#x27;6&#x27;, &#x27;south&#x27;),
+              tuple(&#x27;7&#x27;, &#x27;east&#x27;),
+              tuple(&#x27;8&#x27;, &#x27;east&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_patient_id_2__w5 AS (
+  SELECT
+    CAST(keys_unnamed_4vnhwnqy.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;
+  FROM keys_unnamed_4vnhwnqy_2__w5 AS keys_unnamed_4vnhwnqy
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(&quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        groupArray(
+          tuple(
+            (
+              tuple(
+                CAST(&quot;GAPS&quot;.&quot;final_row__due_date&quot; AS Nullable(Date32)) AS &quot;due_date&quot;,
+                CASE
+                  WHEN CAST(&quot;GAPS&quot;.&quot;final_row__has_completion&quot; AS Nullable(Bool))
+                  THEN CAST(&quot;GAPS&quot;.&quot;final_row__completion_date&quot; AS Nullable(Date32))
+                  ELSE CAST(NULL AS Nullable(Date32))
+                END AS &quot;completed_date&quot;
+              )
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32)))))
+    ) AS &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;PATIENT_ID&quot;
+    FROM step_patient_id_2__w5 AS step_patient_id
+  ) AS source_UNNAMED_4VNHWNQY_2
+  LEFT JOIN &quot;_fm_isolated_GAPS_QUERY__w4&quot; AS &quot;GAPS&quot;
+    ON &quot;GAPS&quot;.&quot;PATIENT_ID&quot; = source_UNNAMED_4VNHWNQY_2.&quot;PATIENT_ID&quot;
+  GROUP BY
+    CAST(&quot;GAPS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2JAS4U&quot;,
+    &quot;UNNAMED_FEATURE_25DZ2Z&quot;
+  FROM CTE_3_aggregation__w2
+), step_all_gaps_dated__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(step_patient_id.&quot;PATIENT_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; tuple(
+          tupleElement(_fm_x, 1),
+          tupleElement(_fm_x, 2),
+          CAST(&#x27;2024-03-31&#x27; AS Nullable(Date32))
+        ),
+        COALESCE(
+          CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_25DZ2Z&quot; AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32))))),
+          CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32))))) AS Array(Nullable(Tuple(due_date Nullable(Date32), completed_date Nullable(Date32)))))
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Date32), Nullable(Date32))))) AS Array(
+        Nullable(Tuple(
+          due_date Nullable(Date32),
+          completed_date Nullable(Date32),
+          ref_date Nullable(Date32)
+        ))
+      ))
+    END AS &quot;ALL_GAPS_DATED&quot;,
+    CAST(step_patient_id.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;final_row__site&quot; AS Nullable(String)) AS &quot;PRIMARY_SITE&quot;
+  FROM step_patient_id_2__w5 AS step_patient_id
+  LEFT JOIN &quot;_fm_isolated_UNNAMED_FEATURE_7MUQYU_QUERY__w1&quot; AS &quot;UNNAMED_FEATURE_7MUQYU&quot;
+    ON &quot;UNNAMED_FEATURE_7MUQYU&quot;.&quot;PATIENT_ID&quot; = step_patient_id.&quot;PATIENT_ID&quot;
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(step_patient_id.&quot;PATIENT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_2JAS4U&quot;
+), CTE_4__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              (CAST(_fm_t.completed_date AS Nullable(Date32)) IS NOT NULL)
+              AND CAST(_fm_t.completed_date AS Nullable(Date32)) &lt;= CAST(_fm_t.due_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;CLOSED_GAPS&quot;
+  FROM step_all_gaps_dated__w0 AS s
+), CTE_5__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;ALL_GAPS_DATED&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.completed_date AS Nullable(Date32)) IS NULL
+              AND CAST(_fm_t.due_date AS Nullable(Date32)) &lt; CAST(_fm_t.ref_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;OVERDUE_GAPS&quot;
+  FROM CTE_4__w0 AS s
+), CTE_6__w0 AS (
+  SELECT
+    s.&quot;PATIENT_ID&quot;,
+    s.&quot;CLOSED_GAPS&quot;,
+    s.&quot;OVERDUE_GAPS&quot;,
+    s.&quot;PRIMARY_SITE&quot;,
+    CASE
+      WHEN &quot;ALL_GAPS_DATED&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;ALL_GAPS_DATED&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(
+            CAST(_fm_t.due_date AS Nullable(Date32)),
+            CAST(_fm_t.completed_date AS Nullable(Date32)),
+            CAST(_fm_t.ref_date AS Nullable(Date32))
+          ) AS Nullable(Tuple(
+            &quot;due_date&quot; Nullable(Date32),
+            &quot;completed_date&quot; Nullable(Date32),
+            &quot;ref_date&quot; Nullable(Date32)
+          ))),
+          arrayFilter(
+            _fm_t -&gt; (
+              CAST(_fm_t.completed_date AS Nullable(Date32)) IS NULL
+              AND CAST(_fm_t.due_date AS Nullable(Date32)) &gt;= CAST(_fm_t.ref_date AS Nullable(Date32))
+            ),
+            CAST(
+              &quot;ALL_GAPS_DATED&quot;,
+              replaceRegexpOne(toTypeName(&quot;ALL_GAPS_DATED&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;OPEN_GAPS&quot;
+  FROM CTE_5__w0 AS s
+), CTE_7_aggregation__w0 AS (
+  SELECT
+    &quot;PRIMARY_SITE&quot;,
+    tuple(
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_5&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_5&quot;) &lt;= 9223372036854775807
+        )
+        THEN CASE
+          WHEN throwIf(
+            2,
+            &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature CLOSED_ON_TIME. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+        END
+        ELSE CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_5&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_5&quot;) &lt;= 9223372036854775807
+          )
+          THEN CAST(NULL AS Nullable(Int64))
+          ELSE CAST(SUM(&quot;_FM_SHARED_5&quot;) AS Nullable(Int64))
+        END
+      END AS &quot;feature_or_field_q9rx1f6h&quot;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_6&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_6&quot;) &lt;= 9223372036854775807
+        )
+        THEN CASE
+          WHEN throwIf(
+            3,
+            &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OPEN_CT. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+        END
+        ELSE CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_6&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_6&quot;) &lt;= 9223372036854775807
+          )
+          THEN CAST(NULL AS Nullable(Int64))
+          ELSE CAST(SUM(&quot;_FM_SHARED_6&quot;) AS Nullable(Int64))
+        END
+      END AS &quot;feature_or_field_2ts3pjaz&quot;,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+        )
+        THEN CASE
+          WHEN throwIf(
+            4,
+            &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OVERDUE_CT. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+        END
+        ELSE CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_4&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_4&quot;) &lt;= 9223372036854775807
+          )
+          THEN CAST(NULL AS Nullable(Int64))
+          ELSE CAST(SUM(&quot;_FM_SHARED_4&quot;) AS Nullable(Int64))
+        END
+      END AS &quot;feature_or_field_25k325p4&quot;
+    ) AS &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(toNullable(
+        COALESCE(
+          CAST(CASE
+            WHEN isNull(&quot;OPEN_GAPS&quot;)
+            THEN NULL
+            ELSE LENGTH(
+              CAST(
+                &quot;OPEN_GAPS&quot;,
+                replaceRegexpOne(toTypeName(&quot;OPEN_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            )
+          END AS Nullable(Int64)),
+          CAST(0 AS Nullable(Int64))
+        )
+      ) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_6&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(toNullable(
+          COALESCE(
+            CAST(CASE
+              WHEN isNull(&quot;CLOSED_GAPS&quot;)
+              THEN NULL
+              ELSE LENGTH(
+                CAST(
+                  &quot;CLOSED_GAPS&quot;,
+                  replaceRegexpOne(toTypeName(&quot;CLOSED_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              )
+            END AS Nullable(Int64)),
+            CAST(0 AS Nullable(Int64))
+          )
+        ) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_5&quot;
+      FROM (
+        SELECT
+          *,
+          CAST(toNullable(
+            COALESCE(
+              CAST(CASE
+                WHEN isNull(&quot;OVERDUE_GAPS&quot;)
+                THEN NULL
+                ELSE LENGTH(
+                  CAST(
+                    &quot;OVERDUE_GAPS&quot;,
+                    replaceRegexpOne(toTypeName(&quot;OVERDUE_GAPS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              END AS Nullable(Int64)),
+              CAST(0 AS Nullable(Int64))
+            )
+          ) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_4&quot;
+        FROM CTE_6__w0
+      ) AS CTE_6__w0
+    ) AS CTE_6__w0
+  ) AS CTE_6__w0
+  GROUP BY
+    &quot;PRIMARY_SITE&quot;
+), step_closed_on_time__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_q9rx1f6h&quot; AS Nullable(Int64)) AS &quot;CLOSED_ON_TIME&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_2ts3pjaz&quot; AS Nullable(Int64)) AS &quot;OPEN_CT&quot;,
+    CAST(&quot;AGGREGATE_2G5SQ4E2&quot;.&quot;feature_or_field_25k325p4&quot; AS Nullable(Int64)) AS &quot;OVERDUE_CT&quot;,
+    &quot;PRIMARY_SITE&quot;,
+    &quot;AGGREGATE_2G5SQ4E2&quot;
+  FROM CTE_7_aggregation__w0
+)
+SELECT
+  &quot;PRIMARY_SITE&quot;,
+  &quot;CLOSED_ON_TIME&quot;,
+  &quot;OVERDUE_CT&quot;,
+  &quot;OPEN_CT&quot;,
+  CAST(SIGN(&quot;_FM_SHARED_1&quot;) * FLOOR(ABS(&quot;_FM_SHARED_1&quot;) * POWER(10, CAST(1 AS Nullable(Int64))) + 0.5) / POWER(10, CAST(1 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;COMPLIANCE_PCT&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_2&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;_FM_SHARED_3&quot; IS NULL OR &quot;UNNAMED_FEATURE_T1EK2F&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT &quot;_FM_SHARED_3&quot; &lt;&gt; 0 AND NOT isNaN(&quot;_FM_SHARED_3&quot;)
+        THEN CASE
+          WHEN throwIf(
+            5,
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST(&quot;UNNAMED_FEATURE_T1EK2F&quot; / &quot;_FM_SHARED_3&quot; AS Nullable(Float64))
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(&quot;CLOSED_ON_TIME&quot; AS Nullable(Float64)) AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_T1EK2F&quot;,
+        &quot;CLOSED_ON_TIME&quot;,
+        &quot;OPEN_CT&quot;,
+        &quot;OVERDUE_CT&quot;,
+        &quot;PRIMARY_SITE&quot;,
+        &quot;AGGREGATE_2G5SQ4E2&quot;,
+        CAST(nullIf(
+          CAST(&quot;CLOSED_ON_TIME&quot; + &quot;OVERDUE_CT&quot; AS Nullable(Int64)),
+          CAST(0 AS Nullable(Int64))
+        ) AS Nullable(Float64)) AS &quot;_FM_SHARED_3&quot;
+      FROM step_closed_on_time__w0
+    ) AS step_unnamed_feature_t1ek2f__w0
+  ) AS step_unnamed_feature_t1ek2f__w0
+) AS step_unnamed_feature_t1ek2f__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_gaps_query__w4&quot; as (
+  select
+    *,
+    &quot;due_date&quot; as &quot;final_row__due_date&quot;,
+    &quot;has_completion&quot; as &quot;final_row__has_completion&quot;,
+    &quot;completion_date&quot; as &quot;final_row__completion_date&quot;,
+    &quot;patient_id&quot; as &quot;final_row__patient_id&quot;
+  from (
+    select
+      cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;,
+      cast(&quot;due_date&quot; as date) as &quot;due_date&quot;,
+      cast(&quot;has_completion&quot; as boolean) as &quot;has_completion&quot;,
+      cast(&quot;completion_date&quot; as date) as &quot;completion_date&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;2024-01-15&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-28&#x27;),
+      (&#x27;3&#x27;, &#x27;2024-02-15&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;4&#x27;, &#x27;2024-01-20&#x27;, &#x27;TRUE&#x27;, &#x27;2024-01-18&#x27;),
+      (&#x27;5&#x27;, &#x27;2024-02-10&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;6&#x27;, &#x27;2024-04-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;7&#x27;, &#x27;2024-02-01&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;),
+      (&#x27;8&#x27;, &#x27;2024-04-20&#x27;, &#x27;FALSE&#x27;, &#x27;2024-01-01&#x27;)) as _source_1(&quot;patient_id&quot;, &quot;due_date&quot;, &quot;has_completion&quot;, &quot;completion_date&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_unnamed_feature_7muqyu_query__w1&quot; as (
+  select
+    *,
+    &quot;site&quot; as &quot;final_row__site&quot;
+  from (
+    select
+      cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;,
+      cast(&quot;site&quot; as varchar) as &quot;site&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;north&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;),
+      (&#x27;3&#x27;, &#x27;north&#x27;),
+      (&#x27;4&#x27;, &#x27;south&#x27;),
+      (&#x27;5&#x27;, &#x27;south&#x27;),
+      (&#x27;6&#x27;, &#x27;south&#x27;),
+      (&#x27;7&#x27;, &#x27;east&#x27;),
+      (&#x27;8&#x27;, &#x27;east&#x27;)) as _source_2(&quot;patient_id&quot;, &quot;site&quot;)
+  ) as _wrapped_2
+), step_patient_id_2__w5 as (
+  select
+    cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint),
+          cast(6 as bigint),
+          cast(7 as bigint),
+          cast(8 as bigint)
+        )
+      ) as &quot;patient_id&quot;
+  ) as t_1
+), source_external_with_bindings_56dwmk72__w2 as (
+  select
+    &quot;source_gaps_query&quot;.&quot;final_row__due_date&quot; as &quot;unnamed_feature_spyba9&quot;, /*  */
+    &quot;source_gaps_query&quot;.&quot;final_row__has_completion&quot; as &quot;unnamed_feature_2c48dn&quot;,
+    &quot;source_gaps_query&quot;.&quot;final_row__completion_date&quot; as &quot;unnamed_feature_z2sdzr&quot;,
+    &quot;source_gaps_query&quot;.&quot;final_row__patient_id&quot; as &quot;unnamed_feature_2jas4u&quot;
+  from (
+    select distinct
+      &quot;patient_id&quot;
+    from step_patient_id_2__w5 as step_patient_id
+  ) as source_unnamed_4vnhwnqy_1
+  left join &quot;_fm_isolated_gaps_query__w4&quot; as &quot;source_gaps_query&quot;
+    on &quot;source_gaps_query&quot;.&quot;patient_id&quot; = source_unnamed_4vnhwnqy_1.&quot;patient_id&quot;
+), source_external_with_bindings_kttnxzkz__w0 as (
+  select
+    step_patient_id.&quot;patient_id&quot; as &quot;patient_id&quot;, /*  */
+    &quot;source_unnamed_feature_7muqyu_query&quot;.&quot;final_row__site&quot; as &quot;primary_site&quot;
+  from step_patient_id_2__w5 as step_patient_id
+  left join &quot;_fm_isolated_unnamed_feature_7muqyu_query__w1&quot; as &quot;source_unnamed_feature_7muqyu_query&quot;
+    on &quot;source_unnamed_feature_7muqyu_query&quot;.&quot;patient_id&quot; = step_patient_id.&quot;patient_id&quot;
+), step_unnamed_feature_2m85vx__w2 as (
+  select
+    named_struct(
+      &#x27;due_date&#x27;,
+      &quot;unnamed_feature_spyba9&quot;,
+      &#x27;completed_date&#x27;,
+      case
+        when &quot;unnamed_feature_2c48dn&quot;
+        then &quot;unnamed_feature_z2sdzr&quot;
+        else cast(null as date)
+      end
+    ) as &quot;unnamed_feature_2m85vx&quot;,
+    &quot;unnamed_feature_2jas4u&quot;
+  from source_external_with_bindings_56dwmk72__w2
+), cte_3_aggregation__w2 as (
+  select
+    &quot;unnamed_feature_2jas4u&quot;,
+    coalesce(
+      array_agg(&quot;unnamed_feature_2m85vx&quot;),
+      array_slice(
+        make_array(
+          named_struct(&#x27;due_date&#x27;, cast(null as date), &#x27;completed_date&#x27;, cast(null as date))
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_25dz2z&quot;
+  from step_unnamed_feature_2m85vx__w2
+  group by
+    &quot;unnamed_feature_2jas4u&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_2jas4u&quot;,
+    &quot;unnamed_feature_25dz2z&quot;
+  from cte_3_aggregation__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;patient_id&quot; as &quot;patient_id&quot;,
+    prev.&quot;primary_site&quot; as &quot;primary_site&quot;,
+    case
+      when prev.&quot;patient_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_25dz2z&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;due_date&#x27;, cast(null as date), &#x27;completed_date&#x27;, cast(null as date))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;all_gaps&quot;
+  from source_external_with_bindings_kttnxzkz__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;patient_id&quot; = base_agg.&quot;unnamed_feature_2jas4u&quot;
+), step_all_gaps_dated__w0 as (
+  select
+    zip_merge(
+      &quot;all_gaps&quot;,
+      array_repeat(named_struct(&#x27;ref_date&#x27;, cast(&#x27;2024-03-31&#x27; as date)), array_length(&quot;all_gaps&quot;, 1))
+    ) as &quot;all_gaps_dated&quot;,
+    &quot;patient_id&quot;,
+    &quot;primary_site&quot;
+  from cte_2__w0
+), cte_4__w0 as (
+  select
+    s.&quot;patient_id&quot;,
+    s.&quot;all_gaps_dated&quot;,
+    s.&quot;primary_site&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            (cast(_fm_t[&#x27;completed_date&#x27;] as date) is not null)
+            and cast(_fm_t[&#x27;completed_date&#x27;] as date) &lt;= cast(_fm_t[&#x27;due_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;closed_gaps&quot;
+  from step_all_gaps_dated__w0 as s
+), cte_5__w0 as (
+  select
+    s.&quot;patient_id&quot;,
+    s.&quot;all_gaps_dated&quot;,
+    s.&quot;closed_gaps&quot;,
+    s.&quot;primary_site&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            cast(_fm_t[&#x27;completed_date&#x27;] as date) is null
+            and cast(_fm_t[&#x27;due_date&#x27;] as date) &lt; cast(_fm_t[&#x27;ref_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;overdue_gaps&quot;
+  from cte_4__w0 as s
+), cte_6__w0 as (
+  select
+    s.&quot;patient_id&quot;,
+    s.&quot;closed_gaps&quot;,
+    s.&quot;overdue_gaps&quot;,
+    s.&quot;primary_site&quot;,
+    case
+      when &quot;all_gaps_dated&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;all_gaps_dated&quot;,
+          (_fm_t) -&gt; (
+            cast(_fm_t[&#x27;completed_date&#x27;] as date) is null
+            and cast(_fm_t[&#x27;due_date&#x27;] as date) &gt;= cast(_fm_t[&#x27;ref_date&#x27;] as date)
+          )
+        ),
+        (_fm_t) -&gt; named_struct(
+          &#x27;due_date&#x27;,
+          cast(_fm_t[&#x27;due_date&#x27;] as date),
+          &#x27;completed_date&#x27;,
+          cast(_fm_t[&#x27;completed_date&#x27;] as date),
+          &#x27;ref_date&#x27;,
+          cast(_fm_t[&#x27;ref_date&#x27;] as date)
+        )
+      )
+    end as &quot;open_gaps&quot;
+  from cte_5__w0 as s
+), cte_7_aggregation__w0 as (
+  select
+    &quot;primary_site&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_4&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_4&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature CLOSED_ON_TIME. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_4&quot;) as bigint)
+    end as &quot;feature_or_field_q9rx1f6h&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_5&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_5&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OPEN_CT. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_5&quot;) as bigint)
+    end as &quot;feature_or_field_2ts3pjaz&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_3&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_3&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature OVERDUE_CT. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_3&quot;) as bigint)
+    end as &quot;feature_or_field_25k325p4&quot;
+  from (
+    select
+      *,
+      cast(coalesce(array_length(&quot;open_gaps&quot;, 1), cast(0 as bigint)) as decimal(38, 0)) as &quot;_fm_shared_5&quot;
+    from (
+      select
+        *,
+        cast(coalesce(array_length(&quot;closed_gaps&quot;, 1), cast(0 as bigint)) as decimal(38, 0)) as &quot;_fm_shared_4&quot;
+      from (
+        select
+          *,
+          cast(coalesce(array_length(&quot;overdue_gaps&quot;, 1), cast(0 as bigint)) as decimal(38, 0)) as &quot;_fm_shared_3&quot;
+        from cte_6__w0
+      ) as cte_6__w0
+    ) as cte_6__w0
+  ) as cte_6__w0
+  group by
+    &quot;primary_site&quot;
+), cte_7_aggregation_pack__w0 as (
+  select
+    &quot;primary_site&quot;,
+    named_struct(
+      &#x27;feature_or_field_q9rx1f6h&#x27;,
+      &quot;feature_or_field_q9rx1f6h&quot;,
+      &#x27;feature_or_field_2ts3pjaz&#x27;,
+      &quot;feature_or_field_2ts3pjaz&quot;,
+      &#x27;feature_or_field_25k325p4&#x27;,
+      &quot;feature_or_field_25k325p4&quot;
+    ) as &quot;aggregate_2g5sq4e2&quot;
+  from cte_7_aggregation__w0
+), step_closed_on_time__w0 as (
+  select
+    &quot;aggregate_2g5sq4e2&quot;[&#x27;feature_or_field_q9rx1f6h&#x27;] as &quot;closed_on_time&quot;,
+    &quot;aggregate_2g5sq4e2&quot;[&#x27;feature_or_field_2ts3pjaz&#x27;] as &quot;open_ct&quot;,
+    &quot;aggregate_2g5sq4e2&quot;[&#x27;feature_or_field_25k325p4&#x27;] as &quot;overdue_ct&quot;,
+    &quot;primary_site&quot;,
+    &quot;aggregate_2g5sq4e2&quot;
+  from cte_7_aggregation_pack__w0
+)
+select
+  &quot;primary_site&quot;,
+  &quot;closed_on_time&quot;,
+  &quot;overdue_ct&quot;,
+  &quot;open_ct&quot;,
+  cast(round(
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end,
+    cast(1 as bigint)
+  ) as double) as &quot;compliance_pct&quot;
+from (
+  select
+    *,
+    case
+      when &quot;_fm_shared_2&quot; is null or &quot;unnamed_feature_t1ek2f&quot; is null
+      then cast(null as double)
+      when not &quot;_fm_shared_2&quot; &lt;&gt; 0 and not isnan(&quot;_fm_shared_2&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * CLOSED_ON_TIME::DOUBLE / NULLIF(CLOSED_ON_TIME + OVERDUE_CT, 0)::DOUBLE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(cast(&quot;unnamed_feature_t1ek2f&quot; as double) / &quot;_fm_shared_2&quot; as double)
+    end as &quot;_fm_shared_1&quot;
+  from (
+    select
+      cast(cast(&#x27;100.0&#x27; as double) * cast(&quot;closed_on_time&quot; as double) as double) as &quot;unnamed_feature_t1ek2f&quot;,
+      &quot;closed_on_time&quot;,
+      &quot;open_ct&quot;,
+      &quot;overdue_ct&quot;,
+      &quot;primary_site&quot;,
+      &quot;aggregate_2g5sq4e2&quot;,
+      cast(nullif(cast(&quot;closed_on_time&quot; + &quot;overdue_ct&quot; as bigint), cast(0 as bigint)) as double) as &quot;_fm_shared_2&quot;
+    from step_closed_on_time__w0
+  ) as step_unnamed_feature_t1ek2f__w0
+) as step_unnamed_feature_t1ek2f__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_hba1c_compliance"><h2>help_hba1c_compliance</h2>
+<p class=muted>Id <code>llms/1-temporal_patterns/periodic_compliance.slt#003.help_hba1c_compliance</code>; tags: hba1c_compliance</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    patients := ENTITY(),
+    patient_id := INPUT(BIGINT#patients),
+    encounters_keys := ENTITY(),
+    encounters_key := INPUT(BIGINT#encounters_keys),
+    encounters := INLINE_COLUMNS(
+        encounters_key BIGINT#encounters_keys BIND TO encounters_key,
+        patient_id BIGINT,
+        admit_date DATE
+        FROM CSV(
+            encounters_key,patient_id,admit_date
+            1,2,2024-02-10
+            2,2,2024-02-25
+        )
+    ),
+    orders_keys := ENTITY(),
+    orders_key := INPUT(BIGINT#orders_keys),
+    orders := INLINE_COLUMNS(
+        orders_key BIGINT#orders_keys BIND TO orders_key,
+        patient_id BIGINT,
+        item VARCHAR,
+        resulted_at TIMESTAMP,
+        status VARCHAR
+        FROM CSV(
+            orders_key,patient_id,item,resulted_at,status
+            1,2,hba1c,2024-02-15 10:00:00,final
+            2,2,glucose,2024-02-20 09:00:00,final
+        )
+    ),
+    all_enc := patient_id.RELATED(
+        ARRAY_AGG(ROW(encounters[admit_date] AS admit_date))
+        GROUP BY (encounters[patient_id])
+    ),
+    active_quarters := all_enc.TRANSFORM(
+        RETURN COUNT(DISTINCT DATE_TRUNC(admit_date::TIMESTAMP, &#x27;quarter&#x27;)) AS qstart
+    ).UNWRAP_ONE(),
+    all_ord := patient_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                orders[item] AS item,
+                orders[resulted_at] AS resulted_at,
+                orders[status] AS status
+            )
+        )
+        GROUP BY (orders[patient_id])
+    ),
+    covered_quarters := all_ord.TRANSFORM(
+        RETURN COUNT(DISTINCT DATE_TRUNC(resulted_at::TIMESTAMP, &#x27;quarter&#x27;))
+        FILTER (WHERE item = &#x27;hba1c&#x27; AND status = &#x27;final&#x27;) AS qstart
+    ).UNWRAP_ONE(),
+    compliance_pct := ROUND(
+        100e0 * covered_quarters::DOUBLE / active_quarters::DOUBLE,
+        1
+    )
+RETURN
+    patient_id,
+    active_quarters,
+    covered_quarters,
+    compliance_pct
+FOR
+    patient_id := BIND_VALUES(ARRAY(2)),
+    NESTED encounters_key := BIND_VALUES(ARRAY(1, 2)),
+    NESTED orders_key := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result</h3><table><tr><th>PATIENT_ID <span class=muted>BIGINT</span></th><th>ACTIVE_QUARTERS <span class=muted>BIGINT</span></th><th>COVERED_QUARTERS <span class=muted>BIGINT</span></th><th>COMPLIANCE_PCT <span class=muted>DATE</span></th></tr><tr><td>2</td><td>1</td><td>1</td><td>100</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;admit_date&quot; AS &quot;final_row__admit_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;ADMIT_DATE&quot; AS DATE) AS &quot;ADMIT_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;2024-02-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;2024-02-25&#x27;)) AS _source_1(&quot;ENCOUNTERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ADMIT_DATE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;item&quot; AS &quot;final_row__item&quot;,
+    &quot;resulted_at&quot; AS &quot;final_row__resulted_at&quot;,
+    &quot;status&quot; AS &quot;final_row__status&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;ITEM&quot; AS TEXT) AS &quot;ITEM&quot;,
+      CAST(&quot;RESULTED_AT&quot; AS TIMESTAMP(3)) AS &quot;RESULTED_AT&quot;,
+      CAST(&quot;STATUS&quot; AS TEXT) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;hba1c&#x27;, &#x27;2024-02-15 10:00:00&#x27;, &#x27;final&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;glucose&#x27;, &#x27;2024-02-20 09:00:00&#x27;, &#x27;final&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ITEM&quot;, &quot;RESULTED_AT&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25qqbxe2__w5 AS (
+  SELECT
+    &quot;ENCOUNTERS_KEY&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;ENCOUNTERS_KEY&quot;)
+), keys_unnamed_2gqmyhnb__w6 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDERS_KEY&quot;)
+), keys_unnamed_pkm6esy8__w0 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST([CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;PATIENT_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_22792C&quot;,
+    CAST(COUNT(
+      DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__admit_date&quot; AS TIMESTAMP(3)))
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;
+    FROM keys_unnamed_25qqbxe2__w5
+  ) AS &quot;source_UNNAMED_25QQBXE2&quot;
+  LEFT JOIN &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS &quot;ENCOUNTERS&quot;
+    ON &quot;ENCOUNTERS&quot;.&quot;ENCOUNTERS_KEY&quot; = &quot;source_UNNAMED_25QQBXE2&quot;.&quot;ENCOUNTERS_KEY&quot;
+  GROUP BY
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_3_aggregation_2__w2 AS (
+  SELECT
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    CAST(COUNT(DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, &quot;ORDERS&quot;.&quot;final_row__resulted_at&quot;)) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+    FROM keys_unnamed_2gqmyhnb__w6
+  ) AS &quot;source_UNNAMED_2GQMYHNB&quot;
+  JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;ORDERS&quot;
+    ON &quot;ORDERS&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2GQMYHNB&quot;.&quot;ORDERS_KEY&quot;
+  WHERE
+    &quot;ORDERS&quot;.&quot;final_row__item&quot; = &#x27;hba1c&#x27;
+    AND (
+      &quot;ORDERS&quot;.&quot;final_row__status&quot; = &#x27;final&#x27;
+    )
+  GROUP BY
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_22792C&quot;,
+    &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM CTE_3_aggregation_2__w2 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF261W2XCN&quot;, 0)
+    END AS &quot;ACTIVE_QUARTERS&quot;
+  FROM keys_unnamed_pkm6esy8__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_22792C&quot;
+), step_compliance_pct__w0 AS (
+  SELECT
+    CAST(ROUND(
+      CASE
+        WHEN NOT ISFINITE(
+          CASE
+            WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) IS NULL
+            OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+            END AS DOUBLE) AS DOUBLE) IS NULL
+            THEN CAST(NULL AS DOUBLE)
+            WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) &lt;&gt; 0
+            AND NOT ISNAN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+            END AS DOUBLE) AS DOUBLE) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) AS DOUBLE)
+          END
+        )
+        THEN ERROR(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CASE
+          WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) IS NULL
+          OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE) AS DOUBLE) IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) &lt;&gt; 0
+          AND NOT ISNAN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE))
+          THEN ERROR(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE) AS DOUBLE) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) AS DOUBLE)
+        END
+      END,
+      CAST(CAST(1 AS BIGINT) AS INT)
+    ) AS DOUBLE) AS &quot;COMPLIANCE_PCT&quot;,
+    prev.&quot;ACTIVE_QUARTERS&quot;,
+    CASE
+      WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+    END AS &quot;COVERED_QUARTERS&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2B5RKR&quot;
+)
+SELECT
+  &quot;PATIENT_ID&quot;,
+  &quot;ACTIVE_QUARTERS&quot;,
+  &quot;COVERED_QUARTERS&quot;,
+  &quot;COMPLIANCE_PCT&quot;
+FROM step_compliance_pct__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;ADMIT_DATE&quot; AS &quot;final_row__admit_date&quot;,
+    &quot;PATIENT_ID&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;ADMIT_DATE&quot; AS DATE) AS &quot;ADMIT_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;2024-02-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;2024-02-25&#x27;)) AS _source_1(&quot;ENCOUNTERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ADMIT_DATE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;ITEM&quot; AS &quot;final_row__item&quot;,
+    &quot;RESULTED_AT&quot; AS &quot;final_row__resulted_at&quot;,
+    &quot;STATUS&quot; AS &quot;final_row__status&quot;,
+    &quot;PATIENT_ID&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+      CAST(&quot;RESULTED_AT&quot; AS TIMESTAMP(3)) AS &quot;RESULTED_AT&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;hba1c&#x27;, &#x27;2024-02-15 10:00:00&#x27;, &#x27;final&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;glucose&#x27;, &#x27;2024-02-20 09:00:00&#x27;, &#x27;final&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ITEM&quot;, &quot;RESULTED_AT&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25qqbxe2__w5 AS (
+  SELECT
+    CAST(t_2.&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_2(&quot;ENCOUNTERS_KEY&quot;)
+), keys_unnamed_2gqmyhnb__w6 AS (
+  SELECT
+    CAST(t_3.&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_3(&quot;ORDERS_KEY&quot;)
+), keys_unnamed_pkm6esy8__w0 AS (
+  SELECT
+    CAST(t_1.&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;
+  FROM (VALUES
+    (CAST(2 AS BIGINT))) AS t_1(&quot;PATIENT_ID&quot;)
+), step_encounters_key_2__w5 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ENCOUNTERS_KEY&quot;
+  FROM keys_unnamed_25qqbxe2__w5
+), step_orders_key_2__w6 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM keys_unnamed_2gqmyhnb__w6
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_22792C&quot;,
+    CAST(COUNT(
+      DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__admit_date&quot; AS TIMESTAMP(3)))
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ENCOUNTERS_KEY&quot;
+    FROM step_encounters_key_2__w5 AS step_encounters_key
+  ) AS &quot;source_UNNAMED_25QQBXE2&quot;
+  LEFT JOIN &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS &quot;ENCOUNTERS&quot;
+    ON &quot;ENCOUNTERS&quot;.&quot;ENCOUNTERS_KEY&quot; = &quot;source_UNNAMED_25QQBXE2&quot;.&quot;ENCOUNTERS_KEY&quot;
+  GROUP BY
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_3_aggregation_2__w2 AS (
+  SELECT
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    CAST(COUNT(DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, &quot;ORDERS&quot;.&quot;final_row__resulted_at&quot;)) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDERS_KEY&quot;
+    FROM step_orders_key_2__w6 AS step_orders_key
+  ) AS &quot;source_UNNAMED_2GQMYHNB&quot;
+  JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;ORDERS&quot;
+    ON &quot;ORDERS&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2GQMYHNB&quot;.&quot;ORDERS_KEY&quot;
+  WHERE
+    &quot;ORDERS&quot;.&quot;final_row__item&quot; = &#x27;hba1c&#x27;
+    AND (
+      &quot;ORDERS&quot;.&quot;final_row__status&quot; = &#x27;final&#x27;
+    )
+  GROUP BY
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_22792C&quot;,
+    &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM CTE_3_aggregation_2__w2 AS CTE_3_aggregation
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot;,
+    CASE
+      WHEN keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF261W2XCN&quot;, 0)
+    END AS &quot;ACTIVE_QUARTERS&quot;
+  FROM keys_unnamed_pkm6esy8__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_22792C&quot;
+), step_compliance_pct__w0 AS (
+  SELECT
+    CAST(ROUND(
+      CAST(CASE
+        WHEN CASE
+          WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) IS NULL
+          OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE PRECISION) AS DOUBLE PRECISION) IS NULL
+          THEN CAST(NULL AS DOUBLE PRECISION)
+          WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+          AND NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+          ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE PRECISION) AS DOUBLE PRECISION) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+        END IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CASE
+          WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) IS NULL
+          OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE PRECISION) AS DOUBLE PRECISION) IS NULL
+          THEN CAST(NULL AS DOUBLE PRECISION)
+          WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+          AND NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+          THEN CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+          ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE PRECISION) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE PRECISION) AS DOUBLE PRECISION) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+        END
+      END AS DECIMAL),
+      CAST(CAST(1 AS BIGINT) AS INT)
+    ) AS DOUBLE PRECISION) AS &quot;COMPLIANCE_PCT&quot;,
+    prev.&quot;ACTIVE_QUARTERS&quot;,
+    CASE
+      WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+    END AS &quot;COVERED_QUARTERS&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2B5RKR&quot;
+)
+SELECT
+  &quot;PATIENT_ID&quot;,
+  &quot;ACTIVE_QUARTERS&quot;,
+  &quot;COVERED_QUARTERS&quot;,
+  &quot;COMPLIANCE_PCT&quot;
+FROM step_compliance_pct__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;admit_date&quot; AS &quot;final_row__admit_date&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;ADMIT_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;ADMIT_DATE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;2024-02-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;2024-02-25&#x27;)) AS _source_1(&quot;ENCOUNTERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ADMIT_DATE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;item&quot; AS &quot;final_row__item&quot;,
+    &quot;resulted_at&quot; AS &quot;final_row__resulted_at&quot;,
+    &quot;status&quot; AS &quot;final_row__status&quot;,
+    &quot;patient_id&quot; AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;,
+      CAST(&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+      CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+      CAST(REPLACE(&quot;RESULTED_AT&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;RESULTED_AT&quot;,
+      CAST(&quot;STATUS&quot; AS VARCHAR) AS &quot;STATUS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;hba1c&#x27;, &#x27;2024-02-15 10:00:00&#x27;, &#x27;final&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;glucose&#x27;, &#x27;2024-02-20 09:00:00&#x27;, &#x27;final&#x27;)) AS _source_2(&quot;ORDERS_KEY&quot;, &quot;PATIENT_ID&quot;, &quot;ITEM&quot;, &quot;RESULTED_AT&quot;, &quot;STATUS&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_25qqbxe2__w5 AS (
+  SELECT
+    &quot;ENCOUNTERS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ENCOUNTERS_KEY&quot;)
+), keys_unnamed_2gqmyhnb__w6 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDERS_KEY&quot;)
+), keys_unnamed_pkm6esy8__w0 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PATIENT_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_22792C&quot;,
+    CAST(COUNT(
+      DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__admit_date&quot; AS TIMESTAMP(3)))
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ENCOUNTERS_KEY&quot; AS BIGINT) AS &quot;ENCOUNTERS_KEY&quot;
+    FROM keys_unnamed_25qqbxe2__w5
+  ) AS &quot;source_UNNAMED_25QQBXE2&quot;
+  LEFT JOIN &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS &quot;ENCOUNTERS&quot;
+    ON &quot;ENCOUNTERS&quot;.&quot;ENCOUNTERS_KEY&quot; = &quot;source_UNNAMED_25QQBXE2&quot;.&quot;ENCOUNTERS_KEY&quot;
+  GROUP BY
+    &quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_3_aggregation_2__w2 AS (
+  SELECT
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot; AS &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    CAST(COUNT(DISTINCT DATE_TRUNC(&#x27;QUARTER&#x27;, &quot;ORDERS&quot;.&quot;final_row__resulted_at&quot;)) AS BIGINT) AS &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDERS_KEY&quot; AS BIGINT) AS &quot;ORDERS_KEY&quot;
+    FROM keys_unnamed_2gqmyhnb__w6
+  ) AS &quot;source_UNNAMED_2GQMYHNB&quot;
+  JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;ORDERS&quot;
+    ON &quot;ORDERS&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2GQMYHNB&quot;.&quot;ORDERS_KEY&quot;
+  WHERE
+    &quot;ORDERS&quot;.&quot;final_row__item&quot; = &#x27;hba1c&#x27;
+    AND (
+      &quot;ORDERS&quot;.&quot;final_row__status&quot; = &#x27;final&#x27;
+    )
+  GROUP BY
+    &quot;ORDERS&quot;.&quot;final_row__patient_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_22792C&quot;,
+    &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM CTE_3_aggregation_2__w2 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) AS &quot;PATIENT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF261W2XCN&quot;, 0)
+    END AS &quot;ACTIVE_QUARTERS&quot;
+  FROM keys_unnamed_pkm6esy8__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_22792C&quot;
+), step_compliance_pct__w0 AS (
+  SELECT
+    CAST(ROUND(
+      CASE
+        WHEN NOT IS_FINITE(
+          CASE
+            WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) IS NULL
+            OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+            END AS DOUBLE) AS DOUBLE) IS NULL
+            THEN CAST(NULL AS DOUBLE)
+            WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) &lt;&gt; 0
+            AND NOT IS_NAN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE))
+            THEN FAIL(
+              &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+            END AS DOUBLE) AS DOUBLE) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) AS DOUBLE)
+          END
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CASE
+          WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) IS NULL
+          OR CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE) AS DOUBLE) IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) &lt;&gt; 0
+          AND NOT IS_NAN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE))
+          THEN FAIL(
+            &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS DOUBLE) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+          END AS DOUBLE) AS DOUBLE) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS DOUBLE) AS DOUBLE)
+        END
+      END,
+      CAST(CAST(1 AS BIGINT) AS INTEGER)
+    ) AS DOUBLE) AS &quot;COMPLIANCE_PCT&quot;,
+    prev.&quot;ACTIVE_QUARTERS&quot;,
+    CASE
+      WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+    END AS &quot;COVERED_QUARTERS&quot;,
+    prev.&quot;PATIENT_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2B5RKR&quot;
+)
+SELECT
+  &quot;PATIENT_ID&quot;,
+  &quot;ACTIVE_QUARTERS&quot;,
+  &quot;COVERED_QUARTERS&quot;,
+  &quot;COMPLIANCE_PCT&quot;
+FROM step_compliance_pct__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ADMIT_DATE&quot;) AS &quot;final_row__admit_date&quot;,
+    toNullable(&quot;PATIENT_ID&quot;) AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ENCOUNTERS_KEY&quot; AS Nullable(Int64)) AS &quot;ENCOUNTERS_KEY&quot;,
+      CAST(_source_1.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+      CAST(_source_1.&quot;ADMIT_DATE&quot; AS Nullable(Date32)) AS &quot;ADMIT_DATE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENCOUNTERS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PATIENT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;ADMIT_DATE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;2&#x27;, &#x27;2024-02-10&#x27;), tuple(&#x27;2&#x27;, &#x27;2&#x27;, &#x27;2024-02-25&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ITEM&quot;) AS &quot;final_row__item&quot;,
+    toNullable(&quot;RESULTED_AT&quot;) AS &quot;final_row__resulted_at&quot;,
+    toNullable(&quot;STATUS&quot;) AS &quot;final_row__status&quot;,
+    toNullable(&quot;PATIENT_ID&quot;) AS &quot;final_row__patient_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDERS_KEY&quot; AS Nullable(Int64)) AS &quot;ORDERS_KEY&quot;,
+      CAST(_source_2.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+      CAST(_source_2.&quot;ITEM&quot; AS Nullable(String)) AS &quot;ITEM&quot;,
+      CAST(_source_2.&quot;RESULTED_AT&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RESULTED_AT&quot;,
+      CAST(_source_2.&quot;STATUS&quot; AS Nullable(String)) AS &quot;STATUS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDERS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PATIENT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;ITEM&quot;,
+        tupleElement(_fm_t, 4) AS &quot;RESULTED_AT&quot;,
+        tupleElement(_fm_t, 5) AS &quot;STATUS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;2&#x27;, &#x27;hba1c&#x27;, &#x27;2024-02-15 10:00:00&#x27;, &#x27;final&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;2&#x27;, &#x27;glucose&#x27;, &#x27;2024-02-20 09:00:00&#x27;, &#x27;final&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_25qqbxe2__w5 AS (
+  SELECT
+    &quot;ENCOUNTERS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ENCOUNTERS_KEY&quot;
+  ) AS t_1
+), keys_unnamed_2gqmyhnb__w6 AS (
+  SELECT
+    &quot;ORDERS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDERS_KEY&quot;
+  ) AS t_2
+), keys_unnamed_pkm6esy8__w0 AS (
+  SELECT
+    &quot;PATIENT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;PATIENT_ID&quot;
+  ) AS t
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_22792C&quot;,
+    CAST(COUNT(
+      DISTINCT dateTrunc(
+        &#x27;QUARTER&#x27;,
+        CAST(CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__admit_date&quot; AS Nullable(Date32)) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+      )
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_RF261W2XCN&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_25qqbxe2__w5.&quot;ENCOUNTERS_KEY&quot; AS Nullable(Int64)) AS &quot;ENCOUNTERS_KEY&quot;
+    FROM keys_unnamed_25qqbxe2__w5
+  ) AS &quot;source_UNNAMED_25QQBXE2&quot;
+  LEFT JOIN &quot;_fm_isolated_ENCOUNTERS_QUERY__w3&quot; AS &quot;ENCOUNTERS&quot;
+    ON &quot;ENCOUNTERS&quot;.&quot;ENCOUNTERS_KEY&quot; = &quot;source_UNNAMED_25QQBXE2&quot;.&quot;ENCOUNTERS_KEY&quot;
+  GROUP BY
+    CAST(&quot;ENCOUNTERS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64))
+), CTE_3_aggregation_2__w2 AS (
+  SELECT
+    CAST(&quot;ORDERS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    CAST(COUNT(
+      DISTINCT dateTrunc(
+        &#x27;QUARTER&#x27;,
+        CAST(&quot;ORDERS&quot;.&quot;final_row__resulted_at&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+      )
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2gqmyhnb__w6.&quot;ORDERS_KEY&quot; AS Nullable(Int64)) AS &quot;ORDERS_KEY&quot;
+    FROM keys_unnamed_2gqmyhnb__w6
+  ) AS &quot;source_UNNAMED_2GQMYHNB&quot;
+  JOIN &quot;_fm_isolated_ORDERS_QUERY__w4&quot; AS &quot;ORDERS&quot;
+    ON &quot;ORDERS&quot;.&quot;ORDERS_KEY&quot; = &quot;source_UNNAMED_2GQMYHNB&quot;.&quot;ORDERS_KEY&quot;
+  WHERE
+    CAST(&quot;ORDERS&quot;.&quot;final_row__item&quot; AS Nullable(String)) = &#x27;hba1c&#x27;
+    AND (
+      CAST(&quot;ORDERS&quot;.&quot;final_row__status&quot; AS Nullable(String)) = &#x27;final&#x27;
+    )
+  GROUP BY
+    CAST(&quot;ORDERS&quot;.&quot;final_row__patient_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_22792C&quot;,
+    &quot;UNNAMED_FEATURE_RF261W2XCN&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2B5RKR&quot;,
+    &quot;UNNAMED_FEATURE_RF27XKXBGV&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3_aggregation_2__w2 AS CTE_3_aggregation
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS Nullable(Int64)) AS &quot;PATIENT_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF261W2XCN&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;ACTIVE_QUARTERS&quot;
+  FROM keys_unnamed_pkm6esy8__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_pkm6esy8__w0.&quot;PATIENT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_22792C&quot;
+), step_compliance_pct__w0 AS (
+  SELECT
+    CAST(SIGN(
+      CASE
+        WHEN NOT isFinite(
+          CASE
+            WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) IS NULL
+            OR CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                ELSE 0
+              END
+            END AS Nullable(Float64)) AS Nullable(Float64)) IS NULL
+            THEN CAST(NULL AS Nullable(Float64))
+            WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) &lt;&gt; 0
+            AND NOT isNaN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)))
+            THEN CASE
+              WHEN throwIf(
+                4,
+                &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                ELSE 0
+              END
+            END AS Nullable(Float64)) AS Nullable(Float64)) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) AS Nullable(Float64))
+          END
+        )
+        THEN CASE
+          WHEN throwIf(
+            1,
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CASE
+          WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) IS NULL
+          OR CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE CASE
+              WHEN base_agg.&quot;__fm_matched&quot;
+              THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+              ELSE 0
+            END
+          END AS Nullable(Float64)) AS Nullable(Float64)) IS NULL
+          THEN CAST(NULL AS Nullable(Float64))
+          WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) &lt;&gt; 0
+          AND NOT isNaN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)))
+          THEN CASE
+            WHEN throwIf(
+              2,
+              &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+          END
+          ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+            WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+            THEN NULL
+            ELSE CASE
+              WHEN base_agg.&quot;__fm_matched&quot;
+              THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+              ELSE 0
+            END
+          END AS Nullable(Float64)) AS Nullable(Float64)) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) AS Nullable(Float64))
+        END
+      END
+    ) * FLOOR(
+      ABS(
+        CASE
+          WHEN NOT isFinite(
+            CASE
+              WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) IS NULL
+              OR CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+                WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+                THEN NULL
+                ELSE CASE
+                  WHEN base_agg.&quot;__fm_matched&quot;
+                  THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                  ELSE 0
+                END
+              END AS Nullable(Float64)) AS Nullable(Float64)) IS NULL
+              THEN CAST(NULL AS Nullable(Float64))
+              WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) &lt;&gt; 0
+              AND NOT isNaN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)))
+              THEN CASE
+                WHEN throwIf(
+                  6,
+                  &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+              END
+              ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+                WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+                THEN NULL
+                ELSE CASE
+                  WHEN base_agg.&quot;__fm_matched&quot;
+                  THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                  ELSE 0
+                END
+              END AS Nullable(Float64)) AS Nullable(Float64)) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) AS Nullable(Float64))
+            END
+          )
+          THEN CASE
+            WHEN throwIf(
+              3,
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+          END
+          ELSE CASE
+            WHEN CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) IS NULL
+            OR CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                ELSE 0
+              END
+            END AS Nullable(Float64)) AS Nullable(Float64)) IS NULL
+            THEN CAST(NULL AS Nullable(Float64))
+            WHEN NOT CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) &lt;&gt; 0
+            AND NOT isNaN(CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)))
+            THEN CASE
+              WHEN throwIf(
+                5,
+                &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(CAST(CAST(&#x27;100.0&#x27; AS Nullable(Float64)) * CAST(CASE
+              WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+                ELSE 0
+              END
+            END AS Nullable(Float64)) AS Nullable(Float64)) / CAST(prev.&quot;ACTIVE_QUARTERS&quot; AS Nullable(Float64)) AS Nullable(Float64))
+          END
+        END
+      ) * POWER(10, CAST(1 AS Nullable(Int64))) + 0.5
+    ) / POWER(10, CAST(1 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;COMPLIANCE_PCT&quot;,
+    prev.&quot;ACTIVE_QUARTERS&quot; AS &quot;ACTIVE_QUARTERS&quot;,
+    CASE
+      WHEN prev.&quot;PATIENT_ID&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RF27XKXBGV&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;COVERED_QUARTERS&quot;,
+    prev.&quot;PATIENT_ID&quot; AS &quot;PATIENT_ID&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;PATIENT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2B5RKR&quot;
+)
+SELECT
+  &quot;PATIENT_ID&quot;,
+  &quot;ACTIVE_QUARTERS&quot;,
+  &quot;COVERED_QUARTERS&quot;,
+  &quot;COMPLIANCE_PCT&quot;
+FROM step_compliance_pct__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_encounters_query__w3&quot; as (
+  select
+    *,
+    &quot;admit_date&quot; as &quot;final_row__admit_date&quot;,
+    &quot;patient_id&quot; as &quot;final_row__patient_id&quot;
+  from (
+    select
+      cast(&quot;encounters_key&quot; as bigint) as &quot;encounters_key&quot;,
+      cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;,
+      cast(&quot;admit_date&quot; as date) as &quot;admit_date&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;2024-02-10&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;2024-02-25&#x27;)) as _source_1(&quot;encounters_key&quot;, &quot;patient_id&quot;, &quot;admit_date&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_orders_query__w4&quot; as (
+  select
+    *,
+    &quot;item&quot; as &quot;final_row__item&quot;,
+    &quot;resulted_at&quot; as &quot;final_row__resulted_at&quot;,
+    &quot;status&quot; as &quot;final_row__status&quot;,
+    &quot;patient_id&quot; as &quot;final_row__patient_id&quot;
+  from (
+    select
+      cast(&quot;orders_key&quot; as bigint) as &quot;orders_key&quot;,
+      cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;,
+      cast(&quot;item&quot; as varchar) as &quot;item&quot;,
+      cast(&quot;resulted_at&quot; as timestamp(3)) as &quot;resulted_at&quot;,
+      cast(&quot;status&quot; as varchar) as &quot;status&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;2&#x27;, &#x27;hba1c&#x27;, &#x27;2024-02-15 10:00:00&#x27;, &#x27;final&#x27;),
+      (&#x27;2&#x27;, &#x27;2&#x27;, &#x27;glucose&#x27;, &#x27;2024-02-20 09:00:00&#x27;, &#x27;final&#x27;)) as _source_2(&quot;orders_key&quot;, &quot;patient_id&quot;, &quot;item&quot;, &quot;resulted_at&quot;, &quot;status&quot;)
+  ) as _wrapped_2
+), step_patient_id__w0 as (
+  select
+    cast(&quot;patient_id&quot; as bigint) as &quot;patient_id&quot;
+  from (
+    select
+      unnest(make_array(cast(2 as bigint))) as &quot;patient_id&quot;
+  ) as t_3
+), source_external_with_bindings_59kjv7hb__w1 as (
+  select
+    &quot;source_encounters_query&quot;.&quot;final_row__admit_date&quot; as &quot;unnamed_feature_catx1b&quot;,
+    &quot;source_encounters_query&quot;.&quot;final_row__patient_id&quot; as &quot;unnamed_feature_22792c&quot;
+  from (
+    select distinct
+      cast(&quot;encounters_key&quot; as bigint) as &quot;encounters_key&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;encounters_key&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_25qqbxe2&quot;
+  left join &quot;_fm_isolated_encounters_query__w3&quot; as &quot;source_encounters_query&quot;
+    on &quot;source_encounters_query&quot;.&quot;encounters_key&quot; = &quot;source_unnamed_25qqbxe2&quot;.&quot;encounters_key&quot;
+), source_external_with_bindings_2sngqjdy__w2 as (
+  select
+    &quot;source_orders_query&quot;.&quot;final_row__item&quot; as &quot;unnamed_feature_ekwj8x&quot;,
+    &quot;source_orders_query&quot;.&quot;final_row__resulted_at&quot; as &quot;unnamed_feature_c5kn7s&quot;,
+    &quot;source_orders_query&quot;.&quot;final_row__status&quot; as &quot;unnamed_feature_23dr5w&quot;,
+    &quot;source_orders_query&quot;.&quot;final_row__patient_id&quot; as &quot;unnamed_feature_2b5rkr&quot;
+  from (
+    select distinct
+      cast(&quot;orders_key&quot; as bigint) as &quot;orders_key&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;orders_key&quot;
+    ) as t_2
+  ) as &quot;source_unnamed_2gqmyhnb&quot;
+  left join &quot;_fm_isolated_orders_query__w4&quot; as &quot;source_orders_query&quot;
+    on &quot;source_orders_query&quot;.&quot;orders_key&quot; = &quot;source_unnamed_2gqmyhnb&quot;.&quot;orders_key&quot;
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_22792c&quot;,
+    cast(count(
+      distinct cast(date_trunc(&#x27;QUARTER&#x27;, cast(&quot;unnamed_feature_catx1b&quot; as timestamp(3))) as timestamp)
+    ) as bigint) as &quot;unnamed_feature_rf261w2xcn&quot;
+  from source_external_with_bindings_59kjv7hb__w1
+  group by
+    &quot;unnamed_feature_22792c&quot;
+), cte_3_aggregation_2__w2 as (
+  select
+    &quot;unnamed_feature_2b5rkr&quot;,
+    cast(count(distinct cast(date_trunc(&#x27;QUARTER&#x27;, &quot;unnamed_feature_c5kn7s&quot;) as timestamp)) as bigint) as &quot;unnamed_feature_rf27xkxbgv&quot;
+  from source_external_with_bindings_2sngqjdy__w2
+  where
+    (&quot;unnamed_feature_ekwj8x&quot; = &#x27;hba1c&#x27;) and (
+      &quot;unnamed_feature_23dr5w&quot; = &#x27;final&#x27;
+    )
+  group by
+    &quot;unnamed_feature_2b5rkr&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_22792c&quot;,
+    &quot;unnamed_feature_rf261w2xcn&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;patient_id&quot; as &quot;patient_id&quot;,
+    case
+      when prev.&quot;patient_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_rf261w2xcn&quot;, 0)
+    end as &quot;active_quarters&quot;
+  from step_patient_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;patient_id&quot; = base_agg.&quot;unnamed_feature_22792c&quot;
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_2b5rkr&quot;,
+    &quot;unnamed_feature_rf27xkxbgv&quot;
+  from cte_3_aggregation_2__w2 as cte_3_aggregation
+), cte_3__w0 as (
+  select
+    prev.&quot;active_quarters&quot; as &quot;active_quarters&quot;,
+    prev.&quot;patient_id&quot; as &quot;patient_id&quot;,
+    case
+      when prev.&quot;patient_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_rf27xkxbgv&quot;, 0)
+    end as &quot;covered_quarters&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;patient_id&quot; = base_agg.&quot;unnamed_feature_2b5rkr&quot;
+), step_unnamed_feature_2xzgp5__w0 as (
+  select
+    cast(cast(&#x27;100.0&#x27; as double) * cast(&quot;covered_quarters&quot; as double) as double) as &quot;unnamed_feature_2xzgp5&quot;,
+    &quot;active_quarters&quot;,
+    &quot;covered_quarters&quot;,
+    &quot;patient_id&quot;
+  from cte_3__w0
+)
+select
+  &quot;patient_id&quot;,
+  &quot;active_quarters&quot;,
+  &quot;covered_quarters&quot;,
+  cast(round(
+    case
+      when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else &quot;_fm_shared_1&quot;
+    end,
+    cast(1 as bigint)
+  ) as double) as &quot;compliance_pct&quot;
+from (
+  select
+    *,
+    case
+      when cast(&quot;active_quarters&quot; as double) is null or &quot;unnamed_feature_2xzgp5&quot; is null
+      then cast(null as double)
+      when not cast(&quot;active_quarters&quot; as double) &lt;&gt; 0
+      and not isnan(cast(&quot;active_quarters&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with 100e0 * COVERED_QUARTERS::DOUBLE / ACTIVE_QUARTERS::DOUBLE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;unnamed_feature_2xzgp5&quot; / cast(&quot;active_quarters&quot; as double) as double)
+    end as &quot;_fm_shared_1&quot;
+  from step_unnamed_feature_2xzgp5__w0
+) as step_unnamed_feature_2xzgp5__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

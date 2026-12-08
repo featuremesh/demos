@@ -1,0 +1,1815 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transform scope (llms/2-transform_patterns/transform_scope.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/transform_scope.slt</code></p><h1>Transform scope</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/transform_scope.md">https://docs.featuremesh.com/llms/transform_scope.md</a>. 2 snippets.</p><ul><li><a href="#help_scope_carry_scalar">help_scope_carry_scalar</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_scope_group_by_alias">help_scope_group_by_alias</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_scope_carry_scalar"><h2>help_scope_carry_scalar</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/transform_scope.slt#001.help_scope_carry_scalar</code>; tags: transform_scope, transform_carry, outer_feature_in_transform</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT, 4::BIGINT) AS id,
+        ARRAY(50::BIGINT, 120::BIGINT, 30::BIGINT, 200::BIGINT) AS amount
+    ),
+    avg_amount := orders.TRANSFORM(RETURN AVG(amount) OVER ()).UNWRAP_ONE(),
+    -- CARRY makes the outer scalar visible as a row field inside TRANSFORM
+    big_orders := orders.CARRY(avg_amount AS threshold).TRANSFORM(
+        RETURN
+            id,
+            amount
+        WHERE amount::DOUBLE &gt;.2 threshold
+        ORDER BY id
+    )
+RETURN
+    out := big_orders
+;</pre>
+<h3>Expected result</h3><table><tr><th>OUT <span class=muted>Q</span></th></tr><tr><td>[{id: 2, amount: 120}, {id: 4, amount: 200}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(
+              CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])
+            ),
+            ARRAY_LENGTH(
+              CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(
+            CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(
+            CAST([CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;amount&quot; BIGINT)[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0 AS (
+  SELECT
+    t.st.&quot;id&quot; AS &quot;id&quot;,
+    t.st.&quot;amount&quot; AS &quot;amount&quot;,
+    t.ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      ANY_VALUE(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, [])) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), step_amount__w1 AS MATERIALIZED (
+  SELECT
+    CAST(&quot;amount&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(&quot;id&quot; AS BIGINT) AS &quot;ID&quot;,
+    CAST(&quot;_xord&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0
+), step_unnamed_feature_21eqqq__w1 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(AMOUNT) OVER (). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_21EQQQ&quot;,
+    &quot;_XORD&quot;
+  FROM step_amount__w1
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;AMOUNT&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_amount__w1
+  ) AS &quot;_fm_global&quot;
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_21EQQQ&quot; AS &quot;field_1&quot;,
+    &quot;_XORD&quot;
+  FROM step_unnamed_feature_21eqqq__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_SLICE(
+      LIST_TRANSFORM(
+        LIST_SORT(ARRAY_AGG({&#x27;k0&#x27;: &quot;_XORD&quot;, &#x27;v&#x27;: {&#x27;field_1&#x27;: &quot;field_1&quot;}})),
+        LAMBDA _fm_e : _fm_e.v
+      ),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_2PY7PG&quot;
+  FROM CTE_1_transformation__w0
+), step_unnamed_feature_27g2zs__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      s.&quot;ORDERS&quot;,
+      LAMBDA _fm_x : STRUCT_INSERT(
+        _fm_x,
+        &quot;threshold&quot; := CASE
+          WHEN NOT ISFINITE(
+            LIST_ELEMENT(
+              (
+                CASE
+                  WHEN s.&quot;ORDERS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, [])
+                END
+              ),
+              1
+            ).&quot;field_1&quot;
+          )
+          THEN ERROR(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_AMOUNT. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE LIST_ELEMENT(
+            (
+              CASE
+                WHEN s.&quot;ORDERS&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, [])
+              END
+            ),
+            1
+          ).&quot;field_1&quot;
+        END
+      )
+    ) AS STRUCT(&quot;id&quot; BIGINT, &quot;amount&quot; BIGINT, &quot;threshold&quot; DOUBLE)[]) AS &quot;UNNAMED_FEATURE_27G2ZS&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_3__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_27G2ZS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_EXTRACT(
+          LIST_TRANSFORM(
+            [
+              LIST_FILTER(
+                &quot;UNNAMED_FEATURE_27G2ZS&quot;,
+                LAMBDA _fm_t : CASE
+                  WHEN TRY_CAST(CAST(CAST(_fm_t.&quot;amount&quot; AS BIGINT) AS DOUBLE) AS DECIMAL(38, 2)) IS NULL
+                  OR TRY_CAST(CASE
+                    WHEN NOT ISFINITE(CAST(_fm_t.&quot;threshold&quot; AS DOUBLE))
+                    THEN ERROR(
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                    )
+                    ELSE CAST(_fm_t.&quot;threshold&quot; AS DOUBLE)
+                  END AS DECIMAL(38, 2)) IS NULL
+                  THEN CAST(CAST(_fm_t.&quot;amount&quot; AS BIGINT) AS DOUBLE) &gt; CASE
+                    WHEN NOT ISFINITE(CAST(_fm_t.&quot;threshold&quot; AS DOUBLE))
+                    THEN ERROR(
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                    )
+                    ELSE CAST(_fm_t.&quot;threshold&quot; AS DOUBLE)
+                  END
+                  ELSE TRY_CAST(CAST(CAST(_fm_t.&quot;amount&quot; AS BIGINT) AS DOUBLE) AS DECIMAL(38, 2)) &gt; TRY_CAST(CASE
+                    WHEN NOT ISFINITE(CAST(_fm_t.&quot;threshold&quot; AS DOUBLE))
+                    THEN ERROR(
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                    )
+                    ELSE CAST(_fm_t.&quot;threshold&quot; AS DOUBLE)
+                  END AS DECIMAL(38, 2))
+                END
+              )
+            ],
+            LAMBDA _fm_s1 : LIST_SELECT(
+              _fm_s1,
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    _fm_s1,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;ASC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              )
+            )
+          ),
+          1
+        ),
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;amount&#x27;: CAST(_fm_t.&quot;amount&quot; AS BIGINT)}
+      )
+    END AS &quot;BIG_ORDERS&quot;
+  FROM step_unnamed_feature_27g2zs__w0 AS s
+)
+SELECT
+  &quot;BIG_ORDERS&quot; AS &quot;OUT&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_orders__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])
+          )[i],
+          &#x27;amount&#x27;,
+          (
+            CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;id&#x27; AS &quot;id&quot;,
+    t.st -&gt;&gt; &#x27;amount&#x27; AS &quot;amount&quot;,
+    t.ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), step_amount__w1 AS MATERIALIZED (
+  SELECT
+    CAST(t2.&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(t2.&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+    CAST(t2.&quot;_XORD&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;_xord&quot; AS &quot;_XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0
+  ) AS t2
+), step_unnamed_feature_21eqqq__w1 AS (
+  SELECT
+    CASE
+      WHEN &quot;_fm_global&quot;.&quot;_fm_global_0&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(AMOUNT) OVER (). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;UNNAMED_FEATURE_21EQQQ&quot;,
+    &quot;_XORD&quot;
+  FROM step_amount__w1
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;AMOUNT&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_amount__w1
+  ) AS &quot;_fm_global&quot;
+), CTE_1_transformation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_21EQQQ&quot; AS &quot;field_1&quot;,
+    &quot;_XORD&quot;
+  FROM step_unnamed_feature_21eqqq__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &quot;field_1&quot;) ORDER BY &quot;_XORD&quot; ASC) AS &quot;UNNAMED_FEATURE_2PY7PG&quot;
+  FROM CTE_1_transformation__w0
+), step_unnamed_feature_27g2zs__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN s.&quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          _fm_x -&gt; &#x27;id&#x27;,
+          &#x27;amount&#x27;,
+          _fm_x -&gt; &#x27;amount&#x27;,
+          &#x27;threshold&#x27;,
+          CASE
+            WHEN CAST((
+              (
+                CASE
+                  WHEN s.&quot;ORDERS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, &#x27;{}&#x27;)
+                END
+              )
+            )[CASE
+              WHEN 1 &lt; 0
+              THEN (
+                CARDINALITY(
+                  (
+                    CASE
+                      WHEN s.&quot;ORDERS&quot; IS NULL
+                      THEN NULL
+                      ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, &#x27;{}&#x27;)
+                    END
+                  )
+                )
+              ) + 1 + 1
+              ELSE 1
+            END] -&gt;&gt; &#x27;field_1&#x27; AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_AMOUNT. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+            ELSE CAST((
+              (
+                CASE
+                  WHEN s.&quot;ORDERS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, &#x27;{}&#x27;)
+                END
+              )
+            )[CASE
+              WHEN 1 &lt; 0
+              THEN (
+                CARDINALITY(
+                  (
+                    CASE
+                      WHEN s.&quot;ORDERS&quot; IS NULL
+                      THEN NULL
+                      ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, &#x27;{}&#x27;)
+                    END
+                  )
+                )
+              ) + 1 + 1
+              ELSE 1
+            END] -&gt;&gt; &#x27;field_1&#x27; AS DOUBLE PRECISION)
+          END
+        )
+      FROM UNNEST(s.&quot;ORDERS&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;UNNAMED_FEATURE_27G2ZS&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_3__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_27G2ZS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;id&#x27;, CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT), &#x27;amount&#x27;, CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT))
+      FROM UNNEST(&quot;UNNAMED_FEATURE_27G2ZS&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        CASE
+          WHEN CASE
+            WHEN ABS(CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT) AS DOUBLE PRECISION)) &lt; 1e36
+            THEN CAST(CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT) AS DOUBLE PRECISION) AS DECIMAL(38, 2))
+          END IS NULL
+          OR CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END IS NULL
+          THEN CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT) AS DOUBLE PRECISION) &gt; CASE
+            WHEN CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION) IN (
+              CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+              CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+            )
+            THEN CAST(CAST(CAST(NULLIF(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;,
+              CAST(RANDOM() AS TEXT)
+            ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+            ELSE CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION)
+          END
+          ELSE CASE
+            WHEN ABS(CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT) AS DOUBLE PRECISION)) &lt; 1e36
+            THEN CAST(CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS BIGINT) AS DOUBLE PRECISION) AS DECIMAL(38, 2))
+          END &gt; CASE
+            WHEN ABS(
+              CASE
+                WHEN CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION) IN (
+                  CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                  CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+                )
+                THEN CAST(CAST(CAST(NULLIF(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;,
+                  CAST(RANDOM() AS TEXT)
+                ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+                ELSE CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION)
+              END
+            ) &lt; 1e36
+            THEN CAST(CASE
+              WHEN CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION) IN (
+                CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+                CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+              )
+              THEN CAST(CAST(CAST(NULLIF(
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;,
+                CAST(RANDOM() AS TEXT)
+              ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+              ELSE CAST(_fm_t -&gt;&gt; &#x27;threshold&#x27; AS DOUBLE PRECISION)
+            END AS DECIMAL(38, 2))
+          END
+        END
+      ORDER BY
+        CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) ASC,
+        _fm_o)
+    END AS &quot;BIG_ORDERS&quot;
+  FROM step_unnamed_feature_27g2zs__w0 AS s
+)
+SELECT
+  CASE
+    WHEN &quot;BIG_ORDERS&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;id&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;), &#x27;amount&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;amount&#x27;))
+      END
+    FROM UNNEST(&quot;BIG_ORDERS&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;OUT&quot;
+FROM CTE_3__w0</pre>
+<p>Trino:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      OR CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))
+          ),
+          CARDINALITY(
+            CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS ARRAY(BIGINT))
+          )
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))
+              ),
+              CARDINALITY(
+                CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS ARRAY(BIGINT))
+              )
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            ),
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(50 AS BIGINT), CAST(120 AS BIGINT), CAST(30 AS BIGINT), CAST(200 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(id BIGINT, amount BIGINT)))
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0 AS (
+  SELECT
+    t.id AS &quot;id&quot;,
+    t.amount AS &quot;amount&quot;,
+    t._xord AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;ORDERS&quot;) WITH ORDINALITY AS t(id, amount, _xord)
+    ON TRUE
+), step_amount__w1 AS (
+  SELECT
+    CAST(&quot;amount&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(&quot;id&quot; AS BIGINT) AS &quot;ID&quot;,
+    CAST(&quot;_xord&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0
+), step_unnamed_feature_21eqqq__w1 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_fm_global&quot;.&quot;_fm_global_0&quot;)
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(AMOUNT) OVER (). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;UNNAMED_FEATURE_21EQQQ&quot;,
+    &quot;_XORD&quot;
+  FROM step_amount__w1
+  CROSS JOIN (
+    SELECT
+      AVG(&quot;AMOUNT&quot;) AS &quot;_fm_global_0&quot;
+    FROM step_amount__w1
+  ) AS &quot;_fm_global&quot;
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_21EQQQ&quot; AS &quot;field_1&quot;,
+    &quot;_XORD&quot;
+  FROM step_unnamed_feature_21eqqq__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(CAST(ROW(&quot;field_1&quot;) AS ROW(field_1 DOUBLE)) ORDER BY &quot;_XORD&quot; ASC),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_2PY7PG&quot;
+  FROM CTE_1_transformation__w0
+), step_unnamed_feature_27g2zs__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      s.&quot;ORDERS&quot;,
+      _fm_x -&gt; ROW(
+        _fm_x[1],
+        _fm_x[2],
+        CASE
+          WHEN NOT IS_FINITE(
+            ELEMENT_AT(
+              (
+                CASE
+                  WHEN s.&quot;ORDERS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, ARRAY[])
+                END
+              ),
+              1
+            ).field_1
+          )
+          THEN FAIL(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_AMOUNT. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE ELEMENT_AT(
+            (
+              CASE
+                WHEN s.&quot;ORDERS&quot; IS NULL
+                THEN NULL
+                ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;, ARRAY[])
+              END
+            ),
+            1
+          ).field_1
+        END
+      )
+    ) AS ARRAY(ROW(id BIGINT, amount BIGINT, threshold DOUBLE))) AS &quot;UNNAMED_FEATURE_27G2ZS&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_3__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_27G2ZS&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        ARRAY_SORT(
+          FILTER(
+            &quot;UNNAMED_FEATURE_27G2ZS&quot;,
+            _fm_t -&gt; CASE
+              WHEN TRY_CAST(CAST(CAST(_fm_t.amount AS BIGINT) AS DOUBLE) AS DECIMAL(38, 2)) IS NULL
+              OR TRY_CAST(CASE
+                WHEN NOT IS_FINITE(CAST(_fm_t.threshold AS DOUBLE))
+                THEN FAIL(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                )
+                ELSE CAST(_fm_t.threshold AS DOUBLE)
+              END AS DECIMAL(38, 2)) IS NULL
+              THEN CAST(CAST(_fm_t.amount AS BIGINT) AS DOUBLE) &gt; CASE
+                WHEN NOT IS_FINITE(CAST(_fm_t.threshold AS DOUBLE))
+                THEN FAIL(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                )
+                ELSE CAST(_fm_t.threshold AS DOUBLE)
+              END
+              ELSE TRY_CAST(CAST(CAST(_fm_t.amount AS BIGINT) AS DOUBLE) AS DECIMAL(38, 2)) &gt; TRY_CAST(CASE
+                WHEN NOT IS_FINITE(CAST(_fm_t.threshold AS DOUBLE))
+                THEN FAIL(
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                )
+                ELSE CAST(_fm_t.threshold AS DOUBLE)
+              END AS DECIMAL(38, 2))
+            END
+          ),
+          (_fm_a, _fm_b) -&gt; CASE
+            WHEN CAST(_fm_a.id AS BIGINT) IS NULL AND (CAST(_fm_b.id AS BIGINT) IS NOT NULL)
+            THEN 1
+            WHEN (CAST(_fm_a.id AS BIGINT) IS NOT NULL) AND CAST(_fm_b.id AS BIGINT) IS NULL
+            THEN -1
+            WHEN CAST(_fm_a.id AS BIGINT) &lt; CAST(_fm_b.id AS BIGINT)
+            THEN -1
+            WHEN CAST(_fm_a.id AS BIGINT) &gt; CAST(_fm_b.id AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.id AS BIGINT), CAST(_fm_t.amount AS BIGINT)) AS ROW(id BIGINT, amount BIGINT))
+      )
+    END AS &quot;BIG_ORDERS&quot;
+  FROM step_unnamed_feature_27g2zs__w0 AS s
+)
+SELECT
+  &quot;BIG_ORDERS&quot; AS &quot;OUT&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64)),
+            CAST(4 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(50 AS Nullable(Int64)),
+            CAST(120 AS Nullable(Int64)),
+            CAST(30 AS Nullable(Int64)),
+            CAST(200 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(4 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(50 AS Nullable(Int64)),
+                  CAST(120 AS Nullable(Int64)),
+                  CAST(30 AS Nullable(Int64)),
+                  CAST(200 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64))))) AS &quot;ORDERS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0 AS (
+  SELECT
+    st.&quot;id&quot; AS &quot;id&quot;,
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      any(step_orders__w0.&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64)))))
+      END
+    ) AS ordinality
+), step_amount__w1 AS (
+  SELECT
+    CAST(t2.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+    CAST(t2.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+    CAST(t2.&quot;_XORD&quot; AS Nullable(Int64)) AS &quot;_XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;_xord&quot; AS &quot;_XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_2PY7PG__w0
+  ) AS t2
+), step_unnamed_feature_21eqqq__w1 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(&quot;_fm_global&quot;.&quot;_fm_global_0&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(AMOUNT) OVER (). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_fm_global&quot;.&quot;_fm_global_0&quot;
+    END AS &quot;UNNAMED_FEATURE_21EQQQ&quot;,
+    &quot;_XORD&quot;
+  FROM step_amount__w1
+  CROSS JOIN (
+    SELECT
+      AVG(toNullable(&quot;AMOUNT&quot;)) AS &quot;_fm_global_0&quot;
+    FROM step_amount__w1
+  ) AS &quot;_fm_global&quot;
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_21EQQQ&quot; AS &quot;field_1&quot;,
+    &quot;_XORD&quot;
+  FROM step_unnamed_feature_21eqqq__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(tuple(tuple(&quot;field_1&quot; AS &quot;field_1&quot;), isNull(&quot;_XORD&quot;), &quot;_XORD&quot;))
+      )
+    ) AS &quot;UNNAMED_FEATURE_2PY7PG&quot;
+  FROM CTE_1_transformation__w0
+), step_unnamed_feature_27g2zs__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(s.&quot;ORDERS&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; tuple(
+          tupleElement(_fm_x, 1),
+          tupleElement(_fm_x, 2),
+          CASE
+            WHEN NOT isFinite(
+              CASE
+                WHEN s.&quot;ORDERS&quot; IS NULL
+                THEN NULL
+                ELSE arrayElementOrNull(
+                  COALESCE(
+                    CAST(CAST(p.&quot;UNNAMED_FEATURE_2PY7PG&quot; AS Array(Nullable(Tuple(Nullable(Float64))))) AS Array(Nullable(Tuple(field_1 Nullable(Float64))))),
+                    CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Float64))))) AS Array(Nullable(Tuple(field_1 Nullable(Float64)))))
+                  ),
+                  1
+                )
+              END.field_1
+            )
+            THEN CASE
+              WHEN throwIf(
+                2,
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_AMOUNT. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CASE
+              WHEN s.&quot;ORDERS&quot; IS NULL
+              THEN NULL
+              ELSE arrayElementOrNull(
+                COALESCE(
+                  CAST(CAST(p.&quot;UNNAMED_FEATURE_2PY7PG&quot; AS Array(Nullable(Tuple(Nullable(Float64))))) AS Array(Nullable(Tuple(field_1 Nullable(Float64))))),
+                  CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Float64))))) AS Array(Nullable(Tuple(field_1 Nullable(Float64)))))
+                ),
+                1
+              )
+            END.field_1
+          END
+        ),
+        CAST(s.&quot;ORDERS&quot;, replaceRegexpOne(toTypeName(s.&quot;ORDERS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Float64))))) AS Array(
+        Nullable(Tuple(id Nullable(Int64), amount Nullable(Int64), threshold Nullable(Float64)))
+      ))
+    END AS &quot;UNNAMED_FEATURE_27G2ZS&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;ORDERS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_2PY7PG&quot;)), 0) * 0
+    AND TRUE
+), CTE_3__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_27G2ZS&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_27G2ZS&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.id AS Nullable(Int64)), CAST(_fm_t.amount AS Nullable(Int64))) AS Nullable(Tuple(&quot;id&quot; Nullable(Int64), &quot;amount&quot; Nullable(Int64)))),
+          arraySort(
+            (_fm_t, _fm_i) -&gt; (
+              CAST(_fm_t.id AS Nullable(Int64)) IS NULL,
+              CAST(_fm_t.id AS Nullable(Int64)),
+              _fm_i
+            ),
+            arrayFilter(
+              _fm_t -&gt; CASE
+                WHEN toDecimal128OrNull(toString(CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64))), 2) IS NULL
+                OR toDecimal128OrNull(
+                  toString(
+                    tupleElement(
+                      (
+                        throwIf(
+                          COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                        ),
+                        CAST(_fm_t.threshold AS Nullable(Float64))
+                      ),
+                      2
+                    )
+                  ),
+                  2
+                ) IS NULL
+                THEN CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64)) &gt; tupleElement(
+                  (
+                    throwIf(
+                      COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                    ),
+                    CAST(_fm_t.threshold AS Nullable(Float64))
+                  ),
+                  2
+                )
+                ELSE toDecimal128OrNull(
+                  toString(ROUND(CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64)), 2)),
+                  2
+                ) &gt; toDecimal128OrNull(
+                  toString(
+                    ROUND(
+                      tupleElement(
+                        (
+                          throwIf(
+                            COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                          ),
+                          CAST(_fm_t.threshold AS Nullable(Float64))
+                        ),
+                        2
+                      ),
+                      2
+                    )
+                  ),
+                  2
+                )
+              END,
+              CAST(
+                &quot;UNNAMED_FEATURE_27G2ZS&quot;,
+                replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_27G2ZS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+              )
+            ),
+            arrayEnumerate(
+              arrayFilter(
+                _fm_t -&gt; CASE
+                  WHEN toDecimal128OrNull(toString(CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64))), 2) IS NULL
+                  OR toDecimal128OrNull(
+                    toString(
+                      tupleElement(
+                        (
+                          throwIf(
+                            COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                          ),
+                          CAST(_fm_t.threshold AS Nullable(Float64))
+                        ),
+                        2
+                      )
+                    ),
+                    2
+                  ) IS NULL
+                  THEN CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64)) &gt; tupleElement(
+                    (
+                      throwIf(
+                        COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                      ),
+                      CAST(_fm_t.threshold AS Nullable(Float64))
+                    ),
+                    2
+                  )
+                  ELSE toDecimal128OrNull(
+                    toString(ROUND(CAST(CAST(_fm_t.amount AS Nullable(Int64)) AS Nullable(Float64)), 2)),
+                    2
+                  ) &gt; toDecimal128OrNull(
+                    toString(
+                      ROUND(
+                        tupleElement(
+                          (
+                            throwIf(
+                              COALESCE(NOT isFinite(CAST(_fm_t.threshold AS Nullable(Float64))), FALSE),
+                              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+                            ),
+                            CAST(_fm_t.threshold AS Nullable(Float64))
+                          ),
+                          2
+                        ),
+                        2
+                      )
+                    ),
+                    2
+                  )
+                END,
+                CAST(
+                  &quot;UNNAMED_FEATURE_27G2ZS&quot;,
+                  replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_27G2ZS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              )
+            )
+          )
+        )
+      END
+    END AS &quot;BIG_ORDERS&quot;
+  FROM step_unnamed_feature_27g2zs__w0 AS s
+)
+SELECT
+  &quot;BIG_ORDERS&quot; AS &quot;OUT&quot;
+FROM CTE_3__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_orders__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint)),
+        &#x27;id&#x27;
+      ),
+      array_to_structs(
+        make_array(cast(50 as bigint), cast(120 as bigint), cast(30 as bigint), cast(200 as bigint)),
+        &#x27;amount&#x27;
+      )
+    ) as &quot;orders&quot;
+), cte_source_unnamed_feature_2py7pg__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    row_number() over () as &quot;_xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;orders&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;orders&quot;) ignore nulls as &quot;orders&quot;
+      from step_orders__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), step_amount__w1 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;_xord&quot; as bigint) as &quot;_xord&quot;
+  from cte_source_unnamed_feature_2py7pg__w0
+), step_unnamed_feature_21eqqq__w1 as (
+  select
+    case
+      when isnan(cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double))
+      or isinf(cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with AVG(AMOUNT) OVER (). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;_fm_global&quot;.&quot;_fm_global_0&quot; as double)
+    end as &quot;unnamed_feature_21eqqq&quot;,
+    &quot;_xord&quot;
+  from step_amount__w1
+  cross join (
+    select
+      avg(&quot;amount&quot;) as &quot;_fm_global_0&quot;
+    from step_amount__w1
+  ) as &quot;_fm_global&quot;
+), cte_1_transformation__w0 as (
+  select
+    &quot;unnamed_feature_21eqqq&quot; as &quot;field_1&quot;,
+    &quot;_xord&quot;
+  from step_unnamed_feature_21eqqq__w1
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(named_struct(&#x27;k0_0&#x27;, &quot;_xord&quot;, &#x27;v_0&#x27;, named_struct(&#x27;field_1&#x27;, &quot;field_1&quot;))),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;unnamed_feature_2py7pg&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    s.&quot;orders&quot;,
+    case
+      when s.&quot;orders&quot; is null
+      then null
+      else coalesce(
+        p.&quot;unnamed_feature_2py7pg&quot;,
+        array_slice(make_array(named_struct(&#x27;field_1&#x27;, cast(null as double))), 1, 0)
+      )
+    end as &quot;unnamed_feature_2py7pg&quot;
+  from step_orders__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), step_unnamed_feature_27g2zs__w0 as (
+  select
+    zip_merge(
+      &quot;orders&quot;,
+      array_repeat(
+        named_struct(
+          &#x27;threshold&#x27;,
+          case
+            when isnan(&quot;_fm_shared_1&quot;) or isinf(&quot;_fm_shared_1&quot;)
+            then cast(featuremesh_raise(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_AMOUNT. Please check your data or adapt the definition.&#x27;
+            ) as double)
+            else &quot;_fm_shared_1&quot;
+          end
+        ),
+        array_length(&quot;orders&quot;, 1)
+      )
+    ) as &quot;unnamed_feature_27g2zs&quot;
+  from (
+    select
+      *,
+      array_element(&quot;unnamed_feature_2py7pg&quot;, cast(1 as int))[&#x27;field_1&#x27;] as &quot;_fm_shared_1&quot;
+    from cte_1__w0
+  ) as cte_1__w0
+), cte_source_big_orders__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    &quot;st&quot;[&#x27;threshold&#x27;] as &quot;threshold&quot;,
+    row_number() over () as &quot;_xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;unnamed_feature_27g2zs&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;unnamed_feature_27g2zs&quot;) ignore nulls as &quot;unnamed_feature_27g2zs&quot;
+      from step_unnamed_feature_27g2zs__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), step_amount_2__w2 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    case
+      when isnan(cast(&quot;threshold&quot; as double)) or isinf(cast(&quot;threshold&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature THRESHOLD. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;threshold&quot; as double)
+    end as &quot;threshold&quot;,
+    cast(&quot;_xord&quot; as bigint) as &quot;_xord&quot;
+  from cte_source_big_orders__w0
+), cte_3_transformation__w0 as (
+  select
+    &quot;id&quot;,
+    &quot;amount&quot;,
+    &quot;_xord&quot;
+  from step_amount_2__w2 as step_amount
+  where
+    cast(case
+      when try_cast(cast(&quot;amount&quot; as double) as decimal(38, 2)) is null
+      or try_cast(&quot;threshold&quot; as decimal(38, 2)) is null
+      then cast(cast(&quot;amount&quot; as double) &gt; &quot;threshold&quot; as tinyint)
+      else cast(try_cast(cast(&quot;amount&quot; as double) as decimal(38, 2)) &gt; try_cast(&quot;threshold&quot; as decimal(38, 2)) as tinyint)
+    end as boolean)
+  order by
+    &quot;id&quot; asc
+), cte_3_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(&#x27;k0_1&#x27;, &quot;id&quot;, &#x27;k1_1&#x27;, &quot;_xord&quot;, &#x27;v_1&#x27;, named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;amount&#x27;, &quot;amount&quot;))
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;big_orders&quot;
+  from cte_3_transformation__w0
+), cte_3__w0 as (
+  select
+    case
+      when s.&quot;unnamed_feature_27g2zs&quot; is null
+      then null
+      else coalesce(
+        p.&quot;big_orders&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;id&#x27;, cast(null as bigint), &#x27;amount&#x27;, cast(null as bigint))),
+          1,
+          0
+        )
+      )
+    end as &quot;big_orders&quot;
+  from step_unnamed_feature_27g2zs__w0 as s
+  left join cte_3_packing__w0 as p
+    on true
+)
+select
+  &quot;big_orders&quot; as &quot;out&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_scope_group_by_alias"><h2>help_scope_group_by_alias</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/transform_scope.slt#002.help_scope_group_by_alias</code>; tags: transform_scope, group_by_alias, transform_group_by</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    orders := ZIP(
+        ARRAY(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;) AS category,
+        ARRAY(10::BIGINT, 20::BIGINT, 30::BIGINT, 15::BIGINT, 5::BIGINT) AS amount
+    ),
+    -- Alias goes after GROUP BY, not after the aggregate expression
+    by_cat := orders.TRANSFORM(
+        RETURN
+            category,
+            SUM(amount) GROUP BY (category) AS total
+        ORDER BY category
+    )
+RETURN
+    out := by_cat
+;</pre>
+<h3>Expected result</h3><table><tr><th>OUT <span class=muted>Q</span></th></tr><tr><td>[{category: A, total: 45}, {category: B, total: 35}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]) IS NULL
+      OR CAST([
+        CAST(10 AS BIGINT),
+        CAST(20 AS BIGINT),
+        CAST(30 AS BIGINT),
+        CAST(15 AS BIGINT),
+        CAST(5 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(10 AS BIGINT),
+                CAST(20 AS BIGINT),
+                CAST(30 AS BIGINT),
+                CAST(15 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(10 AS BIGINT),
+              CAST(20 AS BIGINT),
+              CAST(30 AS BIGINT),
+              CAST(15 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;category&quot; TEXT, &quot;amount&quot; BIGINT)[])
+    END AS &quot;ORDERS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;ORDERS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SORT(
+          LIST_TRANSFORM(
+            LIST_TRANSFORM(
+              LIST_DISTINCT(&quot;_fm_r0&quot;),
+              LAMBDA _fm_g : {&#x27;category&#x27;: _fm_g.k0, &#x27;total&#x27;: CAST(COALESCE(
+                TRY_CAST(LIST_SUM(
+                  LIST_TRANSFORM(
+                    LIST_FILTER(
+                      &quot;ORDERS&quot;,
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                    ),
+                    LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                  )
+                ) AS BIGINT),
+                CASE
+                  WHEN (LIST_SUM(
+                    LIST_TRANSFORM(
+                      LIST_FILTER(
+                        &quot;ORDERS&quot;,
+                        LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                      ),
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS BIGINT)
+                    )
+                  ) IS NOT NULL)
+                  THEN ERROR(
+                    &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+                  )
+                END
+              ) AS BIGINT)}
+            ),
+            LAMBDA _fm_v, _fm_i : {&#x27;s0&#x27;: _fm_v.&quot;category&quot; IS NULL, &#x27;s1&#x27;: _fm_v.&quot;category&quot;, &#x27;v&#x27;: _fm_v}
+          ),
+          &#x27;ASC&#x27;
+        ),
+        LAMBDA _fm_v : _fm_v.v
+      )
+    END AS &quot;BY_CAT&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;ORDERS&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;category&quot; AS TEXT)}) AS &quot;_fm_r0&quot;
+    FROM step_orders__w0
+  ) AS s
+)
+SELECT
+  &quot;BY_CAT&quot; AS &quot;OUT&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_orders__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(10 AS BIGINT),
+        CAST(20 AS BIGINT),
+        CAST(30 AS BIGINT),
+        CAST(15 AS BIGINT),
+        CAST(5 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;amount&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(10 AS BIGINT),
+              CAST(20 AS BIGINT),
+              CAST(30 AS BIGINT),
+              CAST(15 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(10 AS BIGINT),
+                CAST(20 AS BIGINT),
+                CAST(30 AS BIGINT),
+                CAST(15 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;ORDERS&quot;
+), CTE_SOURCE_BY_CAT__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;category&#x27; AS &quot;category&quot;,
+    t.st -&gt;&gt; &#x27;amount&#x27; AS &quot;amount&quot;,
+    t.ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;ORDERS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), step_amount__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(t2.&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(t2.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(t2.&quot;_XORD&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;_xord&quot; AS &quot;_XORD&quot;
+    FROM CTE_SOURCE_BY_CAT__w0
+  ) AS t2
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;AMOUNT&quot;) &gt;= -9223372036854775808 AND SUM(&quot;AMOUNT&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;AMOUNT&quot;)
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    CAST(MIN(&quot;_XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_u23w7dgc&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_u23w7dgc&quot; AS BIGINT) AS &quot;_XORD_FIRST&quot;
+  FROM CTE_2_aggregation__w1
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;category&#x27;, &quot;CATEGORY&quot;, &#x27;total&#x27;, &quot;TOTAL&quot;) ORDER BY &quot;CATEGORY&quot; ASC, &quot;_XORD_FIRST&quot; ASC
+    ) AS &quot;BY_CAT&quot;
+  FROM CTE_1_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE WHEN s.&quot;ORDERS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;BY_CAT&quot;, &#x27;{}&#x27;) END
+    ) AS &quot;OUT&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  CASE
+    WHEN &quot;OUT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;category&#x27;),
+          &#x27;total&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;total&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;OUT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_z8cu64__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(10 AS BIGINT), CAST(20 AS BIGINT), CAST(30 AS BIGINT), CAST(15 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_Z8CU64&quot;
+), step_orders__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR)) IS NULL
+      OR &quot;UNNAMED_FEATURE_Z8CU64&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(&quot;UNNAMED_FEATURE_Z8CU64&quot;)
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(&quot;UNNAMED_FEATURE_Z8CU64&quot;)
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_Z8CU64&quot;, _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(category VARCHAR, amount BIGINT)))
+    END AS &quot;ORDERS&quot;
+  FROM step_unnamed_feature_z8cu64__w0
+), CTE_SOURCE_BY_CAT__w0 AS (
+  SELECT
+    t.category AS &quot;category&quot;,
+    t.amount AS &quot;amount&quot;,
+    t._xord AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;ORDERS&quot;) WITH ORDINALITY AS t(category, amount, _xord)
+    ON TRUE
+), step_amount__w1 AS (
+  SELECT
+    CAST(&quot;amount&quot; AS BIGINT) AS &quot;AMOUNT&quot;,
+    CAST(&quot;category&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;_xord&quot; AS BIGINT) AS &quot;_XORD&quot;
+  FROM CTE_SOURCE_BY_CAT__w0
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;AMOUNT&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END,
+      CAST(MIN(&quot;_XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2bt9hc57 BIGINT, feature_or_field_u23w7dgc BIGINT)) AS &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_u23w7dgc&quot; AS BIGINT) AS &quot;_XORD_FIRST&quot;
+  FROM CTE_2_aggregation__w1
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_2_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;CATEGORY&quot;, &quot;TOTAL&quot;) AS ROW(category VARCHAR, total BIGINT)) ORDER BY &quot;CATEGORY&quot; ASC, &quot;_XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;BY_CAT&quot;
+  FROM CTE_2_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE WHEN s.&quot;ORDERS&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;BY_CAT&quot;, ARRAY[]) END
+    ) AS &quot;OUT&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_orders__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(10 AS Nullable(Int64)),
+            CAST(20 AS Nullable(Int64)),
+            CAST(30 AS Nullable(Int64)),
+            CAST(15 AS Nullable(Int64)),
+            CAST(5 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(10 AS Nullable(Int64)),
+                  CAST(20 AS Nullable(Int64)),
+                  CAST(30 AS Nullable(Int64)),
+                  CAST(15 AS Nullable(Int64)),
+                  CAST(5 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64))))) AS &quot;ORDERS&quot;
+), CTE_SOURCE_BY_CAT__w0 AS (
+  SELECT
+    st.&quot;category&quot; AS &quot;category&quot;,
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;_xord&quot;
+  FROM (
+    SELECT
+      any(step_orders__w0.&quot;ORDERS&quot;) AS &quot;ORDERS&quot;
+    FROM step_orders__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;ORDERS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;ORDERS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), amount Nullable(Int64)))))
+      END
+    ) AS ordinality
+), step_amount__w1 AS (
+  SELECT
+    CAST(t2.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;,
+    CAST(t2.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(t2.&quot;_XORD&quot; AS Nullable(Int64)) AS &quot;_XORD&quot;
+  FROM (
+    SELECT
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;_xord&quot; AS &quot;_XORD&quot;
+    FROM CTE_SOURCE_BY_CAT__w0
+  ) AS t2
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;AMOUNT&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;,
+    CAST(MIN(toNullable(&quot;_XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_u23w7dgc&quot;
+  FROM step_amount__w1
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_u23w7dgc&quot; AS Nullable(Int64)) AS &quot;_XORD_FIRST&quot;
+  FROM CTE_2_aggregation__w1
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;TOTAL&quot; AS &quot;total&quot;),
+            isNull(&quot;CATEGORY&quot;),
+            &quot;CATEGORY&quot;,
+            isNull(&quot;_XORD_FIRST&quot;),
+            &quot;_XORD_FIRST&quot;
+          )
+        )
+      )
+    ) AS &quot;BY_CAT&quot;
+  FROM CTE_1_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN s.&quot;ORDERS&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(
+          CAST(CAST(p.&quot;BY_CAT&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64))))),
+          CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(category Nullable(String), total Nullable(Int64)))))
+        )
+      END
+    ) AS &quot;OUT&quot;
+  FROM step_orders__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;ORDERS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;BY_CAT&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;OUT&quot;
+FROM step_out__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_orders__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;), &#x27;category&#x27;),
+      array_to_structs(
+        make_array(
+          cast(10 as bigint),
+          cast(20 as bigint),
+          cast(30 as bigint),
+          cast(15 as bigint),
+          cast(5 as bigint)
+        ),
+        &#x27;amount&#x27;
+      )
+    ) as &quot;orders&quot;
+), cte_source_by_cat__w0 as (
+  select
+    &quot;st&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;st&quot;[&#x27;amount&#x27;] as &quot;amount&quot;,
+    row_number() over () as &quot;_xord&quot;
+  from (
+    select
+      unnest(_source_keys.&quot;orders&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;orders&quot;) ignore nulls as &quot;orders&quot;
+      from step_orders__w0
+    ) as _source_keys
+  ) as _unnested
+), step_amount__w1 as (
+  select
+    cast(&quot;amount&quot; as bigint) as &quot;amount&quot;,
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;_xord&quot; as bigint) as &quot;_xord&quot;
+  from cte_source_by_cat__w0
+), cte_2_aggregation__w1 as (
+  select
+    &quot;category&quot;,
+    case
+      when not (
+        sum(cast(&quot;amount&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;amount&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;amount&quot; as decimal(38, 0))) as bigint)
+    end as &quot;feature_or_field_2bt9hc57&quot;,
+    cast(min(&quot;_xord&quot;) as bigint) as &quot;feature_or_field_u23w7dgc&quot;
+  from step_amount__w1
+  group by
+    &quot;category&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;category&quot;,
+    named_struct(
+      &#x27;feature_or_field_2bt9hc57&#x27;,
+      &quot;feature_or_field_2bt9hc57&quot;,
+      &#x27;feature_or_field_u23w7dgc&#x27;,
+      &quot;feature_or_field_u23w7dgc&quot;
+    ) as &quot;aggregate_2qgxyz9r&quot;
+  from cte_2_aggregation__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;category&quot;,
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_2bt9hc57&#x27;] as &quot;total&quot;,
+    &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_u23w7dgc&#x27;] as &quot;_xord_first&quot;
+  from cte_2_aggregation_pack__w1
+  order by
+    &quot;category&quot; asc
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;category&quot;,
+              &#x27;k1_0&#x27;,
+              &quot;_xord_first&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;category&#x27;, &quot;category&quot;, &#x27;total&#x27;, &quot;total&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;by_cat&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;orders&quot; is null
+      then null
+      else coalesce(
+        p.&quot;by_cat&quot;,
+        array_slice(
+          make_array(named_struct(&#x27;category&#x27;, cast(null as varchar), &#x27;total&#x27;, cast(null as bigint))),
+          1,
+          0
+        )
+      )
+    end as &quot;by_cat&quot;
+  from step_orders__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+)
+select
+  &quot;by_cat&quot; as &quot;out&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porting batch features (docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt</code></p><h1>Porting batch features</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/modeling_for_serving/porting_batch_features">https://docs.featuremesh.com/docs/guides/modeling_for_serving/porting_batch_features</a>. 8 snippets.</p><ul><li><a href="#porting_setup">porting_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#porting_create_features">porting_create_features</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#porting_create_variant">porting_create_variant</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#porting_query">porting_query</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#porting_create_prepared_statement">porting_create_prepared_statement</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#porting_refresh">porting_refresh</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#porting_call">porting_call</a>: DuckDB not run here, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving pass</li><li><a href="#porting_teardown">porting_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="porting_setup"><h2>porting_setup</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#001.porting_setup</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.PORTING UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_create_features"><h2>porting_create_features</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#002.porting_create_features</code>; tags: backend_agnostic; depends on porting_setup</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.PORTING AS
+PERSIST
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    orders := ENTITY(),
+    order_id := INPUT(BIGINT#orders),
+    orders_batch := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount DOUBLE
+        FROM CSV(
+            order_id,customer_id,amount
+            1,1,10
+            2,1,30
+            3,2,50
+        )
+    ),
+    orders_serving := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount DOUBLE
+        FROM CSV(
+            order_id,customer_id,amount
+            1,1,10
+            2,1,30
+            3,2,50
+            4,2,70
+        )
+    ),
+    n_orders := RELATED(COUNT() ON orders_batch[customer_id] = customer_id),
+    repeat_customer := n_orders &gt;= 2
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.PORTING.CUSTOMERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.CUSTOMER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.N_ORDERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.ORDERS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.ORDERS_BATCH</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.ORDERS_SERVING</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.ORDER_ID</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.PORTING.REPEAT_CUSTOMER</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_create_variant"><h2>porting_create_variant</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#003.porting_create_variant</code>; tags: backend_agnostic; depends on porting_create_features</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING AS
+VARIANT(
+    FM.TUTORIALS.PORTING.REPEAT_CUSTOMER
+    REPLACING FM.TUTORIALS.PORTING.ORDERS_BATCH
+    WITH FM.TUTORIALS.PORTING.ORDERS_SERVING
+);</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_query"><h2>porting_query</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#004.porting_query</code>; depends on porting_create_variant</p>
+<h3>FeatureQL</h3><pre>RETURN
+    fm.tutorials.porting.customer_id,
+    fm.tutorials.porting.n_orders,
+    fm.tutorials.porting.repeat_customer,
+    fm.tutorials.porting.repeat_customer_serving
+FOR
+    fm.tutorials.porting.customer_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED fm.tutorials.porting.order_id := BIND_VALUES(ARRAY(1, 2, 3, 4))
+ORDER BY fm.tutorials.porting.customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>N_ORDERS <span class=muted>BIGINT</span></th><th>REPEAT_CUSTOMER <span class=muted>BOOLEAN</span></th><th>REPEAT_CUSTOMER_SERVING <span class=muted>BOOLEAN</span></th></tr><tr><td>1</td><td>2</td><td>TRUE</td><td>TRUE</td></tr><tr><td>2</td><td>1</td><td>FALSE</td><td>TRUE</td></tr><tr><td>3</td><td>0</td><td>FALSE</td><td>FALSE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE) - CAST(&quot;AMOUNT&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2nfq5c6h__w7 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;)
+), keys_unnamed_2ag1k372__w4 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_porting_order_id__w7 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM keys_unnamed_2nfq5c6h__w7
+), step_fm_tutorials_porting_customer_id__w4 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM keys_unnamed_2ag1k372__w4
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w7.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7 AS step_fm_tutorials_porting_order_id__w8
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w8.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4 AS step_fm_tutorials_porting_customer_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+    END AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM step_fm_tutorials_porting_customer_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+), step_fm_tutorials_porting_repeat_customer__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+    (
+      CASE
+        WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+      END
+    ) &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;
+FROM step_fm_tutorials_porting_repeat_customer__w0
+ORDER BY
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE PRECISION)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2nfq5c6h__w7 AS (
+  SELECT
+    CAST(t_4.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT))) AS t_4(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;)
+), keys_unnamed_2ag1k372__w4 AS (
+  SELECT
+    CAST(t_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_2(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_porting_order_id__w7 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM keys_unnamed_2nfq5c6h__w7
+), step_fm_tutorials_porting_customer_id__w4 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM keys_unnamed_2ag1k372__w4
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w7.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7 AS step_fm_tutorials_porting_order_id__w8
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w8.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4 AS step_fm_tutorials_porting_customer_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+    END AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM step_fm_tutorials_porting_customer_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+), step_fm_tutorials_porting_repeat_customer__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+    (
+      CASE
+        WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+      END
+    ) &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;
+FROM step_fm_tutorials_porting_repeat_customer__w0
+ORDER BY
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;)) AS _source_1(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;AMOUNT&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;AMOUNT&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;AMOUNT&quot; AS DOUBLE)
+      END AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;70&#x27;)) AS _source_2(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2nfq5c6h__w7 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;)
+), keys_unnamed_2ag1k372__w4 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;)
+), step_fm_tutorials_porting_order_id__w7 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM keys_unnamed_2nfq5c6h__w7
+), step_fm_tutorials_porting_customer_id__w4 AS (
+  SELECT
+    CAST(&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM keys_unnamed_2ag1k372__w4
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_1._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_1.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w7.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4
+        ) AS _fm_fa_q1_1
+      ) AS _fm_fa_k_1
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_1._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_1
+  ) AS _fm_fa_v_1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT
+      _fm_fa_g_2._fm_fa_p0 AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+      CAST(_fm_fa_g_2.&quot;UNNAMED_FEATURE_2BU8BZ&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+    FROM (
+      SELECT
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) AS _fm_fa_p0,
+        CAST(COUNT(*) AS BIGINT) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+      FROM step_fm_tutorials_porting_order_id__w7 AS step_fm_tutorials_porting_order_id__w8
+      JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w5&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;
+        ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;ORDER_ID&quot; = step_fm_tutorials_porting_order_id__w8.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+          FROM step_fm_tutorials_porting_customer_id__w4 AS step_fm_tutorials_porting_customer_id__w6
+        ) AS _fm_fa_q1_2
+      ) AS _fm_fa_k_2
+        ON CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT) = _fm_fa_k_2._fm_fa_p0
+      GROUP BY
+        CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS BIGINT)
+    ) AS _fm_fa_g_2
+  ) AS _fm_fa_v_2
+), CTE_2__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CASE
+      WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+    END AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM step_fm_tutorials_porting_customer_id__w4 AS prev
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+), step_fm_tutorials_porting_repeat_customer__w0 AS (
+  SELECT
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+    (
+      CASE
+        WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+      END
+    ) &gt;= CAST(2 AS BIGINT) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;
+FROM step_fm_tutorials_porting_repeat_customer__w0
+ORDER BY
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_1.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;), tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;), tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source_2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;AMOUNT&quot; AS Nullable(Float64))
+      END AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;70&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), keys_unnamed_2ag1k372__w5 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  ) AS t_1
+), keys_unnamed_2nfq5c6h__w6 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  ) AS t_2
+), keys_unnamed_2ag1k372__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  ) AS t
+), step_fm_tutorials_porting_customer_id__w5 AS (
+  SELECT
+    CAST(keys_unnamed_2ag1k372__w5.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+  FROM keys_unnamed_2ag1k372__w5
+), step_fm_tutorials_porting_order_id__w6 AS (
+  SELECT
+    CAST(keys_unnamed_2nfq5c6h__w6.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  FROM keys_unnamed_2nfq5c6h__w6
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(source_UNNAMED_2AG1K372_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+      FROM step_fm_tutorials_porting_customer_id__w5
+    ) AS _distinct_keys_1
+  ) AS source_UNNAMED_2AG1K372_1
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      FROM step_fm_tutorials_porting_order_id__w6
+    ) AS _distinct_keys_2
+  ) AS source_UNNAMED_2NFQ5C6H_1
+  JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY__w3&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2NFQ5C6H_1.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  WHERE
+    (
+      CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_BATCH_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) = CAST(source_UNNAMED_2AG1K372_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2AG1K372_1.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(source_UNNAMED_2AG1K372_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+      FROM step_fm_tutorials_porting_customer_id__w5 AS step_fm_tutorials_porting_customer_id__w7
+    ) AS _distinct_keys_3
+  ) AS source_UNNAMED_2AG1K372_2
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+      FROM step_fm_tutorials_porting_order_id__w6 AS step_fm_tutorials_porting_order_id__w8
+    ) AS _distinct_keys_4
+  ) AS source_UNNAMED_2NFQ5C6H_2
+  JOIN &quot;_fm_isolated_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY__w4&quot; AS &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;
+    ON &quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;ORDER_ID&quot; = source_UNNAMED_2NFQ5C6H_2.&quot;FM.TUTORIALS.PORTING.ORDER_ID&quot;
+  WHERE
+    (
+      CAST(&quot;source_FM.TUTORIALS.PORTING.ORDERS_SERVING_QUERY&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) = CAST(source_UNNAMED_2AG1K372_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64))
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2AG1K372_2.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_3__w1 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_3__w2 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3__w1
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2BU8BZ&quot; AS &quot;UNNAMED_FEATURE_2BU8BZ&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3__w2
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2ag1k372__w0.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2ag1k372__w0.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN base_agg.&quot;__fm_matched&quot;
+        THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+        ELSE 0
+      END
+    END AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM keys_unnamed_2ag1k372__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2ag1k372__w0.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+), step_fm_tutorials_porting_repeat_customer__w0 AS (
+  SELECT
+    CAST(prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; &gt;= CAST(2 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+    CAST((
+      CASE
+        WHEN prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN base_agg.&quot;__fm_matched&quot;
+          THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_2BU8BZ&quot;, 0)
+          ELSE 0
+        END
+      END
+    ) &gt;= CAST(2 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+    prev.&quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;
+  FROM CTE_2__w0 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; = base_agg.&quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; AS &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot;,
+  &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot; AS &quot;FM.TUTORIALS.PORTING.N_ORDERS&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER&quot;,
+  &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot; AS &quot;FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING&quot;
+FROM step_fm_tutorials_porting_repeat_customer__w0
+ORDER BY
+  &quot;FM.TUTORIALS.PORTING.CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fm.tutorials.porting.orders_batch_query__w3&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;)) as _source_1(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_fm.tutorials.porting.orders_serving_query__w4&quot; as (
+  select
+    *,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;amount&quot; as double)) or isinf(cast(&quot;amount&quot; as double))
+        then null
+        else cast(&quot;amount&quot; as double)
+      end as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;70&#x27;)) as _source_2(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped_2
+), keys_unnamed_2ag1k372__w5 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;fm.tutorials.porting.customer_id&quot;
+  ) as t_1
+), keys_unnamed_2nfq5c6h__w6 as (
+  select
+    &quot;fm.tutorials.porting.order_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint))
+      ) as &quot;fm.tutorials.porting.order_id&quot;
+  ) as t_2
+), step_fm_tutorials_porting_customer_id__w5 as (
+  select
+    cast(&quot;fm.tutorials.porting.customer_id&quot; as bigint) as &quot;fm.tutorials.porting.customer_id&quot;
+  from keys_unnamed_2ag1k372__w5
+), step_fm_tutorials_porting_order_id__w6 as (
+  select
+    cast(&quot;fm.tutorials.porting.order_id&quot; as bigint) as &quot;fm.tutorials.porting.order_id&quot;
+  from keys_unnamed_2nfq5c6h__w6
+), source_external_with_bindings_2yz9spyy__w1 as (
+  select
+    source_unnamed_2ag1k372_1.&quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;, /*  */
+    source_unnamed_2nfq5c6h_1.&quot;fm.tutorials.porting.order_id&quot; as &quot;fm.tutorials.porting.order_id&quot;,
+    &quot;source_fm.tutorials.porting.orders_batch_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_21bmde&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;
+      from step_fm_tutorials_porting_customer_id__w5
+    ) as _distinct_keys_1
+  ) as source_unnamed_2ag1k372_1
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.porting.order_id&quot; as &quot;fm.tutorials.porting.order_id&quot;
+      from step_fm_tutorials_porting_order_id__w6
+    ) as _distinct_keys_2
+  ) as source_unnamed_2nfq5c6h_1
+  left join &quot;_fm_isolated_fm.tutorials.porting.orders_batch_query__w3&quot; as &quot;source_fm.tutorials.porting.orders_batch_query&quot;
+    on (&quot;source_fm.tutorials.porting.orders_batch_query&quot;.&quot;order_id&quot; = source_unnamed_2nfq5c6h_1.&quot;fm.tutorials.porting.order_id&quot;)
+    and (&quot;source_fm.tutorials.porting.orders_batch_query&quot;.&quot;customer_id&quot; = source_unnamed_2ag1k372_1.&quot;fm.tutorials.porting.customer_id&quot;)
+), source_external_with_bindings_2yz9spyy__w2 as (
+  select
+    source_unnamed_2ag1k372_2.&quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;, /*  */
+    source_unnamed_2nfq5c6h_2.&quot;fm.tutorials.porting.order_id&quot; as &quot;fm.tutorials.porting.order_id&quot;,
+    &quot;source_fm.tutorials.porting.orders_serving_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_21bmde__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot;
+  from (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;
+      from step_fm_tutorials_porting_customer_id__w5 as step_fm_tutorials_porting_customer_id__w7
+    ) as _distinct_keys_3
+  ) as source_unnamed_2ag1k372_2
+  cross join (
+    select distinct
+      *
+    from (
+      select
+        &quot;fm.tutorials.porting.order_id&quot; as &quot;fm.tutorials.porting.order_id&quot;
+      from step_fm_tutorials_porting_order_id__w6 as step_fm_tutorials_porting_order_id__w8
+    ) as _distinct_keys_4
+  ) as source_unnamed_2nfq5c6h_2
+  left join &quot;_fm_isolated_fm.tutorials.porting.orders_serving_query__w4&quot; as &quot;source_fm.tutorials.porting.orders_serving_query&quot;
+    on (&quot;source_fm.tutorials.porting.orders_serving_query&quot;.&quot;order_id&quot; = source_unnamed_2nfq5c6h_2.&quot;fm.tutorials.porting.order_id&quot;)
+    and (&quot;source_fm.tutorials.porting.orders_serving_query&quot;.&quot;customer_id&quot; = source_unnamed_2ag1k372_2.&quot;fm.tutorials.porting.customer_id&quot;)
+), step_fm_tutorials_porting_customer_id__w1 as (
+  select
+    cast(&quot;fm.tutorials.porting.customer_id&quot; as bigint) as &quot;fm.tutorials.porting.customer_id&quot;,
+    cast(&quot;fm.tutorials.porting.order_id&quot; as bigint) as &quot;fm.tutorials.porting.order_id&quot;,
+    cast(&quot;unnamed_feature_21bmde&quot; as bigint) as &quot;unnamed_feature_21bmde&quot;
+  from source_external_with_bindings_2yz9spyy__w1
+), step_fm_tutorials_porting_customer_id__w2 as (
+  select
+    cast(&quot;fm.tutorials.porting.customer_id&quot; as bigint) as &quot;fm.tutorials.porting.customer_id&quot;,
+    cast(&quot;fm.tutorials.porting.order_id&quot; as bigint) as &quot;fm.tutorials.porting.order_id&quot;,
+    cast(&quot;unnamed_feature_21bmde__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot; as bigint) as &quot;unnamed_feature_21bmde__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot;
+  from source_external_with_bindings_2yz9spyy__w2
+), step_unnamed_feature_y8m6za__w1 as (
+  select
+    &quot;unnamed_feature_21bmde&quot; = &quot;fm.tutorials.porting.customer_id&quot; as &quot;unnamed_feature_y8m6za&quot;,
+    &quot;fm.tutorials.porting.customer_id&quot;
+  from step_fm_tutorials_porting_customer_id__w1
+), step_unnamed_feature_y8m6za__ctx_fm_tutorials_porting_orders_batch_fm_tutorials_porting_orders_serving__w2 as (
+  select
+    &quot;unnamed_feature_21bmde__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot; = &quot;fm.tutorials.porting.customer_id&quot; as &quot;unnamed_feature_y8m6za__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot;,
+    &quot;fm.tutorials.porting.customer_id&quot;
+  from step_fm_tutorials_porting_customer_id__w2
+), cte_3_aggregation__w1 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_2bu8bz&quot;
+  from step_unnamed_feature_y8m6za__w1
+  where
+    &quot;unnamed_feature_y8m6za&quot;
+  group by
+    &quot;fm.tutorials.porting.customer_id&quot;
+), cte_3_aggregation__w2 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    cast(count(1) as bigint) as &quot;unnamed_feature_2bu8bz&quot;
+  from step_unnamed_feature_y8m6za__ctx_fm_tutorials_porting_orders_batch_fm_tutorials_porting_orders_serving__w2
+  where
+    &quot;unnamed_feature_y8m6za__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot;
+  group by
+    &quot;fm.tutorials.porting.customer_id&quot;
+), cte_3__w1 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot;,
+    &quot;unnamed_feature_2bu8bz&quot;
+  from cte_3_aggregation__w1
+), cte_3__w2 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot;,
+    &quot;unnamed_feature_2bu8bz&quot;
+  from cte_3_aggregation__w2
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    &quot;unnamed_feature_2bu8bz&quot; as &quot;unnamed_feature_2bu8bz&quot;
+  from cte_3__w1
+), cte_3_base_aggregation__w0 as (
+  select
+    &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    &quot;unnamed_feature_2bu8bz&quot; as &quot;unnamed_feature_2bu8bz&quot;
+  from cte_3__w2
+), cte_2__w0 as (
+  select
+    prev.&quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    case
+      when prev.&quot;fm.tutorials.porting.customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2bu8bz&quot;, 0)
+    end as &quot;fm.tutorials.porting.n_orders&quot;
+  from step_fm_tutorials_porting_customer_id__w5 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.porting.customer_id&quot; = base_agg.&quot;fm.tutorials.porting.customer_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+    prev.&quot;fm.tutorials.porting.n_orders&quot; as &quot;fm.tutorials.porting.n_orders&quot;,
+    case
+      when prev.&quot;fm.tutorials.porting.customer_id&quot; is null
+      then null
+      else coalesce(base_agg.&quot;unnamed_feature_2bu8bz&quot;, 0)
+    end as &quot;fm.tutorials.porting.n_orders__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot;
+  from cte_2__w0 as prev
+  left join cte_3_base_aggregation__w0 as base_agg
+    on prev.&quot;fm.tutorials.porting.customer_id&quot; = base_agg.&quot;fm.tutorials.porting.customer_id&quot;
+), step_fm_tutorials_porting_repeat_customer__w0 as (
+  select
+    &quot;fm.tutorials.porting.n_orders&quot; &gt;= cast(2 as bigint) as &quot;fm.tutorials.porting.repeat_customer&quot;,
+    &quot;fm.tutorials.porting.n_orders__ctx_fm.tutorials.porting.orders_batch_fm.tutorials.porting.orders_serving&quot; &gt;= cast(2 as bigint) as &quot;fm.tutorials.porting.repeat_customer_serving&quot;,
+    &quot;fm.tutorials.porting.customer_id&quot;,
+    &quot;fm.tutorials.porting.n_orders&quot;
+  from cte_3__w0
+)
+select
+  &quot;fm.tutorials.porting.customer_id&quot; as &quot;fm.tutorials.porting.customer_id&quot;,
+  &quot;fm.tutorials.porting.n_orders&quot; as &quot;fm.tutorials.porting.n_orders&quot;,
+  &quot;fm.tutorials.porting.repeat_customer&quot; as &quot;fm.tutorials.porting.repeat_customer&quot;,
+  &quot;fm.tutorials.porting.repeat_customer_serving&quot; as &quot;fm.tutorials.porting.repeat_customer_serving&quot;
+from step_fm_tutorials_porting_repeat_customer__w0
+order by
+  &quot;fm.tutorials.porting.customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="porting_create_prepared_statement"><h2>porting_create_prepared_statement</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#005.porting_create_prepared_statement</code>; tags: pip_tier2, backend_agnostic; depends on porting_create_variant</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURE FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_PS AS
+PREPARED_STATEMENT(
+    FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_SERVING
+    USING FM.TUTORIALS.PORTING.CUSTOMER_ID
+);</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.PORTING.REPEAT_CUSTOMER_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_refresh"><h2>porting_refresh</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#006.porting_refresh</code>; depends on porting_create_prepared_statement</p>
+<p>Gates:</p><pre>onlyif serving: prepared statement deploy and call: featuremeshd only</pre>
+<h3>FeatureQL</h3><pre>RECOMPILE SERVING;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_call"><h2>porting_call</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#007.porting_call</code>; depends on porting_refresh</p>
+<p>Gates:</p><pre>onlyif serving: prepared statement deploy and call: featuremeshd only</pre>
+<h3>FeatureQL</h3><pre></pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif serving: prepared statement deploy and call: featuremeshd only</td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="porting_teardown"><h2>porting_teardown</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/2-porting_batch_features.slt#008.porting_teardown</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.PORTING UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+</body>
+</html>

@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aggregation multiplicity (docs/3-featureql/5-semantic_modeling/3-aggregation_multiplicity.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/5-semantic_modeling/3-aggregation_multiplicity.slt</code></p><h1>Aggregation multiplicity</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/semantic_modeling/aggregation_multiplicity">https://docs.featuremesh.com/docs/featureql/semantic_modeling/aggregation_multiplicity</a>. 2 snippets.</p><ul><li><a href="#summarizability_doc_per_key_vs_row">summarizability_doc_per_key_vs_row</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#summarizability_doc_derived_per_row">summarizability_doc_derived_per_row</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="summarizability_doc_per_key_vs_row"><h2>summarizability_doc_per_key_vs_row</h2>
+<p class=muted>Id <code>docs/3-featureql/5-semantic_modeling/3-aggregation_multiplicity.slt#001.summarizability_doc_per_key_vs_row</code>; tags: metric_summarizability, per_aggregation, unnest</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    customer_facts := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        customer_ltv BIGINT,
+        tags ARRAY(VARCHAR)
+        FROM JSON([
+            {&quot;customer_id&quot;: 1, &quot;customer_ltv&quot;: 100, &quot;tags&quot;: [&quot;x&quot;, &quot;x&quot;, &quot;y&quot;]},
+            {&quot;customer_id&quot;: 2, &quot;customer_ltv&quot;: 50, &quot;tags&quot;: [&quot;x&quot;]}
+        ])
+    ),
+    customer_ltv := customer_facts[customer_ltv],
+    customer_tags := customer_facts[tags],
+    t := UNNEST(ZIP(customer_tags AS tag))
+RETURN
+    tag := t[tag],
+    by_customer := SUM(customer_ltv) PER customer_id GROUP BY (tag),
+    by_occurrence := SUM(customer_ltv) PER ROW GROUP BY (tag)
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2))
+ORDER BY tag
+;</pre>
+<h3>Expected result</h3><table><tr><th>TAG <span class=muted>VARCHAR</span></th><th>BY_CUSTOMER <span class=muted>BIGINT</span></th><th>BY_OCCURRENCE <span class=muted>BIGINT</span></th></tr><tr><td>x</td><td>150</td><td>250</td></tr><tr><td>y</td><td>100</td><td>100</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_ltv&quot; AS &quot;final_row__customer_ltv&quot;,
+    &quot;tags&quot; AS &quot;final_row__tags&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;CUSTOMER_LTV&quot; AS BIGINT) AS &quot;CUSTOMER_LTV&quot;,
+      CAST(&quot;TAGS&quot; AS TEXT[]) AS &quot;TAGS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;100&#x27;, &#x27;[&quot;x&quot;, &quot;x&quot;, &quot;y&quot;]&#x27;),
+      (&#x27;2&#x27;, &#x27;50&#x27;, &#x27;[&quot;x&quot;]&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot;, &quot;TAGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_5745sp98__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3__w0 AS (
+  SELECT
+    CAST(keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_FACTS&quot;.&quot;final_row__customer_ltv&quot; AS &quot;CUSTOMER_LTV&quot;,
+    UNNEST(CASE
+      WHEN CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS TEXT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(1, ARRAY_LENGTH(CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS TEXT[]))),
+        LAMBDA _fm_i : ROW(LIST_ELEMENT(CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS TEXT[]), _fm_i))
+      ) AS STRUCT(&quot;tag&quot; TEXT)[])
+    END) AS &quot;T&quot;
+  FROM keys_unnamed_5745sp98__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS &quot;CUSTOMER_FACTS&quot;
+    ON &quot;CUSTOMER_FACTS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), step_tag__w0 AS (
+  SELECT
+    CAST(&quot;T&quot;.&quot;tag&quot; AS TEXT) AS &quot;TAG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;T&quot;
+  FROM CTE_3__w0
+), step_unnamed_per_rn_w4n1kb93__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;TAG&quot;, &quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot; ORDER BY &quot;CUSTOMER_ID&quot; ASC) AS BIGINT) AS &quot;UNNAMED_PER_RN_W4N1KB93&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;TAG&quot;
+  FROM step_tag__w0
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;TAG&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+        (
+          (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+        )) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+          )) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_CUSTOMER. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;CUSTOMER_LTV&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;CUSTOMER_LTV&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_OCCURRENCE. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot;
+  FROM step_unnamed_per_rn_w4n1kb93__w0
+  GROUP BY
+    &quot;TAG&quot;
+)
+SELECT
+  &quot;TAG&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot; AS BIGINT) AS &quot;BY_CUSTOMER&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot; AS BIGINT) AS &quot;BY_OCCURRENCE&quot;
+FROM CTE_6_aggregation__w0
+ORDER BY
+  &quot;TAG&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CUSTOMER_LTV&quot; AS &quot;final_row__customer_ltv&quot;,
+    &quot;TAGS&quot; AS &quot;final_row__tags&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;CUSTOMER_LTV&quot; AS BIGINT) AS &quot;CUSTOMER_LTV&quot;,
+      CAST(&quot;TAGS&quot; AS VARCHAR[]) AS &quot;TAGS&quot;
+    FROM (VALUES
+      (
+        &#x27;1&#x27;,
+        &#x27;100&#x27;,
+        CAST(ARRAY[CAST(&#x27;x&#x27; AS VARCHAR), CAST(&#x27;x&#x27; AS VARCHAR), CAST(&#x27;y&#x27; AS VARCHAR)] AS VARCHAR[])
+      ),
+      (&#x27;2&#x27;, &#x27;50&#x27;, CAST(ARRAY[CAST(&#x27;x&#x27; AS VARCHAR)] AS VARCHAR[]))) AS _source(&quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot;, &quot;TAGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_5745sp98__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_FACTS&quot;.&quot;final_row__customer_ltv&quot; AS &quot;CUSTOMER_LTV&quot;,
+    CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS VARCHAR[]) AS &quot;CUSTOMER_TAGS&quot;
+  FROM keys_unnamed_5745sp98__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS &quot;CUSTOMER_FACTS&quot;
+    ON &quot;CUSTOMER_FACTS&quot;.&quot;CUSTOMER_ID&quot; = keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot;
+), step_unnamed_feature_7svv1e__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;CUSTOMER_TAGS&quot; IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;tag&#x27;, &quot;CUSTOMER_TAGS&quot;[i])
+      FROM GENERATE_SERIES(1, COALESCE(ARRAY_LENGTH(&quot;CUSTOMER_TAGS&quot;, 1), 0)) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;UNNAMED_FEATURE_7SVV1E&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;
+  FROM step_customer_id__w0
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    UNNEST(&quot;UNNAMED_FEATURE_7SVV1E&quot;) AS &quot;T&quot;
+  FROM step_unnamed_feature_7svv1e__w0
+), step_tag__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;T&quot; -&gt;&gt; &#x27;tag&#x27; AS VARCHAR) AS &quot;TAG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;T&quot;
+  FROM CTE_3__w0
+), step_unnamed_per_rn_w4n1kb93__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;TAG&quot;, &quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot; ORDER BY &quot;CUSTOMER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_W4N1KB93&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;TAG&quot;
+  FROM step_tag__w0
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;TAG&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+          )) &gt;= -9223372036854775808
+        AND SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+          )) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_CUSTOMER. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;CUSTOMER_LTV&quot;) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+          ))
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;CUSTOMER_LTV&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;CUSTOMER_LTV&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_OCCURRENCE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;CUSTOMER_LTV&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;CUSTOMER_LTV&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;CUSTOMER_LTV&quot;)
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot;
+  FROM step_unnamed_per_rn_w4n1kb93__w0
+  GROUP BY
+    &quot;TAG&quot;
+)
+SELECT
+  &quot;TAG&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot; AS BIGINT) AS &quot;BY_CUSTOMER&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot; AS BIGINT) AS &quot;BY_OCCURRENCE&quot;
+FROM CTE_6_aggregation__w0
+ORDER BY
+  &quot;TAG&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;customer_ltv&quot; AS &quot;final_row__customer_ltv&quot;,
+    &quot;tags&quot; AS &quot;final_row__tags&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;CUSTOMER_LTV&quot; AS BIGINT) AS &quot;CUSTOMER_LTV&quot;,
+      CAST(JSON_PARSE(&quot;TAGS&quot;) AS ARRAY(VARCHAR)) AS &quot;TAGS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;100&#x27;, &#x27;[&quot;x&quot;, &quot;x&quot;, &quot;y&quot;]&#x27;),
+      (&#x27;2&#x27;, &#x27;50&#x27;, &#x27;[&quot;x&quot;]&#x27;)) AS _source(&quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot;, &quot;TAGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_5745sp98__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_7svv1e__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS ARRAY(VARCHAR)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS ARRAY(VARCHAR))) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, CARDINALITY(CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS ARRAY(VARCHAR)))),
+          _fm_i -&gt; ROW(ELEMENT_AT(CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__tags&quot; AS ARRAY(VARCHAR)), _fm_i))
+        )
+      ) AS ARRAY(ROW(tag VARCHAR)))
+    END AS &quot;UNNAMED_FEATURE_7SVV1E&quot;,
+    CAST(keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_FACTS&quot;.&quot;final_row__customer_ltv&quot; AS &quot;CUSTOMER_LTV&quot;
+  FROM keys_unnamed_5745sp98__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS &quot;CUSTOMER_FACTS&quot;
+    ON &quot;CUSTOMER_FACTS&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_5745sp98__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), CTE_3__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    CAST(ROW(t.&quot;tag&quot;) AS ROW(tag VARCHAR)) AS &quot;T&quot;
+  FROM step_unnamed_feature_7svv1e__w0
+  CROSS JOIN UNNEST(&quot;UNNAMED_FEATURE_7SVV1E&quot;) AS t(&quot;tag&quot;)
+), step_tag__w0 AS (
+  SELECT
+    CAST(&quot;T&quot;.&quot;tag&quot; AS VARCHAR) AS &quot;TAG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;T&quot;
+  FROM CTE_3__w0
+), step_unnamed_per_rn_w4n1kb93__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;TAG&quot;, &quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot; ORDER BY &quot;CUSTOMER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_W4N1KB93&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;TAG&quot;
+  FROM step_tag__w0
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;TAG&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_CUSTOMER. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+              )) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+              )) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS BIGINT)
+            ))
+        END AS BIGINT)
+      END,
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_OCCURRENCE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;CUSTOMER_LTV&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END
+    ) AS ROW(feature_or_field_vk7w6w4f BIGINT, feature_or_field_7c38b42b BIGINT)) AS &quot;AGGREGATE_ZXCG2YEQ&quot;
+  FROM step_unnamed_per_rn_w4n1kb93__w0
+  GROUP BY
+    &quot;TAG&quot;
+)
+SELECT
+  &quot;TAG&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ&quot;.&quot;feature_or_field_vk7w6w4f&quot; AS BIGINT) AS &quot;BY_CUSTOMER&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ&quot;.&quot;feature_or_field_7c38b42b&quot; AS BIGINT) AS &quot;BY_OCCURRENCE&quot;
+FROM CTE_6_aggregation__w0
+ORDER BY
+  &quot;TAG&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        &quot;CUSTOMER_LTV&quot;,
+        CASE
+          WHEN isNull(&quot;TAGS&quot;)
+          THEN CAST(NULL, &#x27;Variant(Array(Nullable(String)))&#x27;)
+          ELSE CAST(CAST(&quot;TAGS&quot;, &#x27;Array(Nullable(String))&#x27;), &#x27;Variant(Array(Nullable(String)))&#x27;)
+        END
+      ),
+      &#x27;Nullable(Tuple(`customer_ltv` Nullable(Int64), `tags` Variant(Array(Nullable(String)))))&#x27;
+    ) AS &quot;final_row&quot;,
+    toNullable(&quot;CUSTOMER_LTV&quot;) AS &quot;final_row__customer_ltv&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;CUSTOMER_LTV&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_LTV&quot;,
+      &quot;TAGS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_LTV&quot;,
+        tupleElement(_fm_t, 3) AS &quot;TAGS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(
+                &#x27;1&#x27;,
+                &#x27;100&#x27;,
+                CAST([
+                  CAST(&#x27;x&#x27; AS Nullable(String)),
+                  CAST(&#x27;x&#x27; AS Nullable(String)),
+                  CAST(&#x27;y&#x27; AS Nullable(String))
+                ] AS Array(Nullable(String)))
+              ),
+              tuple(&#x27;2&#x27;, &#x27;50&#x27;, CAST([CAST(&#x27;x&#x27; AS Nullable(String))] AS Array(Nullable(String))))
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), CTE_3__w0 AS (
+  SELECT
+    CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;CUSTOMER_FACTS&quot;.&quot;final_row__customer_ltv&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_LTV&quot;,
+    UNNEST(CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST((
+            CAST(
+              &quot;CUSTOMER_FACTS&quot;.&quot;final_row&quot;,
+              &#x27;Nullable(Tuple(`customer_ltv` Nullable(Int64), `tags` Variant(Array(Nullable(String)))))&#x27;
+            )
+          ).&quot;tags&quot; AS Array(Nullable(String))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            LENGTH(
+              CAST((
+                CAST(
+                  &quot;CUSTOMER_FACTS&quot;.&quot;final_row&quot;,
+                  &#x27;Nullable(Tuple(`customer_ltv` Nullable(Int64), `tags` Variant(Array(Nullable(String)))))&#x27;
+                )
+              ).&quot;tags&quot; AS Array(Nullable(String)))
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(String))))) AS Array(Nullable(Tuple(tag Nullable(String)))))) AS &quot;T&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_FACTS_QUERY__w1&quot; AS &quot;CUSTOMER_FACTS&quot;
+    ON &quot;CUSTOMER_FACTS&quot;.&quot;CUSTOMER_ID&quot; = CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), step_tag__w0 AS (
+  SELECT
+    CAST(&quot;T&quot;.&quot;tag&quot; AS Nullable(String)) AS &quot;TAG&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;T&quot;
+  FROM CTE_3__w0
+), step_unnamed_per_rn_w4n1kb93__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;TAG&quot;, &quot;CUSTOMER_ID&quot;, &quot;CUSTOMER_LTV&quot; ORDER BY &quot;CUSTOMER_ID&quot; ASC) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_W4N1KB93&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;CUSTOMER_LTV&quot;,
+    &quot;TAG&quot;
+  FROM step_tag__w0
+), CTE_6_aggregation__w0 AS (
+  SELECT
+    &quot;TAG&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS Nullable(Int64))
+          )) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS Nullable(Int64))
+          )) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_CUSTOMER. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS Nullable(Int64))
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;CUSTOMER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS Nullable(Int64))
+            )) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;CUSTOMER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_W4N1KB93&quot; = CAST(1 AS Nullable(Int64))
+          )) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_OCCURRENCE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;CUSTOMER_LTV&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot;
+  FROM step_unnamed_per_rn_w4n1kb93__w0
+  GROUP BY
+    &quot;TAG&quot;
+)
+SELECT
+  &quot;TAG&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_vk7w6w4f&quot; AS Nullable(Int64)) AS &quot;BY_CUSTOMER&quot;,
+  CAST(&quot;AGGREGATE_ZXCG2YEQ__feature_or_field_7c38b42b&quot; AS Nullable(Int64)) AS &quot;BY_OCCURRENCE&quot;
+FROM CTE_6_aggregation__w0
+ORDER BY
+  &quot;TAG&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_customer_facts_query__w1&quot; as (
+  select
+    *,
+    &quot;customer_ltv&quot; as &quot;final_row__customer_ltv&quot;,
+    &quot;tags&quot; as &quot;final_row__tags&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;customer_ltv&quot; as bigint) as &quot;customer_ltv&quot;,
+      &quot;tags&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;100&#x27;, make_array(&#x27;x&#x27;, &#x27;x&#x27;, &#x27;y&#x27;)),
+      (&#x27;2&#x27;, &#x27;50&#x27;, make_array(&#x27;x&#x27;))) as _source(&quot;customer_id&quot;, &quot;customer_ltv&quot;, &quot;tags&quot;)
+  ) as _wrapped
+), step_customer_id_2__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t
+), source_external_with_bindings_2z5z8mpp__w0 as (
+  select
+    step_customer_id.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_customer_facts_query&quot;.&quot;final_row__customer_ltv&quot; as &quot;customer_ltv&quot;,
+    &quot;source_customer_facts_query&quot;.&quot;final_row__tags&quot; as &quot;customer_tags&quot;
+  from step_customer_id_2__w2 as step_customer_id
+  left join &quot;_fm_isolated_customer_facts_query__w1&quot; as &quot;source_customer_facts_query&quot;
+    on &quot;source_customer_facts_query&quot;.&quot;customer_id&quot; = step_customer_id.&quot;customer_id&quot;
+), step_customer_id__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;customer_ltv&quot;,
+    cast(&quot;customer_tags&quot; as array&lt;varchar&gt;) as &quot;customer_tags&quot;
+  from source_external_with_bindings_2z5z8mpp__w0
+), step_unnamed_feature_7svv1e__w0 as (
+  select
+    zip_merge(array_to_structs(&quot;customer_tags&quot;, &#x27;tag&#x27;)) as &quot;unnamed_feature_7svv1e&quot;,
+    &quot;customer_id&quot;,
+    &quot;customer_ltv&quot;
+  from step_customer_id__w0
+), cte_3__w0 as (
+  select
+    &quot;customer_id&quot;,
+    &quot;customer_ltv&quot;,
+    unnest(&quot;unnamed_feature_7svv1e&quot;) as &quot;t&quot;
+  from step_unnamed_feature_7svv1e__w0
+), step_tag__w0 as (
+  select
+    &quot;t&quot;[&#x27;tag&#x27;] as &quot;tag&quot;,
+    &quot;customer_id&quot;,
+    &quot;customer_ltv&quot;,
+    &quot;t&quot;
+  from cte_3__w0
+), step_unnamed_per_rn_w4n1kb93__w0 as (
+  select
+    cast(row_number() over (partition by &quot;tag&quot;, &quot;customer_id&quot;, &quot;customer_ltv&quot; order by &quot;customer_id&quot; asc) as bigint) as &quot;unnamed_per_rn_w4n1kb93&quot;,
+    &quot;customer_id&quot;,
+    &quot;customer_ltv&quot;,
+    &quot;t&quot;,
+    &quot;tag&quot;
+  from step_tag__w0
+), cte_6_aggregation__w0 as (
+  select
+    &quot;tag&quot;,
+    case
+      when not (
+        sum(
+          case when &quot;_fm_shared_1&quot; then cast(&quot;customer_ltv&quot; as decimal(38, 0)) else null end
+        ) &gt;= -9223372036854775808
+        and sum(
+          case when &quot;_fm_shared_1&quot; then cast(&quot;customer_ltv&quot; as decimal(38, 0)) else null end
+        ) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_CUSTOMER. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(
+        case when &quot;_fm_shared_1&quot; then cast(&quot;customer_ltv&quot; as decimal(38, 0)) else null end
+      ) as bigint)
+    end as &quot;feature_or_field_vk7w6w4f&quot;,
+    case
+      when not (
+        sum(cast(&quot;customer_ltv&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;customer_ltv&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BY_OCCURRENCE. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;customer_ltv&quot; as decimal(38, 0))) as bigint)
+    end as &quot;feature_or_field_7c38b42b&quot;
+  from (
+    select
+      *,
+      (&quot;customer_id&quot; is not null) and (&quot;unnamed_per_rn_w4n1kb93&quot; = cast(1 as bigint)) as &quot;_fm_shared_1&quot;
+    from step_unnamed_per_rn_w4n1kb93__w0
+  ) as step_unnamed_per_rn_w4n1kb93__w0
+  group by
+    &quot;tag&quot;
+), cte_6_aggregation_pack__w0 as (
+  select
+    &quot;tag&quot;,
+    named_struct(
+      &#x27;feature_or_field_vk7w6w4f&#x27;,
+      &quot;feature_or_field_vk7w6w4f&quot;,
+      &#x27;feature_or_field_7c38b42b&#x27;,
+      &quot;feature_or_field_7c38b42b&quot;
+    ) as &quot;aggregate_zxcg2yeq&quot;
+  from cte_6_aggregation__w0
+)
+select
+  &quot;tag&quot;,
+  &quot;aggregate_zxcg2yeq&quot;[&#x27;feature_or_field_vk7w6w4f&#x27;] as &quot;by_customer&quot;,
+  &quot;aggregate_zxcg2yeq&quot;[&#x27;feature_or_field_7c38b42b&#x27;] as &quot;by_occurrence&quot;
+from cte_6_aggregation_pack__w0
+order by
+  &quot;tag&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="summarizability_doc_derived_per_row"><h2>summarizability_doc_derived_per_row</h2>
+<p class=muted>Id <code>docs/3-featureql/5-semantic_modeling/3-aggregation_multiplicity.slt#002.summarizability_doc_derived_per_row</code>; tags: metric_summarizability, per_aggregation, derived_expression</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    lines := ENTITY(),
+    orders := ENTITY(),
+    line_id := INPUT(BIGINT#lines),
+    l := INLINE_COLUMNS(
+        line_id BIGINT#lines BIND TO line_id,
+        order_id BIGINT#orders,
+        qty BIGINT,
+        order_total BIGINT DETERMINED BY (ORDER_ID)
+        FROM CSV(
+            line_id,order_id,qty,order_total
+            1,10,2,30
+            2,10,1,30
+            3,20,4,20
+        )
+    ),
+    order_id := l[order_id],
+    order_total := l[order_total],
+    qty := l[qty]
+RETURN
+    booked := SUM(order_total) PER order_id,
+    weighted := SUM(order_total * qty) PER ROW
+FOR
+    line_id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>BOOKED <span class=muted>BIGINT</span></th><th>WEIGHTED <span class=muted>BIGINT</span></th></tr><tr><td>50</td><td>170</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;,
+    &quot;order_total&quot; AS &quot;final_row__order_total&quot;,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2&#x27;, &#x27;30&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;4&#x27;, &#x27;20&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;ORDER_TOTAL&quot;)
+  ) AS _wrapped
+), keys_unnamed_c3hz2prw__w2 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_c3hz2prw__w2.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_total&quot; AS &quot;ORDER_TOTAL&quot;,
+    &quot;L&quot;.&quot;final_row__qty&quot; AS &quot;QTY&quot;
+  FROM keys_unnamed_c3hz2prw__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(keys_unnamed_c3hz2prw__w2.&quot;LINE_ID&quot; AS BIGINT)
+), step_unnamed_per_rn_24n97d8j__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS BIGINT) AS &quot;UNNAMED_PER_RN_24N97D8J&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;,
+    &quot;QTY&quot;
+  FROM step_line_id__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      TRY_CAST(SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+        (
+          (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+        )) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+          )) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BOOKED. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot;,
+    COALESCE(
+      TRY_CAST(SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) AS BIGINT),
+      CASE
+        WHEN (SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature WEIGHTED. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot;
+  FROM step_unnamed_per_rn_24n97d8j__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot; AS BIGINT) AS &quot;BOOKED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot; AS BIGINT) AS &quot;WEIGHTED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ORDER_ID&quot; AS &quot;final_row__order_id&quot;,
+    &quot;ORDER_TOTAL&quot; AS &quot;final_row__order_total&quot;,
+    &quot;QTY&quot; AS &quot;final_row__qty&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2&#x27;, &#x27;30&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;4&#x27;, &#x27;20&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;ORDER_TOTAL&quot;)
+  ) AS _wrapped
+), keys_unnamed_c3hz2prw__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_total&quot; AS &quot;ORDER_TOTAL&quot;,
+    &quot;L&quot;.&quot;final_row__qty&quot; AS &quot;QTY&quot;
+  FROM keys_unnamed_c3hz2prw__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = keys_unnamed_c3hz2prw__w2.&quot;LINE_ID&quot;
+), step_unnamed_per_rn_24n97d8j__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_24N97D8J&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;,
+    &quot;QTY&quot;
+  FROM step_line_id__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+          )) &gt;= -9223372036854775808
+        AND SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+          )) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BOOKED. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;ORDER_TOTAL&quot;) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+          ))
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature WEIGHTED. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT)) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT))
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot;
+  FROM step_unnamed_per_rn_24n97d8j__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot; AS BIGINT) AS &quot;BOOKED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot; AS BIGINT) AS &quot;WEIGHTED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;,
+    &quot;order_total&quot; AS &quot;final_row__order_total&quot;,
+    &quot;qty&quot; AS &quot;final_row__qty&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;QTY&quot; AS BIGINT) AS &quot;QTY&quot;,
+      CAST(&quot;ORDER_TOTAL&quot; AS BIGINT) AS &quot;ORDER_TOTAL&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2&#x27;, &#x27;30&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;4&#x27;, &#x27;20&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;QTY&quot;, &quot;ORDER_TOTAL&quot;)
+  ) AS _wrapped
+), keys_unnamed_c3hz2prw__w2 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_c3hz2prw__w2.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_total&quot; AS &quot;ORDER_TOTAL&quot;,
+    &quot;L&quot;.&quot;final_row__qty&quot; AS &quot;QTY&quot;
+  FROM keys_unnamed_c3hz2prw__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(keys_unnamed_c3hz2prw__w2.&quot;LINE_ID&quot; AS BIGINT)
+), step_unnamed_per_rn_24n97d8j__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_24N97D8J&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;,
+    &quot;QTY&quot;
+  FROM step_line_id__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(ROW(
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+            )) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BOOKED. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+              )) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+              (
+                (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+              )) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;ORDER_TOTAL&quot; AS DECIMAL(38, 0))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS BIGINT)
+            ))
+        END AS BIGINT)
+      END,
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature WEIGHTED. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_1&quot;)
+        END AS BIGINT)
+      END
+    ) AS ROW(feature_or_field_2tubxg2r BIGINT, feature_or_field_carbqp44 BIGINT)) AS &quot;AGGREGATE_THA2H1DY&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS BIGINT) AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_per_rn_24n97d8j__w0
+  ) AS step_unnamed_per_rn_24n97d8j__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2tubxg2r&quot; AS BIGINT) AS &quot;BOOKED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_carbqp44&quot; AS BIGINT) AS &quot;WEIGHTED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ORDER_ID&quot;) AS &quot;final_row__order_id&quot;,
+    toNullable(&quot;ORDER_TOTAL&quot;) AS &quot;final_row__order_total&quot;,
+    toNullable(&quot;QTY&quot;) AS &quot;final_row__qty&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;,
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;QTY&quot; AS Nullable(Int64)) AS &quot;QTY&quot;,
+      CAST(_source.&quot;ORDER_TOTAL&quot; AS Nullable(Int64)) AS &quot;ORDER_TOTAL&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;LINE_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;QTY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;ORDER_TOTAL&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2&#x27;, &#x27;30&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;20&#x27;, &#x27;4&#x27;, &#x27;20&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_line_id__w0 AS (
+  SELECT
+    CAST(t.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;,
+    CAST(&quot;L&quot;.&quot;final_row__order_id&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;L&quot;.&quot;final_row__order_total&quot; AS Nullable(Int64)) AS &quot;ORDER_TOTAL&quot;,
+    CAST(&quot;L&quot;.&quot;final_row__qty&quot; AS Nullable(Int64)) AS &quot;QTY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;LINE_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(t.&quot;LINE_ID&quot; AS Nullable(Int64))
+), step_unnamed_per_rn_24n97d8j__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;ORDER_TOTAL&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_24N97D8J&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDER_TOTAL&quot;,
+    &quot;QTY&quot;
+  FROM step_line_id__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS Nullable(Int64))
+          )) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS Nullable(Int64))
+          )) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BOOKED. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS Nullable(Int64))
+            )) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+            (
+              (&quot;ORDER_ID&quot; IS NOT NULL)
+              AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS Nullable(Int64))
+            )) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;ORDER_TOTAL&quot;) AS Nullable(Decimal(38, 0)))) FILTER(WHERE
+          (
+            (&quot;ORDER_ID&quot; IS NOT NULL)
+            AND &quot;UNNAMED_PER_RN_24N97D8J&quot; = CAST(1 AS Nullable(Int64))
+          )) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature WEIGHTED. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(&quot;_FM_SHARED_1&quot;) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(toNullable(CAST(&quot;ORDER_TOTAL&quot; * &quot;QTY&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_per_rn_24n97d8j__w0
+  ) AS step_unnamed_per_rn_24n97d8j__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2tubxg2r&quot; AS Nullable(Int64)) AS &quot;BOOKED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_carbqp44&quot; AS Nullable(Int64)) AS &quot;WEIGHTED&quot;
+FROM CTE_3_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_l_query__w1&quot; as (
+  select
+    *,
+    &quot;order_id&quot; as &quot;final_row__order_id&quot;,
+    &quot;order_total&quot; as &quot;final_row__order_total&quot;,
+    &quot;qty&quot; as &quot;final_row__qty&quot;
+  from (
+    select
+      cast(&quot;line_id&quot; as bigint) as &quot;line_id&quot;,
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;qty&quot; as bigint) as &quot;qty&quot;,
+      cast(&quot;order_total&quot; as bigint) as &quot;order_total&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2&#x27;, &#x27;30&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;1&#x27;, &#x27;30&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;4&#x27;, &#x27;20&#x27;)) as _source(&quot;line_id&quot;, &quot;order_id&quot;, &quot;qty&quot;, &quot;order_total&quot;)
+  ) as _wrapped
+), source_external_with_bindings_9yyz3jp4__w0 as (
+  select
+    &quot;source_l_query&quot;.&quot;final_row__order_id&quot; as &quot;order_id&quot;,
+    &quot;source_l_query&quot;.&quot;final_row__order_total&quot; as &quot;order_total&quot;,
+    &quot;source_l_query&quot;.&quot;final_row__qty&quot; as &quot;qty&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;line_id&quot;
+  ) as t
+  left join &quot;_fm_isolated_l_query__w1&quot; as &quot;source_l_query&quot;
+    on &quot;source_l_query&quot;.&quot;line_id&quot; = cast(t.&quot;line_id&quot; as bigint)
+), step_unnamed_per_rn_24n97d8j__w0 as (
+  select
+    cast(row_number() over (partition by &quot;order_id&quot;, &quot;order_total&quot; order by &quot;order_id&quot; asc) as bigint) as &quot;unnamed_per_rn_24n97d8j&quot;,
+    &quot;order_id&quot;,
+    &quot;order_total&quot;,
+    &quot;qty&quot;
+  from source_external_with_bindings_9yyz3jp4__w0
+), cte_3_aggregation__w0 as (
+  select
+    case
+      when not (
+        sum(
+          case when &quot;_fm_shared_1&quot; then cast(&quot;order_total&quot; as decimal(38, 0)) else null end
+        ) &gt;= -9223372036854775808
+        and sum(
+          case when &quot;_fm_shared_1&quot; then cast(&quot;order_total&quot; as decimal(38, 0)) else null end
+        ) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature BOOKED. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(
+        case when &quot;_fm_shared_1&quot; then cast(&quot;order_total&quot; as decimal(38, 0)) else null end
+      ) as bigint)
+    end as &quot;feature_or_field_2tubxg2r&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_2&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_2&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature WEIGHTED. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_2&quot;) as bigint)
+    end as &quot;feature_or_field_carbqp44&quot;
+  from (
+    select
+      *,
+      cast(cast(&quot;order_total&quot; * &quot;qty&quot; as bigint) as decimal(38, 0)) as &quot;_fm_shared_2&quot;
+    from (
+      select
+        *,
+        (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_24n97d8j&quot; = cast(1 as bigint)) as &quot;_fm_shared_1&quot;
+      from step_unnamed_per_rn_24n97d8j__w0
+    ) as step_unnamed_per_rn_24n97d8j__w0
+  ) as step_unnamed_per_rn_24n97d8j__w0
+), cte_3_aggregation_pack__w0 as (
+  select
+    named_struct(
+      &#x27;feature_or_field_2tubxg2r&#x27;,
+      &quot;feature_or_field_2tubxg2r&quot;,
+      &#x27;feature_or_field_carbqp44&#x27;,
+      &quot;feature_or_field_carbqp44&quot;
+    ) as &quot;aggregate_tha2h1dy&quot;
+  from cte_3_aggregation__w0
+)
+select
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_2tubxg2r&#x27;] as &quot;booked&quot;,
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_carbqp44&#x27;] as &quot;weighted&quot;
+from cte_3_aggregation_pack__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data source mistakes (llms/6-data_source_patterns/data_source_mistakes.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Data source patterns · <code>llms/6-data_source_patterns/data_source_mistakes.slt</code></p><h1>Data source mistakes</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/data_source_mistakes.md">https://docs.featuremesh.com/llms/data_source_mistakes.md</a>. 2 snippets.</p><ul><li><a href="#help_data_source_related_field">help_data_source_related_field</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_data_source_related_field_error">help_data_source_related_field_error</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li></ul><section class=snippet id="help_data_source_related_field"><h2>help_data_source_related_field</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/data_source_mistakes.slt#001.help_data_source_related_field</code>; tags: data_source_mistakes, related_field_access</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    fct := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        unit_price DOUBLE
+        FROM CSV(
+            order_id,customer_id,unit_price
+            10,1,5
+            11,1,3
+        )
+    ),
+    total := customer_id.RELATED(
+        SUM(fct[unit_price]) GROUP BY (fct[customer_id])
+    )
+RETURN
+    customer_id,
+    total
+FOR
+    customer_id := BIND_VALUES(ARRAY(1)),
+    NESTED order_id := BIND_VALUES(ARRAY(10, 11))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>TOTAL <span class=muted>DATE</span></th></tr><tr><td>1</td><td>8.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;unit_price&quot; - &quot;unit_price&quot; = 0 THEN &quot;unit_price&quot; END AS &quot;final_row__unit_price&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;UNIT_PRICE&quot; AS DOUBLE) - CAST(&quot;UNIT_PRICE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;UNIT_PRICE&quot; AS DOUBLE)
+      END AS &quot;UNIT_PRICE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;5&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;3&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;UNIT_PRICE&quot;)
+  ) AS _wrapped
+), keys_unnamed_265csswx__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT), CAST(11 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_ecwvh54t__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CASE
+      WHEN NOT ISFINITE(CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE)) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(FCT[unit_price]) GROUP BY (FCT[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_265csswx__w3
+  ) AS &quot;source_UNNAMED_265CSSWX&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;FCT&quot;
+    ON &quot;FCT&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_265CSSWX&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2FKY6M&quot; AS &quot;TOTAL&quot;
+  FROM keys_unnamed_ecwvh54t__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;UNIT_PRICE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;UNIT_PRICE&quot;
+    END AS &quot;final_row__unit_price&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN CAST(&quot;UNIT_PRICE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;UNIT_PRICE&quot; AS DOUBLE PRECISION)
+      END AS &quot;UNIT_PRICE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;5&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;3&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;UNIT_PRICE&quot;)
+  ) AS _wrapped
+), keys_unnamed_265csswx__w3 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT)),
+    (CAST(11 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_ecwvh54t__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_order_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_265csswx__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CASE
+      WHEN CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(FCT[unit_price]) GROUP BY (FCT[customer_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE PRECISION)) AS DOUBLE PRECISION)
+    END AS &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id_2__w3 AS step_order_id
+  ) AS &quot;source_UNNAMED_265CSSWX&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;FCT&quot;
+    ON &quot;FCT&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_265CSSWX&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2FKY6M&quot; AS &quot;TOTAL&quot;
+  FROM keys_unnamed_ecwvh54t__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN IS_NAN(&quot;unit_price&quot;) OR IS_INFINITE(&quot;unit_price&quot;)
+      THEN NULL
+      ELSE &quot;unit_price&quot;
+    END AS &quot;final_row__unit_price&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;UNIT_PRICE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;UNIT_PRICE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;UNIT_PRICE&quot; AS DOUBLE)
+      END AS &quot;UNIT_PRICE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;5&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;3&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;UNIT_PRICE&quot;)
+  ) AS _wrapped
+), keys_unnamed_265csswx__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT), CAST(11 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_ecwvh54t__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE)) AS DOUBLE))
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(FCT[unit_price]) GROUP BY (FCT[customer_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_265csswx__w3
+  ) AS &quot;source_UNNAMED_265CSSWX&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;FCT&quot;
+    ON &quot;FCT&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_265CSSWX&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;FCT&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2FKY6M&quot; AS &quot;TOTAL&quot;
+  FROM keys_unnamed_ecwvh54t__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_FCT_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;UNIT_PRICE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;UNIT_PRICE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__unit_price&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;UNIT_PRICE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;UNIT_PRICE&quot; AS Nullable(Float64))
+      END AS &quot;UNIT_PRICE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;UNIT_PRICE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;5&#x27;), tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;3&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_265csswx__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(10 AS Nullable(Int64)), CAST(11 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+), keys_unnamed_ecwvh54t__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;FCT&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(toNullable(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(FCT[unit_price]) GROUP BY (FCT[customer_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(toNullable(CAST(&quot;FCT&quot;.&quot;final_row__unit_price&quot; AS Nullable(Float64)))) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_265csswx__w3.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_265csswx__w3
+  ) AS &quot;source_UNNAMED_265CSSWX&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_QUERY__w2&quot; AS &quot;FCT&quot;
+    ON &quot;FCT&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_265CSSWX&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;FCT&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2Y2R1W&quot;,
+    &quot;UNNAMED_FEATURE_2FKY6M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2FKY6M&quot; AS &quot;TOTAL&quot;
+  FROM keys_unnamed_ecwvh54t__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_ecwvh54t__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_2Y2R1W&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_fct_query__w2&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;unit_price&quot; as double)) or isinf(cast(&quot;unit_price&quot; as double))
+      then null
+      else cast(&quot;unit_price&quot; as double)
+    end as &quot;final_row__unit_price&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      case
+        when isnan(cast(&quot;unit_price&quot; as double)) or isinf(cast(&quot;unit_price&quot; as double))
+        then null
+        else cast(&quot;unit_price&quot; as double)
+      end as &quot;unit_price&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;5&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;3&#x27;)) as _source(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;unit_price&quot;)
+  ) as _wrapped
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_u255xnz8__w1 as (
+  select
+    &quot;source_fct_query&quot;.&quot;final_row__unit_price&quot; as &quot;unnamed_feature_2h8xj3&quot;,
+    &quot;source_fct_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_2y2r1w&quot;
+  from (
+    select distinct
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(10 as bigint), cast(11 as bigint))) as &quot;order_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_265csswx&quot;
+  left join &quot;_fm_isolated_fct_query__w2&quot; as &quot;source_fct_query&quot;
+    on &quot;source_fct_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_265csswx&quot;.&quot;order_id&quot;
+), step_order_id__w1 as (
+  select
+    cast(&quot;unnamed_feature_2h8xj3&quot; as double) as &quot;unnamed_feature_2h8xj3&quot;,
+    &quot;unnamed_feature_2y2r1w&quot;
+  from source_external_with_bindings_u255xnz8__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_2y2r1w&quot;,
+    case
+      when isnan(cast(sum(&quot;unnamed_feature_2h8xj3&quot;) as double))
+      or isinf(cast(sum(&quot;unnamed_feature_2h8xj3&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the unnamed feature defined with SUM(FCT[unit_price]) GROUP BY (FCT[customer_id]). Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;unnamed_feature_2h8xj3&quot;) as double)
+    end as &quot;unnamed_feature_2fky6m&quot;
+  from step_order_id__w1
+  group by
+    &quot;unnamed_feature_2y2r1w&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_2y2r1w&quot;,
+    &quot;unnamed_feature_2fky6m&quot;
+  from cte_2_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_2fky6m&quot; as &quot;total&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_2y2r1w&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;total&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_data_source_related_field_error"><h2>help_data_source_related_field_error</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/data_source_mistakes.slt#002.help_data_source_related_field_error</code>; tags: data_source_mistakes, related_field_access</p>
+<h3>Statement</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    fct := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        unit_price DOUBLE
+        FROM CSV(
+            order_id,customer_id,unit_price
+            10,1,5
+        )
+    ),
+    total := customer_id.RELATED(SUM(unit_price) GROUP BY (fct[customer_id]))
+RETURN
+    customer_id,
+    total
+FOR
+    customer_id := BIND_VALUES(ARRAY(1)),
+    NESTED order_id := BIND_VALUES(ARRAY(10))
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/REGISTRY-FEATURE-NOT-FOUND Feature &#x27;UNIT_PRICE&#x27; is not defined in this query and was not found in the registry</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/REGISTRY-FEATURE-NOT-FOUND</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/REGISTRY-FEATURE-NOT-FOUND</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,1394 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic contracts (docs/7-guides/1-language_design/3-semantic_contracts.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/1-language_design/3-semantic_contracts.slt</code></p><h1>Semantic contracts</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/language_design/semantic_contracts">https://docs.featuremesh.com/docs/guides/language_design/semantic_contracts</a>. 11 snippets.</p><ul><li><a href="#contracts_related_entity_mismatch">contracts_related_entity_mismatch</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#entity_annotation_blocks_arithmetic">entity_annotation_blocks_arithmetic</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#contracts_unit_mismatch">contracts_unit_mismatch</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#units_compose">units_compose</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#units_wrong_direction_shows_in_the_type">units_wrong_direction_shows_in_the_type</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#contracts_per_required">contracts_per_required</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#contracts_per_accepted">contracts_per_accepted</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#contracts_duplicate_keys_fan_out">contracts_duplicate_keys_fan_out</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#additivity_sum_refused">additivity_sum_refused</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li><li><a href="#additivity_max_by_accepted">additivity_max_by_accepted</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unsafe_aggregate_is_a_keyword_not_a_function">unsafe_aggregate_is_a_keyword_not_a_function</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="contracts_related_entity_mismatch"><h2>contracts_related_entity_mismatch</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#001.contracts_related_entity_mismatch</code></p>
+<h3>Statement</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    cust := INLINE_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        segment VARCHAR
+        FROM JSON([{&quot;customer_id&quot;: 1, &quot;segment&quot;: &quot;gold&quot;}])
+    ),
+    ord := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers
+        FROM JSON([{&quot;order_id&quot;: 101, &quot;customer_id&quot;: 1}])
+    ),
+    wrong := RELATED(cust[segment] VIA ord[order_id])
+RETURN
+    order_id,
+    wrong
+FOR
+    order_id := BIND_VALUE(101)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/RELATED-ENTITY-MISMATCH RELATED() VIA ... requires the same entity family on both sides when entity annotations are present; field &#x27;ORD[order_id]&#x27; has entity family &#x27;ORDERS&#x27; on the base side but entity family &#x27;CUSTOMERS&#x27; on the bound side when defining feature WRONG.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/RELATED-ENTITY-MISMATCH</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/RELATED-ENTITY-MISMATCH</p>
+</section>
+<section class=snippet id="entity_annotation_blocks_arithmetic"><h2>entity_annotation_blocks_arithmetic</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#002.entity_annotation_blocks_arithmetic</code></p>
+<h3>Statement</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    laundered := customer_id + 0,
+    mixed := COALESCE(laundered, order_id)
+RETURN
+    mixed
+FOR
+    customer_id := BIND_VALUE(1),
+    order_id := BIND_VALUE(2)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/ANNOTATIONS-NOT-ALLOWED Function ADD() does not support entity annotations in its parameter &#x27;expr1&#x27; when defining feature LAUNDERED. Drop the entity with KEY_TO_SCALAR().</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/ANNOTATIONS-NOT-ALLOWED</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/ANNOTATIONS-NOT-ALLOWED</p>
+</section>
+<section class=snippet id="contracts_unit_mismatch"><h2>contracts_unit_mismatch</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#003.contracts_unit_mismatch</code></p>
+<h3>Statement</h3><pre>DEFINE
+    price_usd := INPUT(DECIMAL(18,2)@CURRENCY.USD),
+    fee_eur := INPUT(DECIMAL(18,2)@CURRENCY.EUR),
+    total := price_usd + fee_eur
+RETURN
+    total
+FOR
+    price_usd := BIND_VALUE(100.00),
+    fee_eur := BIND_VALUE(5.00)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/UNIT-LABEL-MISMATCH Unit labels must match for ADD(); got USD and EUR. Annotate or convert one operand so both share the same unit when defining feature TOTAL.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/UNIT-LABEL-MISMATCH</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/UNIT-LABEL-MISMATCH</p>
+</section>
+<section class=snippet id="units_compose"><h2>units_compose</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#004.units_compose</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    price_eur := INPUT(DECIMAL(18,2)@CURRENCY.EUR),
+    usd_per_eur := 1.10::DECIMAL(18,4)@(CURRENCY.USD / CURRENCY.EUR),
+    price_usd := price_eur * usd_per_eur
+RETURN
+    price_eur,
+    price_usd,
+    usd_type := TYPEOF(price_usd)
+FOR
+    price_eur := BIND_VALUE(100.00)
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRICE_EUR <span class=muted>DATE</span></th><th>PRICE_USD <span class=muted>DATE</span></th><th>USD_TYPE <span class=muted>VARCHAR</span></th></tr><tr><td>100.00</td><td>110.000000</td><td>DECIMAL(18,6)@CURRENCY.USD</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_sp3xd9rx__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM UNNEST(CAST([CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2))] AS DECIMAL(5, 2)[])) AS t(&quot;PRICE_EUR&quot;)
+), step_price_eur__w0 AS (
+  SELECT
+    CAST(&quot;PRICE_EUR&quot; AS DECIMAL(18, 2)) AS &quot;PRICE_EUR&quot;
+  FROM keys_unnamed_sp3xd9rx__w0
+)
+SELECT
+  &quot;PRICE_EUR&quot;,
+  CAST(&quot;PRICE_EUR&quot; * CAST(CAST(&#x27;1.10&#x27; AS DECIMAL(3, 2)) AS DECIMAL(18, 4)) AS DECIMAL(18, 6)) AS &quot;PRICE_USD&quot;,
+  &#x27;DECIMAL(18,6)@CURRENCY.USD&#x27; AS &quot;USD_TYPE&quot;
+FROM step_price_eur__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_sp3xd9rx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;PRICE_EUR&quot; AS DECIMAL(18, 2)) AS &quot;PRICE_EUR&quot;
+  FROM (VALUES
+    (CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2)))) AS &quot;t&quot;(&quot;PRICE_EUR&quot;)
+)
+SELECT
+  &quot;PRICE_EUR&quot;,
+  CAST(&quot;PRICE_EUR&quot; * CAST(CAST(&#x27;1.10&#x27; AS DECIMAL(3, 2)) AS DECIMAL(18, 4)) AS DECIMAL(18, 6)) AS &quot;PRICE_USD&quot;,
+  CAST(&#x27;DECIMAL(18,6)@CURRENCY.USD&#x27; AS VARCHAR) AS &quot;USD_TYPE&quot;
+FROM keys_unnamed_sp3xd9rx__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_sp3xd9rx__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2))] AS ARRAY(DECIMAL(5, 2)))) AS t(&quot;PRICE_EUR&quot;)
+), step_price_eur__w0 AS (
+  SELECT
+    CAST(&quot;PRICE_EUR&quot; AS DECIMAL(18, 2)) AS &quot;PRICE_EUR&quot;
+  FROM keys_unnamed_sp3xd9rx__w0
+)
+SELECT
+  &quot;PRICE_EUR&quot;,
+  CAST(&quot;PRICE_EUR&quot; * CAST(CAST(&#x27;1.10&#x27; AS DECIMAL(3, 2)) AS DECIMAL(18, 4)) AS DECIMAL(18, 6)) AS &quot;PRICE_USD&quot;,
+  &#x27;DECIMAL(18,6)@CURRENCY.USD&#x27; AS &quot;USD_TYPE&quot;
+FROM step_price_eur__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_sp3xd9rx__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(&#x27;100.00&#x27; AS Nullable(Decimal(5, 2)))] AS Array(Nullable(Decimal(5, 2))))
+      ) AS &quot;PRICE_EUR&quot;
+  ) AS t
+), step_price_eur__w0 AS (
+  SELECT
+    CAST(keys_unnamed_sp3xd9rx__w0.&quot;PRICE_EUR&quot; AS Nullable(Decimal(18, 2))) AS &quot;PRICE_EUR&quot;
+  FROM keys_unnamed_sp3xd9rx__w0
+)
+SELECT
+  &quot;PRICE_EUR&quot;,
+  CAST(&quot;PRICE_EUR&quot; * CAST(CAST(&#x27;1.10&#x27; AS Nullable(Decimal(3, 2))) AS Nullable(Decimal(18, 4))) AS Nullable(Decimal(18, 6))) AS &quot;PRICE_USD&quot;,
+  &#x27;DECIMAL(18,6)@CURRENCY.USD&#x27; AS &quot;USD_TYPE&quot;
+FROM step_price_eur__w0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_price_eur__w0 as (
+  select
+    cast(&quot;price_eur&quot; as decimal(18, 2)) as &quot;price_eur&quot;
+  from (
+    select
+      unnest(make_array(cast(&#x27;100.00&#x27; as decimal(5, 2)))) as &quot;price_eur&quot;
+  ) as t
+)
+select
+  &quot;price_eur&quot;,
+  cast(&quot;price_eur&quot; * cast(cast(&#x27;1.10&#x27; as decimal(3, 2)) as decimal(18, 4)) as decimal(18, 6)) as &quot;price_usd&quot;,
+  &#x27;DECIMAL(18,6)@CURRENCY.USD&#x27; as &quot;usd_type&quot;
+from step_price_eur__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="units_wrong_direction_shows_in_the_type"><h2>units_wrong_direction_shows_in_the_type</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#005.units_wrong_direction_shows_in_the_type</code>; tags: pip_tier2</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    price_eur := INPUT(DECIMAL(18,2)@CURRENCY.EUR),
+    usd_per_eur := 1.10::DECIMAL(18,4)@(CURRENCY.USD / CURRENCY.EUR),
+    wrong_way := price_eur / usd_per_eur
+RETURN
+    wrong_type := TYPEOF(wrong_way)
+FOR
+    price_eur := BIND_VALUE(100.00)
+;</pre>
+<h3>Expected result</h3><table><tr><th>WRONG_TYPE <span class=muted>VARCHAR</span></th></tr><tr><td>DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_kuwg669e__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM UNNEST(CAST([CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2))] AS DECIMAL(5, 2)[])) AS t(&quot;PRICE_EUR&quot;)
+)
+SELECT
+  &#x27;DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)&#x27; AS &quot;WRONG_TYPE&quot;
+FROM keys_unnamed_kuwg669e__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_kuwg669e__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;PRICE_EUR&quot; AS DECIMAL(18, 2)) AS &quot;PRICE_EUR&quot;
+  FROM (VALUES
+    (CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2)))) AS &quot;t&quot;(&quot;PRICE_EUR&quot;)
+)
+SELECT
+  CAST(&#x27;DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)&#x27; AS VARCHAR) AS &quot;WRONG_TYPE&quot;
+FROM keys_unnamed_kuwg669e__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_kuwg669e__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(&#x27;100.00&#x27; AS DECIMAL(5, 2))] AS ARRAY(DECIMAL(5, 2)))) AS t(&quot;PRICE_EUR&quot;)
+)
+SELECT
+  &#x27;DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)&#x27; AS &quot;WRONG_TYPE&quot;
+FROM keys_unnamed_kuwg669e__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_kuwg669e__w0 AS (
+  SELECT
+    &quot;PRICE_EUR&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(&#x27;100.00&#x27; AS Nullable(Decimal(5, 2)))] AS Array(Nullable(Decimal(5, 2))))
+      ) AS &quot;PRICE_EUR&quot;
+  ) AS t
+)
+SELECT
+  &#x27;DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)&#x27; AS &quot;WRONG_TYPE&quot;
+FROM keys_unnamed_kuwg669e__w0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+select
+  &#x27;DOUBLE@(CURRENCY.EUR ^ 2 / CURRENCY.USD)&#x27; as &quot;wrong_type&quot;
+from (
+  select
+    unnest(make_array(cast(&#x27;100.00&#x27; as decimal(5, 2)))) as &quot;price_eur&quot;
+) as t
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="contracts_per_required"><h2>contracts_per_required</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#006.contracts_per_required</code></p>
+<h3>Statement</h3><pre>DEFINE
+    lines := ENTITY(),
+    orders := ENTITY(),
+    line_id := INPUT(BIGINT#lines),
+    l := INLINE_COLUMNS(
+        line_id BIGINT#lines BIND TO line_id,
+        order_id BIGINT#orders,
+        shipping_fee DECIMAL(10,2) DETERMINED BY (ORDER_ID)
+        FROM JSON([
+            {&quot;line_id&quot;: 1, &quot;order_id&quot;: 10, &quot;shipping_fee&quot;: 4.00},
+            {&quot;line_id&quot;: 2, &quot;order_id&quot;: 10, &quot;shipping_fee&quot;: 4.00},
+            {&quot;line_id&quot;: 3, &quot;order_id&quot;: 20, &quot;shipping_fee&quot;: 6.00}
+        ])
+    ),
+    order_id := l[order_id],
+    shipping_fee := l[shipping_fee]
+RETURN
+    total_shipping := SUM(shipping_fee)
+FOR
+    line_id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED Summing function SUM() consumes SHIPPING_FEE at a finer grain, but SHIPPING_FEE is DETERMINED BY (ORDER_ID) and may repeat. Use SUM(SHIPPING_FEE PER ORDER_ID) to contribute each order once.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/SUMMARIZABILITY-DETERMINANT-PER-REQUIRED</p>
+</section>
+<section class=snippet id="contracts_per_accepted"><h2>contracts_per_accepted</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#007.contracts_per_accepted</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    lines := ENTITY(),
+    orders := ENTITY(),
+    line_id := INPUT(BIGINT#lines),
+    l := INLINE_COLUMNS(
+        line_id BIGINT#lines BIND TO line_id,
+        order_id BIGINT#orders,
+        shipping_fee DECIMAL(10,2) DETERMINED BY (ORDER_ID)
+        FROM JSON([
+            {&quot;line_id&quot;: 1, &quot;order_id&quot;: 10, &quot;shipping_fee&quot;: 4.00},
+            {&quot;line_id&quot;: 2, &quot;order_id&quot;: 10, &quot;shipping_fee&quot;: 4.00},
+            {&quot;line_id&quot;: 3, &quot;order_id&quot;: 20, &quot;shipping_fee&quot;: 6.00}
+        ])
+    ),
+    order_id := l[order_id],
+    shipping_fee := l[shipping_fee]
+RETURN
+    total_shipping := SUM(shipping_fee) PER order_id
+FOR
+    line_id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>TOTAL_SHIPPING <span class=muted>DATE</span></th></tr><tr><td>10.00</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;,
+    &quot;shipping_fee&quot; AS &quot;final_row__shipping_fee&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;SHIPPING_FEE&quot; AS DECIMAL(10, 2)) AS &quot;SHIPPING_FEE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;6.0&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mrfyts9__w2 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mrfyts9__w2.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__shipping_fee&quot; AS &quot;SHIPPING_FEE&quot;
+  FROM keys_unnamed_2mrfyts9__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(keys_unnamed_2mrfyts9__w2.&quot;LINE_ID&quot; AS BIGINT)
+), step_unnamed_per_rn_45n681t2__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS BIGINT) AS &quot;UNNAMED_PER_RN_45N681T2&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SHIPPING_FEE&quot;
+  FROM step_line_id__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(&quot;SHIPPING_FEE&quot;) AS DECIMAL(38, 2)) AS &quot;TOTAL_SHIPPING&quot;
+  FROM step_unnamed_per_rn_45n681t2__w0
+  WHERE
+    (
+      (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_45N681T2&quot; = CAST(1 AS BIGINT)
+    )
+)
+SELECT
+  &quot;TOTAL_SHIPPING&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ORDER_ID&quot; AS &quot;final_row__order_id&quot;,
+    &quot;SHIPPING_FEE&quot; AS &quot;final_row__shipping_fee&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;SHIPPING_FEE&quot; AS DECIMAL(10, 2)) AS &quot;SHIPPING_FEE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;6.0&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mrfyts9__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__shipping_fee&quot; AS &quot;SHIPPING_FEE&quot;
+  FROM keys_unnamed_2mrfyts9__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = keys_unnamed_2mrfyts9__w2.&quot;LINE_ID&quot;
+), step_unnamed_per_rn_45n681t2__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_45N681T2&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SHIPPING_FEE&quot;
+  FROM step_line_id__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(&quot;SHIPPING_FEE&quot;) AS DECIMAL(38, 2)) AS &quot;TOTAL_SHIPPING&quot;
+  FROM step_unnamed_per_rn_45n681t2__w0
+  WHERE
+    (
+      (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_45N681T2&quot; = CAST(1 AS BIGINT)
+    )
+)
+SELECT
+  &quot;TOTAL_SHIPPING&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_id&quot; AS &quot;final_row__order_id&quot;,
+    &quot;shipping_fee&quot; AS &quot;final_row__shipping_fee&quot;
+  FROM (
+    SELECT
+      CAST(&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;SHIPPING_FEE&quot; AS DECIMAL(10, 2)) AS &quot;SHIPPING_FEE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;6.0&#x27;)) AS _source(&quot;LINE_ID&quot;, &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot;)
+  ) AS _wrapped
+), keys_unnamed_2mrfyts9__w2 AS (
+  SELECT
+    &quot;LINE_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;LINE_ID&quot;)
+), step_line_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2mrfyts9__w2.&quot;LINE_ID&quot; AS BIGINT) AS &quot;LINE_ID&quot;,
+    &quot;L&quot;.&quot;final_row__order_id&quot; AS &quot;ORDER_ID&quot;,
+    &quot;L&quot;.&quot;final_row__shipping_fee&quot; AS &quot;SHIPPING_FEE&quot;
+  FROM keys_unnamed_2mrfyts9__w2
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(keys_unnamed_2mrfyts9__w2.&quot;LINE_ID&quot; AS BIGINT)
+), step_unnamed_per_rn_45n681t2__w0 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS &quot;UNNAMED_PER_RN_45N681T2&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SHIPPING_FEE&quot;
+  FROM step_line_id__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(&quot;SHIPPING_FEE&quot;) AS DECIMAL(38, 2)) AS &quot;TOTAL_SHIPPING&quot;
+  FROM step_unnamed_per_rn_45n681t2__w0
+  WHERE
+    (
+      (&quot;ORDER_ID&quot; IS NOT NULL) AND &quot;UNNAMED_PER_RN_45N681T2&quot; = CAST(1 AS BIGINT)
+    )
+)
+SELECT
+  &quot;TOTAL_SHIPPING&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_L_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;ORDER_ID&quot;) AS &quot;final_row__order_id&quot;,
+    toNullable(&quot;SHIPPING_FEE&quot;) AS &quot;final_row__shipping_fee&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;,
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;SHIPPING_FEE&quot; AS Nullable(Decimal(10, 2))) AS &quot;SHIPPING_FEE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;LINE_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SHIPPING_FEE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;), tuple(&#x27;2&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;), tuple(&#x27;3&#x27;, &#x27;20&#x27;, &#x27;6.0&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_line_id__w0 AS (
+  SELECT
+    CAST(t.&quot;LINE_ID&quot; AS Nullable(Int64)) AS &quot;LINE_ID&quot;,
+    CAST(&quot;L&quot;.&quot;final_row__order_id&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;L&quot;.&quot;final_row__shipping_fee&quot; AS Nullable(Decimal(10, 2))) AS &quot;SHIPPING_FEE&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;LINE_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_L_QUERY__w1&quot; AS &quot;L&quot;
+    ON &quot;L&quot;.&quot;LINE_ID&quot; = CAST(t.&quot;LINE_ID&quot; AS Nullable(Int64))
+), step_unnamed_per_rn_45n681t2__w0 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;ORDER_ID&quot;, &quot;SHIPPING_FEE&quot; ORDER BY &quot;ORDER_ID&quot; ASC) AS Nullable(Int64)) AS &quot;UNNAMED_PER_RN_45N681T2&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;SHIPPING_FEE&quot;
+  FROM step_line_id__w0
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CAST(SUM(toNullable(&quot;SHIPPING_FEE&quot;)) AS Nullable(Decimal(38, 2))) AS &quot;TOTAL_SHIPPING&quot;
+  FROM step_unnamed_per_rn_45n681t2__w0
+  WHERE
+    (
+      (&quot;ORDER_ID&quot; IS NOT NULL)
+      AND &quot;UNNAMED_PER_RN_45N681T2&quot; = CAST(1 AS Nullable(Int64))
+    )
+)
+SELECT
+  &quot;TOTAL_SHIPPING&quot;
+FROM CTE_4_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_l_query__w1&quot; as (
+  select
+    *,
+    &quot;order_id&quot; as &quot;final_row__order_id&quot;,
+    &quot;shipping_fee&quot; as &quot;final_row__shipping_fee&quot;
+  from (
+    select
+      cast(&quot;line_id&quot; as bigint) as &quot;line_id&quot;,
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;shipping_fee&quot; as decimal(10, 2)) as &quot;shipping_fee&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;4.0&#x27;),
+      (&#x27;3&#x27;, &#x27;20&#x27;, &#x27;6.0&#x27;)) as _source(&quot;line_id&quot;, &quot;order_id&quot;, &quot;shipping_fee&quot;)
+  ) as _wrapped
+), source_external_with_bindings_2pbg6z8d__w0 as (
+  select
+    &quot;source_l_query&quot;.&quot;final_row__order_id&quot; as &quot;order_id&quot;,
+    &quot;source_l_query&quot;.&quot;final_row__shipping_fee&quot; as &quot;shipping_fee&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;line_id&quot;
+  ) as t
+  left join &quot;_fm_isolated_l_query__w1&quot; as &quot;source_l_query&quot;
+    on &quot;source_l_query&quot;.&quot;line_id&quot; = cast(t.&quot;line_id&quot; as bigint)
+), step_unnamed_per_rn_45n681t2__w0 as (
+  select
+    cast(row_number() over (partition by &quot;order_id&quot;, &quot;shipping_fee&quot; order by &quot;order_id&quot; asc) as bigint) as &quot;unnamed_per_rn_45n681t2&quot;,
+    &quot;order_id&quot;,
+    &quot;shipping_fee&quot;
+  from source_external_with_bindings_2pbg6z8d__w0
+), cte_4_aggregation__w0 as (
+  select
+    cast(sum(&quot;shipping_fee&quot;) as decimal(38, 2)) as &quot;total_shipping&quot;
+  from step_unnamed_per_rn_45n681t2__w0
+  where
+    (
+      (&quot;order_id&quot; is not null) and (&quot;unnamed_per_rn_45n681t2&quot; = cast(1 as bigint))
+    )
+)
+select
+  &quot;total_shipping&quot;
+from cte_4_aggregation__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="contracts_duplicate_keys_fan_out"><h2>contracts_duplicate_keys_fan_out</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#008.contracts_duplicate_keys_fan_out</code></p>
+<h3>Statement</h3><pre>DEFINE
+    CUSTOMERS := ENTITY(),
+    CUSTOMER_ID := INPUT(BIGINT#CUSTOMERS),
+    CUST := INLINE_COLUMNS(
+        customer_id BIGINT#CUSTOMERS BIND TO CUSTOMER_ID,
+        segment     VARCHAR
+        FROM JSON([
+            {&quot;customer_id&quot;: 1, &quot;segment&quot;: &quot;gold&quot;},
+            {&quot;customer_id&quot;: 1, &quot;segment&quot;: &quot;silver&quot;}
+        ])
+    ),
+RETURN CUSTOMER_ID, SEGMENT := CUST[segment]
+FOR CUSTOMER_ID := BIND_VALUE(1);</pre>
+<h3>Expected error</h3><pre>ERROR UE/BIND-TO-DUPLICATE-KEY</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/BIND-TO-DUPLICATE-KEY</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/BIND-TO-DUPLICATE-KEY</p>
+</section>
+<section class=snippet id="additivity_sum_refused"><h2>additivity_sum_refused</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#009.additivity_sum_refused</code></p>
+<h3>Statement</h3><pre>DEFINE
+    snapshots := ENTITY(),
+    products := ENTITY(),
+    snap_id := INPUT(BIGINT#snapshots),
+    product_id := INPUT(BIGINT#products),
+    snap := INLINE_COLUMNS(
+        snap_id BIGINT#snapshots BIND TO snap_id,
+        product_id BIGINT#products,
+        day DATE,
+        stock BIGINT NOT ADDITIVE ACROSS (DAY)
+        FROM JSON([
+            {&quot;snap_id&quot;: 1, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-01&quot;, &quot;stock&quot;: 5},
+            {&quot;snap_id&quot;: 2, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-02&quot;, &quot;stock&quot;: 7}
+        ])
+    ),
+    total_stock := product_id.RELATED(
+        SUM(snap[stock]) GROUP BY (snap[product_id])
+    )
+RETURN
+    product_id,
+    total_stock
+FOR
+    product_id := BIND_VALUE(10),
+    NESTED snap_id := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS Aggregate SUM(SNAP[STOCK]) GROUP BY (SNAP[PRODUCT_ID]) cannot collapse non-additive axis DAY with SUM(). Preserve DAY or select/recompute one snapshot at the target grain, for example MAX_BY(SNAP[STOCK], DAY).</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/SUMMARIZABILITY-NON-ADDITIVE-AXIS</p>
+</section>
+<section class=snippet id="additivity_max_by_accepted"><h2>additivity_max_by_accepted</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#010.additivity_max_by_accepted</code>; tags: pip_tier2</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    snapshots := ENTITY(),
+    products := ENTITY(),
+    snap_id := INPUT(BIGINT#snapshots),
+    product_id := INPUT(BIGINT#products),
+    snap := INLINE_COLUMNS(
+        snap_id BIGINT#snapshots BIND TO snap_id,
+        product_id BIGINT#products,
+        day DATE,
+        stock BIGINT NOT ADDITIVE ACROSS (DAY)
+        FROM JSON([
+            {&quot;snap_id&quot;: 1, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-01&quot;, &quot;stock&quot;: 5},
+            {&quot;snap_id&quot;: 2, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-02&quot;, &quot;stock&quot;: 7}
+        ])
+    ),
+    latest_stock := product_id.RELATED(
+        MAX_BY(snap[stock], snap[day]) GROUP BY (snap[product_id])
+    )
+RETURN
+    product_id,
+    latest_stock
+FOR
+    product_id := BIND_VALUE(10),
+    NESTED snap_id := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>PRODUCT_ID <span class=muted>BIGINT</span></th><th>LATEST_STOCK <span class=muted>BIGINT</span></th></tr><tr><td>10</td><td>7</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/FUNCTION-NOT-AVAILABLE AGG_MAX_BY()</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td><td>default</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;stock&quot; AS &quot;final_row__stock&quot;,
+    &quot;day&quot; AS &quot;final_row__day&quot;,
+    &quot;product_id&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT)] AS BIGINT[])) AS t(&quot;PRODUCT_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CAST(LIST_ELEMENT(
+      ARRAY_AGG(
+        CASE WHEN (&quot;SNAP&quot;.&quot;final_row__day&quot; IS NOT NULL) THEN &quot;SNAP&quot;.&quot;final_row__stock&quot; END ORDER BY &quot;SNAP&quot;.&quot;final_row__day&quot; DESC, &quot;SNAP&quot;.&quot;final_row__stock&quot; ASC
+      ),
+      1
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5QB9D3&quot; AS &quot;LATEST_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;LATEST_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;STOCK&quot; AS &quot;final_row__stock&quot;,
+    &quot;DAY&quot; AS &quot;final_row__day&quot;,
+    &quot;PRODUCT_ID&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    CAST(t_2.&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_2(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    CAST(t_1.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT))) AS t_1(&quot;PRODUCT_ID&quot;)
+), step_snap_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM keys_unnamed_tjshh2te__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CAST((
+      ARRAY_AGG(
+        CASE WHEN (&quot;SNAP&quot;.&quot;final_row__day&quot; IS NOT NULL) THEN &quot;SNAP&quot;.&quot;final_row__stock&quot; END ORDER BY &quot;SNAP&quot;.&quot;final_row__day&quot; DESC NULLS LAST, &quot;SNAP&quot;.&quot;final_row__stock&quot; ASC
+      )
+    )[1] AS BIGINT) AS &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;SNAP_ID&quot;
+    FROM step_snap_id_2__w3 AS step_snap_id
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5QB9D3&quot; AS &quot;LATEST_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;LATEST_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;stock&quot; AS &quot;final_row__stock&quot;,
+    &quot;day&quot; AS &quot;final_row__day&quot;,
+    &quot;product_id&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;DAY&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PRODUCT_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CAST(ELEMENT_AT(
+      ARRAY_AGG(
+        CASE WHEN (&quot;SNAP&quot;.&quot;final_row__day&quot; IS NOT NULL) THEN &quot;SNAP&quot;.&quot;final_row__stock&quot; END ORDER BY &quot;SNAP&quot;.&quot;final_row__day&quot; DESC, &quot;SNAP&quot;.&quot;final_row__stock&quot; ASC
+      ),
+      1
+    ) AS BIGINT) AS &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5QB9D3&quot; AS &quot;LATEST_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;LATEST_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;STOCK&quot;) AS &quot;final_row__stock&quot;,
+    toNullable(&quot;DAY&quot;) AS &quot;final_row__day&quot;,
+    toNullable(&quot;PRODUCT_ID&quot;) AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;,
+      CAST(_source.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+      CAST(_source.&quot;DAY&quot; AS Nullable(Date32)) AS &quot;DAY&quot;,
+      CAST(_source.&quot;STOCK&quot; AS Nullable(Int64)) AS &quot;STOCK&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;SNAP_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PRODUCT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;STOCK&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;), tuple(&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;SNAP_ID&quot;
+  ) AS t
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(10 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;PRODUCT_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;SNAP&quot;.&quot;final_row__product_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CAST(arrayElementOrNull(
+      arrayElementOrNull(
+        arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(
+              tupleElement(_fm_p, 2),
+              indexOf(
+                arrayReverseSort(
+                  arrayMap(
+                    _fm_q -&gt; tupleElement(_fm_q, 3),
+                    groupArrayIf(
+                      tuple(
+                        [CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))],
+                        isNull(CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32))),
+                        CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32)),
+                        isNull(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))),
+                        CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))
+                      ),
+                      (CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32)) IS NOT NULL)
+                    )
+                  )
+                ),
+                tupleElement(_fm_p, 3)
+              ),
+              tupleElement(_fm_p, 4),
+              tupleElement(_fm_p, 5)
+            ),
+            groupArrayIf(
+              tuple(
+                [CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))],
+                isNull(CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32))),
+                CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32)),
+                isNull(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))),
+                CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))
+              ),
+              (CAST(&quot;SNAP&quot;.&quot;final_row__day&quot; AS Nullable(Date32)) IS NOT NULL)
+            )
+          )
+        ),
+        1
+      ),
+      1
+    ) AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_tjshh2te__w3.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    CAST(&quot;SNAP&quot;.&quot;final_row__product_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_5QB9D3&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_5QB9D3&quot; AS &quot;LATEST_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;LATEST_STOCK&quot;
+FROM CTE_2__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_snap_query__w2&quot; as (
+  select
+    *,
+    &quot;stock&quot; as &quot;final_row__stock&quot;,
+    &quot;day&quot; as &quot;final_row__day&quot;,
+    &quot;product_id&quot; as &quot;final_row__product_id&quot;
+  from (
+    select
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;,
+      cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;,
+      cast(&quot;day&quot; as date) as &quot;day&quot;,
+      cast(&quot;stock&quot; as bigint) as &quot;stock&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) as _source(&quot;snap_id&quot;, &quot;product_id&quot;, &quot;day&quot;, &quot;stock&quot;)
+  ) as _wrapped
+), step_product_id__w0 as (
+  select
+    cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;
+  from (
+    select
+      unnest(make_array(cast(10 as bigint))) as &quot;product_id&quot;
+  ) as t_2
+), source_external_with_bindings_2jgd7bg3__w1 as (
+  select
+    &quot;source_snap_query&quot;.&quot;final_row__stock&quot; as &quot;unnamed_feature_jfrunw&quot;,
+    &quot;source_snap_query&quot;.&quot;final_row__day&quot; as &quot;unnamed_feature_pzw5dt&quot;,
+    &quot;source_snap_query&quot;.&quot;final_row__product_id&quot; as &quot;unnamed_feature_ee9gxp&quot;
+  from (
+    select distinct
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;snap_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_tjshh2te&quot;
+  left join &quot;_fm_isolated_snap_query__w2&quot; as &quot;source_snap_query&quot;
+    on &quot;source_snap_query&quot;.&quot;snap_id&quot; = &quot;source_unnamed_tjshh2te&quot;.&quot;snap_id&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_ee9gxp&quot;,
+    cast(first_value(
+      case when (&quot;unnamed_feature_pzw5dt&quot; is not null) then &quot;unnamed_feature_jfrunw&quot; end order by &quot;unnamed_feature_pzw5dt&quot; desc nulls last, &quot;unnamed_feature_jfrunw&quot; asc
+    ) as bigint) as &quot;unnamed_feature_5qb9d3&quot;
+  from source_external_with_bindings_2jgd7bg3__w1
+  group by
+    &quot;unnamed_feature_ee9gxp&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_ee9gxp&quot;,
+    &quot;unnamed_feature_5qb9d3&quot;
+  from cte_2_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;product_id&quot; as &quot;product_id&quot;,
+    base_agg.&quot;unnamed_feature_5qb9d3&quot; as &quot;latest_stock&quot;
+  from step_product_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;product_id&quot; = base_agg.&quot;unnamed_feature_ee9gxp&quot;
+)
+select
+  &quot;product_id&quot;,
+  &quot;latest_stock&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unsafe_aggregate_is_a_keyword_not_a_function"><h2>unsafe_aggregate_is_a_keyword_not_a_function</h2>
+<p class=muted>Id <code>docs/7-guides/1-language_design/3-semantic_contracts.slt#011.unsafe_aggregate_is_a_keyword_not_a_function</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    snapshots := ENTITY(),
+    products := ENTITY(),
+    snap_id := INPUT(BIGINT#snapshots),
+    product_id := INPUT(BIGINT#products),
+    snap := INLINE_COLUMNS(
+        snap_id BIGINT#snapshots BIND TO snap_id,
+        product_id BIGINT#products,
+        day DATE,
+        stock BIGINT NOT ADDITIVE ACROSS (DAY)
+        FROM JSON([
+            {&quot;snap_id&quot;: 1, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-01&quot;, &quot;stock&quot;: 5},
+            {&quot;snap_id&quot;: 2, &quot;product_id&quot;: 10, &quot;day&quot;: &quot;2026-01-02&quot;, &quot;stock&quot;: 7}
+        ])
+    ),
+    total_stock := product_id.RELATED(
+        UNSAFE SUM(snap[stock]) GROUP BY (snap[product_id])
+    )
+RETURN
+    product_id,
+    total_stock
+FOR
+    product_id := BIND_VALUE(10),
+    NESTED snap_id := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result</h3><table><tr><th>PRODUCT_ID <span class=muted>BIGINT</span></th><th>TOTAL_STOCK <span class=muted>BIGINT</span></th></tr><tr><td>10</td><td>12</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;stock&quot; AS &quot;final_row__stock&quot;,
+    &quot;product_id&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST([CAST(10 AS BIGINT)] AS BIGINT[])) AS t(&quot;PRODUCT_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with UNSAFE SUM(SNAP[stock]) GROUP BY (SNAP[product_id]). Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_97FKCJ&quot; AS &quot;TOTAL_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;TOTAL_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;STOCK&quot; AS &quot;final_row__stock&quot;,
+    &quot;PRODUCT_ID&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;DAY&quot; AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    CAST(t_2.&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_2(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    CAST(t_1.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;
+  FROM (VALUES
+    (CAST(10 AS BIGINT))) AS t_1(&quot;PRODUCT_ID&quot;)
+), step_snap_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM keys_unnamed_tjshh2te__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with UNSAFE SUM(SNAP[stock]) GROUP BY (SNAP[product_id]). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;SNAP&quot;.&quot;final_row__stock&quot;)
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;SNAP_ID&quot;
+    FROM step_snap_id_2__w3 AS step_snap_id
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_97FKCJ&quot; AS &quot;TOTAL_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;TOTAL_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;stock&quot; AS &quot;final_row__stock&quot;,
+    &quot;product_id&quot; AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;DAY&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;DAY&quot;,
+      CAST(&quot;STOCK&quot; AS BIGINT) AS &quot;STOCK&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;PRODUCT_ID&quot;, &quot;DAY&quot;, &quot;STOCK&quot;)
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(10 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;PRODUCT_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot; AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with UNSAFE SUM(SNAP[stock]) GROUP BY (SNAP[product_id]). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP&quot;.&quot;final_row__product_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_97FKCJ&quot; AS &quot;TOTAL_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;TOTAL_STOCK&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;STOCK&quot;) AS &quot;final_row__stock&quot;,
+    toNullable(&quot;PRODUCT_ID&quot;) AS &quot;final_row__product_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;,
+      CAST(_source.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+      CAST(_source.&quot;DAY&quot; AS Nullable(Date32)) AS &quot;DAY&quot;,
+      CAST(_source.&quot;STOCK&quot; AS Nullable(Int64)) AS &quot;STOCK&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;SNAP_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PRODUCT_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;DAY&quot;,
+        tupleElement(_fm_t, 4) AS &quot;STOCK&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;), tuple(&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_tjshh2te__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;SNAP_ID&quot;
+  ) AS t
+), keys_unnamed_rfn1yjug__w0 AS (
+  SELECT
+    &quot;PRODUCT_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(10 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;PRODUCT_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;SNAP&quot;.&quot;final_row__product_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with UNSAFE SUM(SNAP[stock]) GROUP BY (SNAP[product_id]). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(CAST(&quot;SNAP&quot;.&quot;final_row__stock&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_tjshh2te__w3.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tjshh2te__w3
+  ) AS &quot;source_UNNAMED_TJSHH2TE&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_QUERY__w2&quot; AS &quot;SNAP&quot;
+    ON &quot;SNAP&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TJSHH2TE&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    CAST(&quot;SNAP&quot;.&quot;final_row__product_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_EE9GXP&quot;,
+    &quot;UNNAMED_FEATURE_97FKCJ&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_97FKCJ&quot; AS &quot;TOTAL_STOCK&quot;
+  FROM keys_unnamed_rfn1yjug__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_rfn1yjug__w0.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_EE9GXP&quot;
+)
+SELECT
+  &quot;PRODUCT_ID&quot;,
+  &quot;TOTAL_STOCK&quot;
+FROM CTE_2__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_snap_query__w2&quot; as (
+  select
+    *,
+    &quot;stock&quot; as &quot;final_row__stock&quot;,
+    &quot;product_id&quot; as &quot;final_row__product_id&quot;
+  from (
+    select
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;,
+      cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;,
+      cast(&quot;day&quot; as date) as &quot;day&quot;,
+      cast(&quot;stock&quot; as bigint) as &quot;stock&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;10&#x27;, &#x27;2026-01-01&#x27;, &#x27;5&#x27;),
+      (&#x27;2&#x27;, &#x27;10&#x27;, &#x27;2026-01-02&#x27;, &#x27;7&#x27;)) as _source(&quot;snap_id&quot;, &quot;product_id&quot;, &quot;day&quot;, &quot;stock&quot;)
+  ) as _wrapped
+), step_product_id__w0 as (
+  select
+    cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;
+  from (
+    select
+      unnest(make_array(cast(10 as bigint))) as &quot;product_id&quot;
+  ) as t_2
+), source_external_with_bindings_26t2nnyv__w1 as (
+  select
+    &quot;source_snap_query&quot;.&quot;final_row__stock&quot; as &quot;unnamed_feature_jfrunw&quot;,
+    &quot;source_snap_query&quot;.&quot;final_row__product_id&quot; as &quot;unnamed_feature_ee9gxp&quot;
+  from (
+    select distinct
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;snap_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_tjshh2te&quot;
+  left join &quot;_fm_isolated_snap_query__w2&quot; as &quot;source_snap_query&quot;
+    on &quot;source_snap_query&quot;.&quot;snap_id&quot; = &quot;source_unnamed_tjshh2te&quot;.&quot;snap_id&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_ee9gxp&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_jfrunw&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_jfrunw&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with UNSAFE SUM(SNAP[stock]) GROUP BY (SNAP[product_id]). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_jfrunw&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_97fkcj&quot;
+  from source_external_with_bindings_26t2nnyv__w1
+  group by
+    &quot;unnamed_feature_ee9gxp&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_ee9gxp&quot;,
+    &quot;unnamed_feature_97fkcj&quot;
+  from cte_2_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;product_id&quot; as &quot;product_id&quot;,
+    base_agg.&quot;unnamed_feature_97fkcj&quot; as &quot;total_stock&quot;
+  from step_product_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;product_id&quot; = base_agg.&quot;unnamed_feature_ee9gxp&quot;
+)
+select
+  &quot;product_id&quot;,
+  &quot;total_stock&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

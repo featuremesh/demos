@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercompany elimination (llms/11-consolidation_patterns/intercompany_elimination.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Consolidation patterns · <code>llms/11-consolidation_patterns/intercompany_elimination.slt</code></p><h1>Intercompany elimination</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/intercompany_elimination.md">https://docs.featuremesh.com/llms/intercompany_elimination.md</a>. 2 snippets.</p><ul><li><a href="#help_intercompany_elimination">help_intercompany_elimination</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_gross_margin">help_gross_margin</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_intercompany_elimination"><h2>help_intercompany_elimination</h2>
+<p class=muted>Id <code>llms/11-consolidation_patterns/intercompany_elimination.slt#001.help_intercompany_elimination</code>; tags: intercompany_elimination</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    entities := ENTITY(),
+    entity_id := INPUT(BIGINT#entities),
+    revenue := INLINE_COLUMNS(
+        entity_id BIGINT#entities BIND TO entity_id,
+        revenue DOUBLE
+        FROM CSV(
+            entity_id,revenue
+            4,27200e0
+            5,48000e0
+        )
+    ),
+    rev := revenue[revenue],
+    interco := INLINE_COLUMNS(
+        entity_id BIGINT#entities BIND TO entity_id,
+        elim DOUBLE
+        FROM CSV(
+            entity_id,elim
+            4,8000e0
+            5,6000e0
+        )
+    ),
+    elim := COALESCE(interco[elim], 0e0),
+    net := rev - elim,
+    consolidated := SUM(net)
+RETURN
+    consolidated
+FOR
+    entity_id := BIND_VALUES(ARRAY(4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CONSOLIDATED <span class=muted>DATE</span></th></tr><tr><td>61200.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;revenue&quot; - &quot;revenue&quot; = 0 THEN &quot;revenue&quot; END AS &quot;final_row__revenue&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;REVENUE&quot; AS DOUBLE) - CAST(&quot;REVENUE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;REVENUE&quot; AS DOUBLE)
+      END AS &quot;REVENUE&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;27200e0&#x27;),
+      (&#x27;5&#x27;, &#x27;48000e0&#x27;)) AS _source_1(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;elim&quot; - &quot;elim&quot; = 0 THEN &quot;elim&quot; END AS &quot;final_row__elim&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;ELIM&quot; AS DOUBLE) - CAST(&quot;ELIM&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;ELIM&quot; AS DOUBLE)
+      END AS &quot;ELIM&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;8000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;6000e0&#x27;)) AS _source_2(&quot;ENTITY_ID&quot;, &quot;ELIM&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2f885fbz__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST([CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[])) AS t(&quot;ENTITY_ID&quot;)
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(SUM(
+          CASE
+            WHEN NOT ISFINITE(
+              CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+            )
+            THEN ERROR(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+          END
+        ) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(
+        CASE
+          WHEN NOT ISFINITE(
+            CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+          )
+          THEN ERROR(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+        END
+      ) AS DOUBLE)
+    END AS &quot;CONSOLIDATED&quot;
+  FROM keys_unnamed_2f885fbz__w2
+  LEFT JOIN &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS &quot;source_REVENUE_QUERY&quot;
+    ON &quot;source_REVENUE_QUERY&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS &quot;INTERCO&quot;
+    ON &quot;INTERCO&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;REVENUE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;REVENUE&quot;
+    END AS &quot;final_row__revenue&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION)
+      END AS &quot;REVENUE&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;27200e0&#x27;),
+      (&#x27;5&#x27;, &#x27;48000e0&#x27;)) AS _source_1(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;ELIM&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;ELIM&quot;
+    END AS &quot;final_row__elim&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;ELIM&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;ELIM&quot; AS DOUBLE PRECISION)
+      END AS &quot;ELIM&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;8000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;6000e0&#x27;)) AS _source_2(&quot;ENTITY_ID&quot;, &quot;ELIM&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2f885fbz__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM (VALUES
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ENTITY_ID&quot;)
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(SUM(
+        CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE PRECISION) - COALESCE(
+          CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE PRECISION),
+          CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+        ) AS DOUBLE PRECISION)
+      ) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(
+        CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE PRECISION) - COALESCE(
+          CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE PRECISION),
+          CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)
+        ) AS DOUBLE PRECISION)
+      ) AS DOUBLE PRECISION)
+    END AS &quot;CONSOLIDATED&quot;
+  FROM keys_unnamed_2f885fbz__w2
+  LEFT JOIN &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS &quot;source_REVENUE_QUERY&quot;
+    ON &quot;source_REVENUE_QUERY&quot;.&quot;ENTITY_ID&quot; = keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot;
+  LEFT JOIN &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS &quot;INTERCO&quot;
+    ON &quot;INTERCO&quot;.&quot;ENTITY_ID&quot; = keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot;
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;revenue&quot;) OR IS_INFINITE(&quot;revenue&quot;) THEN NULL ELSE &quot;revenue&quot; END AS &quot;final_row__revenue&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;REVENUE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;REVENUE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;REVENUE&quot; AS DOUBLE)
+      END AS &quot;REVENUE&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;27200e0&#x27;),
+      (&#x27;5&#x27;, &#x27;48000e0&#x27;)) AS _source_1(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;)
+  ) AS _wrapped_1
+), &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;elim&quot;) OR IS_INFINITE(&quot;elim&quot;) THEN NULL ELSE &quot;elim&quot; END AS &quot;final_row__elim&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;ELIM&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;ELIM&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;ELIM&quot; AS DOUBLE)
+      END AS &quot;ELIM&quot;
+    FROM (VALUES
+      (&#x27;4&#x27;, &#x27;8000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;6000e0&#x27;)) AS _source_2(&quot;ENTITY_ID&quot;, &quot;ELIM&quot;)
+  ) AS _wrapped_2
+), keys_unnamed_2f885fbz__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ENTITY_ID&quot;)
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(SUM(
+          CASE
+            WHEN NOT IS_FINITE(
+              CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+            )
+            THEN FAIL(
+              &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+          END
+        ) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(SUM(
+        CASE
+          WHEN NOT IS_FINITE(
+            CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+          )
+          THEN FAIL(
+            &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS DOUBLE) - COALESCE(CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+        END
+      ) AS DOUBLE)
+    END AS &quot;CONSOLIDATED&quot;
+  FROM keys_unnamed_2f885fbz__w2
+  LEFT JOIN &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS &quot;source_REVENUE_QUERY&quot;
+    ON &quot;source_REVENUE_QUERY&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS &quot;INTERCO&quot;
+    ON &quot;INTERCO&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2f885fbz__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM CTE_4_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;REVENUE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;REVENUE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__revenue&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_1.&quot;REVENUE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_1.&quot;REVENUE&quot; AS Nullable(Float64))
+      END AS &quot;REVENUE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENTITY_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REVENUE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;4&#x27;, &#x27;27200e0&#x27;), tuple(&#x27;5&#x27;, &#x27;48000e0&#x27;)]) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;ELIM&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;ELIM&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__elim&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source_2.&quot;ELIM&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source_2.&quot;ELIM&quot; AS Nullable(Float64))
+      END AS &quot;ELIM&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENTITY_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;ELIM&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;4&#x27;, &#x27;8000e0&#x27;), tuple(&#x27;5&#x27;, &#x27;6000e0&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), CTE_4_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(
+        CAST(SUM(
+          toNullable(
+            CASE
+              WHEN NOT isFinite(
+                CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) - COALESCE(
+                  CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS Nullable(Float64)),
+                  CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+                ) AS Nullable(Float64))
+              )
+              THEN CASE
+                WHEN throwIf(
+                  3,
+                  &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+              END
+              ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) - COALESCE(
+                CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS Nullable(Float64)),
+                CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+              ) AS Nullable(Float64))
+            END
+          )
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(
+        toNullable(
+          CASE
+            WHEN NOT isFinite(
+              CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) - COALESCE(
+                CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS Nullable(Float64)),
+                CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+              ) AS Nullable(Float64))
+            )
+            THEN CASE
+              WHEN throwIf(
+                2,
+                &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(CAST(&quot;source_REVENUE_QUERY&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) - COALESCE(
+              CAST(&quot;INTERCO&quot;.&quot;final_row__elim&quot; AS Nullable(Float64)),
+              CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+            ) AS Nullable(Float64))
+          END
+        )
+      ) AS Nullable(Float64))
+    END AS &quot;CONSOLIDATED&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(4 AS Nullable(Int64)), CAST(5 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;ENTITY_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_REVENUE_QUERY__w1&quot; AS &quot;source_REVENUE_QUERY&quot;
+    ON &quot;source_REVENUE_QUERY&quot;.&quot;ENTITY_ID&quot; = CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_INTERCO_QUERY__w1&quot; AS &quot;INTERCO&quot;
+    ON &quot;INTERCO&quot;.&quot;ENTITY_ID&quot; = CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;CONSOLIDATED&quot;
+FROM CTE_4_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_revenue_query__w1&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;revenue&quot; as double)) or isinf(cast(&quot;revenue&quot; as double))
+      then null
+      else cast(&quot;revenue&quot; as double)
+    end as &quot;final_row__revenue&quot;
+  from (
+    select
+      cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;,
+      case
+        when isnan(cast(&quot;revenue&quot; as double)) or isinf(cast(&quot;revenue&quot; as double))
+        then null
+        else cast(&quot;revenue&quot; as double)
+      end as &quot;revenue&quot;
+    from (values
+      (&#x27;4&#x27;, &#x27;27200e0&#x27;),
+      (&#x27;5&#x27;, &#x27;48000e0&#x27;)) as _source_1(&quot;entity_id&quot;, &quot;revenue&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_interco_query__w1&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;elim&quot; as double)) or isinf(cast(&quot;elim&quot; as double))
+      then null
+      else cast(&quot;elim&quot; as double)
+    end as &quot;final_row__elim&quot;
+  from (
+    select
+      cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;,
+      case
+        when isnan(cast(&quot;elim&quot; as double)) or isinf(cast(&quot;elim&quot; as double))
+        then null
+        else cast(&quot;elim&quot; as double)
+      end as &quot;elim&quot;
+    from (values
+      (&#x27;4&#x27;, &#x27;8000e0&#x27;),
+      (&#x27;5&#x27;, &#x27;6000e0&#x27;)) as _source_2(&quot;entity_id&quot;, &quot;elim&quot;)
+  ) as _wrapped_2
+), step_entity_id_2__w2 as (
+  select
+    cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;
+  from (
+    select
+      unnest(make_array(cast(4 as bigint), cast(5 as bigint))) as &quot;entity_id&quot;
+  ) as t
+), source_external_with_bindings_2a5u1xd7__w0 as (
+  select
+    &quot;source_revenue_query&quot;.&quot;final_row__revenue&quot; as &quot;rev&quot;,
+    &quot;source_interco_query&quot;.&quot;final_row__elim&quot; as &quot;unnamed_feature_2by1d8&quot;
+  from step_entity_id_2__w2 as step_entity_id
+  left join &quot;_fm_isolated_revenue_query__w1&quot; as &quot;source_revenue_query&quot;
+    on &quot;source_revenue_query&quot;.&quot;entity_id&quot; = step_entity_id.&quot;entity_id&quot;
+  left join &quot;_fm_isolated_interco_query__w1&quot; as &quot;source_interco_query&quot;
+    on &quot;source_interco_query&quot;.&quot;entity_id&quot; = step_entity_id.&quot;entity_id&quot;
+), step_elim__w0 as (
+  select
+    coalesce(cast(&quot;unnamed_feature_2by1d8&quot; as double), cast(&#x27;0.0&#x27; as double)) as &quot;elim&quot;,
+    cast(&quot;rev&quot; as double) as &quot;rev&quot;
+  from source_external_with_bindings_2a5u1xd7__w0
+), step_net__w0 as (
+  select
+    case
+      when isnan(cast(&quot;rev&quot; - &quot;elim&quot; as double)) or isinf(cast(&quot;rev&quot; - &quot;elim&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature NET. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;rev&quot; - &quot;elim&quot; as double)
+    end as &quot;net&quot;
+  from step_elim__w0
+), cte_4_aggregation__w0 as (
+  select
+    case
+      when isnan(cast(sum(&quot;net&quot;) as double)) or isinf(cast(sum(&quot;net&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature CONSOLIDATED. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;net&quot;) as double)
+    end as &quot;consolidated&quot;
+  from step_net__w0
+)
+select
+  &quot;consolidated&quot;
+from cte_4_aggregation__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_gross_margin"><h2>help_gross_margin</h2>
+<p class=muted>Id <code>llms/11-consolidation_patterns/intercompany_elimination.slt#002.help_gross_margin</code>; tags: gross_margin, intercompany_elimination</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    entities := ENTITY(),
+    entity_id := INPUT(BIGINT#entities),
+    pnl := INLINE_COLUMNS(
+        entity_id BIGINT#entities BIND TO entity_id,
+        revenue DOUBLE,
+        cogs DOUBLE
+        FROM CSV(
+            entity_id,revenue,cogs
+            2,51000e0,-30000e0
+            4,29000e0,0e0
+            5,42500e0,0e0
+        )
+    ),
+    revenue := pnl[revenue],
+    cogs := COALESCE(pnl[cogs], 0e0),
+    gross_margin := revenue + cogs
+RETURN
+    entity_id,
+    revenue,
+    cogs,
+    gross_margin
+FOR
+    entity_id := BIND_VALUES(ARRAY(2, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>ENTITY_ID <span class=muted>BIGINT</span></th><th>REVENUE <span class=muted>DATE</span></th><th>COGS <span class=muted>DATE</span></th><th>GROSS_MARGIN <span class=muted>DATE</span></th></tr><tr><td>2</td><td>51000.0</td><td>-30000.0</td><td>21000.0</td></tr><tr><td>4</td><td>29000.0</td><td>0.0</td><td>29000.0</td></tr><tr><td>5</td><td>42500.0</td><td>0.0</td><td>42500.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_PNL_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN &quot;revenue&quot; - &quot;revenue&quot; = 0 THEN &quot;revenue&quot; END AS &quot;final_row__revenue&quot;,
+    CASE WHEN &quot;cogs&quot; - &quot;cogs&quot; = 0 THEN &quot;cogs&quot; END AS &quot;final_row__cogs&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;REVENUE&quot; AS DOUBLE) - CAST(&quot;REVENUE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;REVENUE&quot; AS DOUBLE)
+      END AS &quot;REVENUE&quot;,
+      CASE
+        WHEN CAST(&quot;COGS&quot; AS DOUBLE) - CAST(&quot;COGS&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;COGS&quot; AS DOUBLE)
+      END AS &quot;COGS&quot;
+    FROM (VALUES
+      (&#x27;2&#x27;, &#x27;51000e0&#x27;, &#x27;-30000e0&#x27;),
+      (&#x27;4&#x27;, &#x27;29000e0&#x27;, &#x27;0e0&#x27;),
+      (&#x27;5&#x27;, &#x27;42500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;, &quot;COGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2svf8jjx__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST([CAST(2 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[])) AS t(&quot;ENTITY_ID&quot;)
+), step_gross_margin__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(
+        CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) + COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+      )
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GROSS_MARGIN. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) + COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;GROSS_MARGIN&quot;,
+    COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS &quot;COGS&quot;,
+    CAST(keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+    CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) AS &quot;REVENUE&quot;
+  FROM keys_unnamed_2svf8jjx__w2
+  LEFT JOIN &quot;_fm_isolated_PNL_QUERY__w1&quot; AS &quot;PNL&quot;
+    ON &quot;PNL&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;,
+  &quot;COGS&quot;,
+  &quot;GROSS_MARGIN&quot;
+FROM step_gross_margin__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_PNL_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN &quot;REVENUE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;REVENUE&quot;
+    END AS &quot;final_row__revenue&quot;,
+    CASE
+      WHEN &quot;COGS&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;COGS&quot;
+    END AS &quot;final_row__cogs&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;REVENUE&quot; AS DOUBLE PRECISION)
+      END AS &quot;REVENUE&quot;,
+      CASE
+        WHEN CAST(&quot;COGS&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;COGS&quot; AS DOUBLE PRECISION)
+      END AS &quot;COGS&quot;
+    FROM (VALUES
+      (&#x27;2&#x27;, &#x27;51000e0&#x27;, &#x27;-30000e0&#x27;),
+      (&#x27;4&#x27;, &#x27;29000e0&#x27;, &#x27;0e0&#x27;),
+      (&#x27;5&#x27;, &#x27;42500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;, &quot;COGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2svf8jjx__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;
+  FROM (VALUES
+    (CAST(2 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ENTITY_ID&quot;)
+), step_gross_margin__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE PRECISION) + COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE PRECISION), CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)) AS DOUBLE PRECISION) AS &quot;GROSS_MARGIN&quot;,
+    COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE PRECISION), CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION)) AS &quot;COGS&quot;,
+    keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot;,
+    CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE PRECISION) AS &quot;REVENUE&quot;
+  FROM keys_unnamed_2svf8jjx__w2
+  LEFT JOIN &quot;_fm_isolated_PNL_QUERY__w1&quot; AS &quot;PNL&quot;
+    ON &quot;PNL&quot;.&quot;ENTITY_ID&quot; = keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot;
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;,
+  &quot;COGS&quot;,
+  &quot;GROSS_MARGIN&quot;
+FROM step_gross_margin__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_PNL_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE WHEN IS_NAN(&quot;revenue&quot;) OR IS_INFINITE(&quot;revenue&quot;) THEN NULL ELSE &quot;revenue&quot; END AS &quot;final_row__revenue&quot;,
+    CASE WHEN IS_NAN(&quot;cogs&quot;) OR IS_INFINITE(&quot;cogs&quot;) THEN NULL ELSE &quot;cogs&quot; END AS &quot;final_row__cogs&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;REVENUE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;REVENUE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;REVENUE&quot; AS DOUBLE)
+      END AS &quot;REVENUE&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;COGS&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;COGS&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;COGS&quot; AS DOUBLE)
+      END AS &quot;COGS&quot;
+    FROM (VALUES
+      (&#x27;2&#x27;, &#x27;51000e0&#x27;, &#x27;-30000e0&#x27;),
+      (&#x27;4&#x27;, &#x27;29000e0&#x27;, &#x27;0e0&#x27;),
+      (&#x27;5&#x27;, &#x27;42500e0&#x27;, &#x27;0e0&#x27;)) AS _source(&quot;ENTITY_ID&quot;, &quot;REVENUE&quot;, &quot;COGS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2svf8jjx__w2 AS (
+  SELECT
+    &quot;ENTITY_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(2 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ENTITY_ID&quot;)
+), step_gross_margin__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(
+        CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) + COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GROSS_MARGIN. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) + COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS DOUBLE)
+    END AS &quot;GROSS_MARGIN&quot;,
+    COALESCE(CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS DOUBLE), CAST(&#x27;0.0&#x27; AS DOUBLE)) AS &quot;COGS&quot;,
+    CAST(keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot; AS BIGINT) AS &quot;ENTITY_ID&quot;,
+    CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS DOUBLE) AS &quot;REVENUE&quot;
+  FROM keys_unnamed_2svf8jjx__w2
+  LEFT JOIN &quot;_fm_isolated_PNL_QUERY__w1&quot; AS &quot;PNL&quot;
+    ON &quot;PNL&quot;.&quot;ENTITY_ID&quot; = CAST(keys_unnamed_2svf8jjx__w2.&quot;ENTITY_ID&quot; AS BIGINT)
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;,
+  &quot;COGS&quot;,
+  &quot;GROSS_MARGIN&quot;
+FROM step_gross_margin__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_PNL_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;REVENUE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;REVENUE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__revenue&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;COGS&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;COGS&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__cogs&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;REVENUE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;REVENUE&quot; AS Nullable(Float64))
+      END AS &quot;REVENUE&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;COGS&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;COGS&quot; AS Nullable(Float64))
+      END AS &quot;COGS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ENTITY_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REVENUE&quot;,
+        tupleElement(_fm_t, 3) AS &quot;COGS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;2&#x27;, &#x27;51000e0&#x27;, &#x27;-30000e0&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;29000e0&#x27;, &#x27;0e0&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;42500e0&#x27;, &#x27;0e0&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_gross_margin__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(
+        CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) + COALESCE(
+          CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS Nullable(Float64)),
+          CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+        ) AS Nullable(Float64))
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GROSS_MARGIN. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) + COALESCE(
+        CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS Nullable(Float64)),
+        CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+      ) AS Nullable(Float64))
+    END AS &quot;GROSS_MARGIN&quot;,
+    COALESCE(
+      CAST(&quot;PNL&quot;.&quot;final_row__cogs&quot; AS Nullable(Float64)),
+      CAST(&#x27;0.0&#x27; AS Nullable(Float64))
+    ) AS &quot;COGS&quot;,
+    CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64)) AS &quot;ENTITY_ID&quot;,
+    CAST(&quot;PNL&quot;.&quot;final_row__revenue&quot; AS Nullable(Float64)) AS &quot;REVENUE&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(2 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ENTITY_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_PNL_QUERY__w1&quot; AS &quot;PNL&quot;
+    ON &quot;PNL&quot;.&quot;ENTITY_ID&quot; = CAST(t.&quot;ENTITY_ID&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;ENTITY_ID&quot;,
+  &quot;REVENUE&quot;,
+  &quot;COGS&quot;,
+  &quot;GROSS_MARGIN&quot;
+FROM step_gross_margin__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_pnl_query__w1&quot; as (
+  select
+    *,
+    case
+      when isnan(cast(&quot;revenue&quot; as double)) or isinf(cast(&quot;revenue&quot; as double))
+      then null
+      else cast(&quot;revenue&quot; as double)
+    end as &quot;final_row__revenue&quot;,
+    case
+      when isnan(cast(&quot;cogs&quot; as double)) or isinf(cast(&quot;cogs&quot; as double))
+      then null
+      else cast(&quot;cogs&quot; as double)
+    end as &quot;final_row__cogs&quot;
+  from (
+    select
+      cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;,
+      case
+        when isnan(cast(&quot;revenue&quot; as double)) or isinf(cast(&quot;revenue&quot; as double))
+        then null
+        else cast(&quot;revenue&quot; as double)
+      end as &quot;revenue&quot;,
+      case
+        when isnan(cast(&quot;cogs&quot; as double)) or isinf(cast(&quot;cogs&quot; as double))
+        then null
+        else cast(&quot;cogs&quot; as double)
+      end as &quot;cogs&quot;
+    from (values
+      (&#x27;2&#x27;, &#x27;51000e0&#x27;, &#x27;-30000e0&#x27;),
+      (&#x27;4&#x27;, &#x27;29000e0&#x27;, &#x27;0e0&#x27;),
+      (&#x27;5&#x27;, &#x27;42500e0&#x27;, &#x27;0e0&#x27;)) as _source(&quot;entity_id&quot;, &quot;revenue&quot;, &quot;cogs&quot;)
+  ) as _wrapped
+), step_entity_id_2__w2 as (
+  select
+    cast(&quot;entity_id&quot; as bigint) as &quot;entity_id&quot;
+  from (
+    select
+      unnest(make_array(cast(2 as bigint), cast(4 as bigint), cast(5 as bigint))) as &quot;entity_id&quot;
+  ) as t
+), source_external_with_bindings_k91u343h__w0 as (
+  select
+    step_entity_id.&quot;entity_id&quot; as &quot;entity_id&quot;, /*  */
+    &quot;source_pnl_query&quot;.&quot;final_row__revenue&quot; as &quot;revenue&quot;,
+    &quot;source_pnl_query&quot;.&quot;final_row__cogs&quot; as &quot;unnamed_feature_881pqf&quot;
+  from step_entity_id_2__w2 as step_entity_id
+  left join &quot;_fm_isolated_pnl_query__w1&quot; as &quot;source_pnl_query&quot;
+    on &quot;source_pnl_query&quot;.&quot;entity_id&quot; = step_entity_id.&quot;entity_id&quot;
+), step_cogs__w0 as (
+  select
+    coalesce(cast(&quot;unnamed_feature_881pqf&quot; as double), cast(&#x27;0.0&#x27; as double)) as &quot;cogs&quot;,
+    &quot;entity_id&quot;,
+    cast(&quot;revenue&quot; as double) as &quot;revenue&quot;
+  from source_external_with_bindings_k91u343h__w0
+)
+select
+  &quot;entity_id&quot;,
+  &quot;revenue&quot;,
+  &quot;cogs&quot;,
+  case
+    when isnan(cast(&quot;revenue&quot; + &quot;cogs&quot; as double))
+    or isinf(cast(&quot;revenue&quot; + &quot;cogs&quot; as double))
+    then cast(featuremesh_raise(
+      &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature GROSS_MARGIN. Please check your data or adapt the definition.&#x27;
+    ) as double)
+    else cast(&quot;revenue&quot; + &quot;cogs&quot; as double)
+  end as &quot;gross_margin&quot;
+from step_cogs__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

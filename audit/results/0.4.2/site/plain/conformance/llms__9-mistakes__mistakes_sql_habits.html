@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mistakes sql habits (llms/9-mistakes/mistakes_sql_habits.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Mistakes · <code>llms/9-mistakes/mistakes_sql_habits.slt</code></p><h1>Mistakes sql habits</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/mistakes_sql_habits.md">https://docs.featuremesh.com/llms/mistakes_sql_habits.md</a>. 6 snippets.</p><ul><li><a href="#help_mistake_select_distinct_query">help_mistake_select_distinct_query</a>: DuckDB refused as expected, PostgreSQL refused as expected, Trino refused as expected, ClickHouse refused as expected, Serving refused as expected</li><li><a href="#help_mistake_select_distinct_query_ok">help_mistake_select_distinct_query_ok</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_mistake_select_distinct_transform">help_mistake_select_distinct_transform</a>: DuckDB refused as expected, PostgreSQL refused as expected, Trino refused as expected, ClickHouse refused as expected, Serving refused as expected</li><li><a href="#help_mistake_duplicate_feature_output">help_mistake_duplicate_feature_output</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#help_mistake_keyword_identifier">help_mistake_keyword_identifier</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#help_mistake_multistatement_not_wrapped">help_mistake_multistatement_not_wrapped</a>: DuckDB expected error, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li></ul><section class=snippet id="help_mistake_select_distinct_query"><h2>help_mistake_select_distinct_query</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#001.help_mistake_select_distinct_query</code>; tags: mistakes_sql_habits, select_distinct, mistakes_sql_gotchas</p>
+<h3>Statement</h3><pre>DEFINE
+    category := INPUT(VARCHAR),
+    (category) := BIND_VALUES(
+        ARRAY[
+            ROW(&#x27;A&#x27;),
+            ROW(&#x27;A&#x27;),
+            ROW(&#x27;B&#x27;)
+        ]
+    )
+RETURN DISTINCT category;</pre>
+<h3>Expected error</h3><pre>ERROR UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED RETURN DISTINCT is not supported in FeatureQL; deduplicate rows with GROUP BY on the main query presentation layer instead.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>refused as expected</td><td>UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>Serving</td><td>refused as expected</td><td>UE/QUERY-RETURN-DISTINCT-NOT-SUPPORTED</td></tr></table>
+</section>
+<section class=snippet id="help_mistake_select_distinct_query_ok"><h2>help_mistake_select_distinct_query_ok</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#002.help_mistake_select_distinct_query_ok</code>; tags: mistakes_sql_habits, select_distinct, aggregates</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    category := INPUT(VARCHAR)
+RETURN
+    category,
+    cnt := COUNT() GROUP BY (category)
+FOR
+    category := BIND_VALUES(ARRAY(&#x27;A&#x27;, &#x27;A&#x27;, &#x27;B&#x27;))
+ORDER BY category
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>CNT <span class=muted>BIGINT</span></th></tr><tr><td>A</td><td>2</td></tr><tr><td>B</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_27s85gza__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;
+  FROM UNNEST(CAST([&#x27;A&#x27;, &#x27;A&#x27;, &#x27;B&#x27;] AS TEXT[])) AS t(&quot;CATEGORY&quot;)
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;
+  FROM keys_unnamed_27s85gza__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;CNT&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CNT&quot;
+  FROM CTE_2_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+  &quot;CNT&quot; AS &quot;CNT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_27s85gza__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;
+  FROM (VALUES
+    (&#x27;A&#x27;),
+    (&#x27;A&#x27;),
+    (&#x27;B&#x27;)) AS &quot;t&quot;(&quot;CATEGORY&quot;)
+), step_category__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;
+  FROM keys_unnamed_27s85gza__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;CNT&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CNT&quot;
+  FROM CTE_2_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+  &quot;CNT&quot; AS &quot;CNT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_27s85gza__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;
+  FROM UNNEST(CAST(ARRAY[&#x27;A&#x27;, &#x27;A&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))) AS t(&quot;CATEGORY&quot;)
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;
+  FROM keys_unnamed_27s85gza__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;CNT&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CNT&quot;
+  FROM CTE_2_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+  &quot;CNT&quot; AS &quot;CNT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_27s85gza__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([&#x27;A&#x27;, &#x27;A&#x27;, &#x27;B&#x27;] AS Array(Nullable(String)))) AS &quot;CATEGORY&quot;
+  ) AS t
+), step_category__w0 AS (
+  SELECT
+    CAST(keys_unnamed_27s85gza__w0.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;
+  FROM keys_unnamed_27s85gza__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;CNT&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), CTE_2__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CNT&quot;
+  FROM CTE_2_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+  &quot;CNT&quot; AS &quot;CNT&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_27s85gza__w0 as (
+  select
+    &quot;category&quot;
+  from (
+    select
+      unnest(make_array(&#x27;A&#x27;, &#x27;A&#x27;, &#x27;B&#x27;)) as &quot;category&quot;
+  ) as t
+), step_category__w0 as (
+  select
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;
+  from keys_unnamed_27s85gza__w0
+), cte_2_aggregation__w0 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    cast(count(*) as bigint) as &quot;cnt&quot;
+  from step_category__w0
+  group by
+    &quot;category&quot;
+), cte_2__w0 as (
+  select
+    &quot;category&quot;,
+    &quot;cnt&quot;
+  from cte_2_aggregation__w0
+)
+select
+  &quot;category&quot; as &quot;category&quot;,
+  &quot;cnt&quot; as &quot;cnt&quot;
+from cte_2__w0
+order by
+  &quot;category&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_mistake_select_distinct_transform"><h2>help_mistake_select_distinct_transform</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#003.help_mistake_select_distinct_transform</code>; tags: mistakes_sql_habits, select_distinct, transform_distinct</p>
+<h3>Statement</h3><pre>DEFINE
+    CUSTOMERS := ENTITY(),
+    CUSTOMER_ID := INPUT(BIGINT#CUSTOMERS),
+    ORDERS := ZIP(
+        ARRAY[1, 1, 2] AS order_id,
+        ARRAY[&#x27;a&#x27;, &#x27;b&#x27;, &#x27;a&#x27;] AS category
+    )
+RETURN
+    ORDERS.TRANSFORM(RETURN DISTINCT category),
+FOR
+    CUSTOMER_ID := BIND_VALUE(1),
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED RETURN DISTINCT is not supported inside TRANSFORM(); chain ARRAY_DISTINCT() on the transformed array instead (for example arr.TRANSFORM(RETURN key).ARRAY_DISTINCT()).</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>refused as expected</td><td>UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>Trino</td><td>refused as expected</td><td>UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED</td></tr><tr><td>Serving</td><td>refused as expected</td><td>UE/TRANSFORM-RETURN-DISTINCT-NOT-SUPPORTED</td></tr></table>
+</section>
+<section class=snippet id="help_mistake_duplicate_feature_output"><h2>help_mistake_duplicate_feature_output</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#004.help_mistake_duplicate_feature_output</code>; tags: mistakes_sql_habits, readable_syntax</p>
+<h3>Statement</h3><pre>DEFINE
+    NEXT_PAGE := 1,
+    FILTERED := 2,
+RETURN
+    FILTERED AS NEXT_PAGE,
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/DUPLICATE-FEATURE-DEFINITION Each feature name may be defined only once in the same script; duplicate &#x27;NEXT_PAGE&#x27;.
+HINT Remove one of the definitions in this statement.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/DUPLICATE-FEATURE-DEFINITION</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/DUPLICATE-FEATURE-DEFINITION</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/DUPLICATE-FEATURE-DEFINITION</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/DUPLICATE-FEATURE-DEFINITION</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/DUPLICATE-FEATURE-DEFINITION</td></tr></table>
+</section>
+<section class=snippet id="help_mistake_keyword_identifier"><h2>help_mistake_keyword_identifier</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#005.help_mistake_keyword_identifier</code>; tags: mistakes_sql_habits, identifier_is_keyword</p>
+<h3>Statement</h3><pre>DEFINE
+    AND := 1,
+RETURN
+    AND,
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/IDENTIFIER-IS-KEYWORD &#x27;AND&#x27; is a reserved keyword in this position; double-quote it to use as an identifier.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/IDENTIFIER-IS-KEYWORD</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/IDENTIFIER-IS-KEYWORD</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/IDENTIFIER-IS-KEYWORD</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/IDENTIFIER-IS-KEYWORD</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/IDENTIFIER-IS-KEYWORD</td></tr></table>
+</section>
+<section class=snippet id="help_mistake_multistatement_not_wrapped"><h2>help_mistake_multistatement_not_wrapped</h2>
+<p class=muted>Id <code>llms/9-mistakes/mistakes_sql_habits.slt#006.help_mistake_multistatement_not_wrapped</code>; tags: mistakes_sql_habits, persistence, multistatement, backend_agnostic</p>
+<h3>Statement</h3><pre>DROP FEATURES IF EXISTS IN fm.f1 UP TO LEVEL 9;
+CREATE OR REPLACE FEATURES IN fm.f1 AS PERSIST X := 1;</pre>
+<h3>Expected error</h3><pre>ERROR UE/MULTISTATEMENT-QUERY-NOT-WRAPPED Multi-statement scripts must start with START TRANSACTION, end with COMMIT, and every statement must be terminated with a semicolon.</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/MULTISTATEMENT-QUERY-NOT-WRAPPED</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr></table>
+</section>
+</body>
+</html>

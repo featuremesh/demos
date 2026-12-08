@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transform (docs/3-featureql/3-array_of_rows/3-transform.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/3-array_of_rows/3-transform.slt</code></p><h1>Transform</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/array_of_rows/transform">https://docs.featuremesh.com/docs/featureql/array_of_rows/transform</a>. 1 snippets.</p><ul><li><a href="#transform_u_simple_entry_external_json">transform_u_simple_entry_external_json</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="transform_u_simple_entry_external_json"><h2>transform_u_simple_entry_external_json</h2>
+<p class=muted>Id <code>docs/3-featureql/3-array_of_rows/3-transform.slt#001.transform_u_simple_entry_external_json</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customer_id := INPUT(BIGINT),
+    customer_history := INLINE_COLUMNS(
+        customer_id BIGINT BIND TO customer_id,
+        products ARRAY(ROW(item VARCHAR, category VARCHAR, price DOUBLE))
+        FROM JSON([
+            {&quot;customer_id&quot;:1, &quot;products&quot;:[
+                {&quot;item&quot;:&quot;item01&quot;,&quot;category&quot;:&quot;A&quot;,&quot;price&quot;:10},
+                {&quot;item&quot;:&quot;item02&quot;,&quot;category&quot;:&quot;B&quot;,&quot;price&quot;:20}
+            ]},
+            {&quot;customer_id&quot;:2, &quot;products&quot;:[
+                {&quot;item&quot;:&quot;item01&quot;,&quot;category&quot;:&quot;A&quot;,&quot;price&quot;:10},
+                {&quot;item&quot;:&quot;item02&quot;,&quot;category&quot;:&quot;B&quot;,&quot;price&quot;:20},
+                {&quot;item&quot;:&quot;item03&quot;,&quot;category&quot;:&quot;B&quot;,&quot;price&quot;:30},
+                {&quot;item&quot;:&quot;item11&quot;,&quot;category&quot;:&quot;A&quot;,&quot;price&quot;:110},
+                {&quot;item&quot;:&quot;item12&quot;,&quot;category&quot;:&quot;A&quot;,&quot;price&quot;:120}
+            ]}
+        ])
+    ),
+    products := customer_history[products]
+RETURN
+    customer_id,
+    products_transformed := TRANSFORM(
+        products
+        USING (RETURN
+            category,
+            sum_price := SUM(price) GROUP BY (category)
+        ORDER BY category)
+    )
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>PRODUCTS_TRANSFORMED <span class=muted>Q</span></th></tr><tr><td>1</td><td>[{category: A, sum_price: 10.0}, {category: B, sum_price: 20.0}]</td></tr><tr><td>2</td><td>[{category: A, sum_price: 240.0}, {category: B, sum_price: 50.0}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(&quot;products&quot; AS STRUCT(&quot;item&quot; TEXT, &quot;category&quot; TEXT, &quot;price&quot; DOUBLE)[]) AS &quot;final_row__products&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      LIST_TRANSFORM(
+        CAST(&quot;PRODUCTS&quot; AS STRUCT(&quot;item&quot; TEXT, &quot;category&quot; TEXT, &quot;price&quot; DOUBLE)[]),
+        LAMBDA _fm_x : {&#x27;item&#x27;: (
+          _fm_x
+        ).item, &#x27;category&#x27;: (
+          _fm_x
+        ).category, &#x27;price&#x27;: CASE WHEN (
+          _fm_x
+        ).price - (
+          _fm_x
+        ).price = 0 THEN (
+          _fm_x
+        ).price END}
+      ) AS &quot;PRODUCTS&quot;
+    FROM (VALUES
+      (
+        &#x27;1&#x27;,
+        &#x27;[{&quot;item&quot;: &quot;item01&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 10}, {&quot;item&quot;: &quot;item02&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 20}]&#x27;
+      ),
+      (
+        &#x27;2&#x27;,
+        &#x27;[{&quot;item&quot;: &quot;item01&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 10}, {&quot;item&quot;: &quot;item02&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 20}, {&quot;item&quot;: &quot;item03&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 30}, {&quot;item&quot;: &quot;item11&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 110}, {&quot;item&quot;: &quot;item12&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 120}]&#x27;
+      )) AS _source(&quot;CUSTOMER_ID&quot;, &quot;PRODUCTS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2teb9zup__w2 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_products__w0 AS (
+  SELECT
+    CAST(CAST(&quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;final_row__products&quot; AS STRUCT(&quot;item&quot; TEXT, &quot;category&quot; TEXT, &quot;price&quot; DOUBLE)[]) AS STRUCT(&quot;item&quot; TEXT, &quot;category&quot; TEXT, &quot;price&quot; DOUBLE)[]) AS &quot;PRODUCTS&quot;,
+    CAST(keys_unnamed_2teb9zup__w2.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2teb9zup__w2
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS &quot;source_CUSTOMER_HISTORY_QUERY&quot;
+    ON &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2teb9zup__w2.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN &quot;PRODUCTS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SORT(
+          LIST_TRANSFORM(
+            LIST_TRANSFORM(
+              LIST_DISTINCT(&quot;_fm_r0&quot;),
+              LAMBDA _fm_g : {&#x27;category&#x27;: _fm_g.k0, &#x27;sum_price&#x27;: CAST(CASE
+                WHEN NOT ISFINITE(
+                  CAST(LIST_SUM(
+                    LIST_TRANSFORM(
+                      LIST_FILTER(
+                        &quot;PRODUCTS&quot;,
+                        LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                      ),
+                      LAMBDA _fm_t : CASE
+                        WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+                        THEN ERROR(
+                          &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                        )
+                        ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+                      END
+                    )
+                  ) AS DOUBLE)
+                )
+                THEN ERROR(
+                  &#x27;NON-FINITE-RESULT at runtime when computing the feature SUM_PRICE. Please check your data or adapt the definition.&#x27;
+                )
+                ELSE CAST(LIST_SUM(
+                  LIST_TRANSFORM(
+                    LIST_FILTER(
+                      &quot;PRODUCTS&quot;,
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;category&quot; AS TEXT) IS NOT DISTINCT FROM _fm_g.k0
+                    ),
+                    LAMBDA _fm_t : CASE
+                      WHEN NOT ISFINITE(CAST(_fm_t.&quot;price&quot; AS DOUBLE))
+                      THEN ERROR(
+                        &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+                      )
+                      ELSE CAST(_fm_t.&quot;price&quot; AS DOUBLE)
+                    END
+                  )
+                ) AS DOUBLE)
+              END AS DOUBLE)}
+            ),
+            LAMBDA _fm_v, _fm_i : {&#x27;s0&#x27;: _fm_v.&quot;category&quot; IS NULL, &#x27;s1&#x27;: _fm_v.&quot;category&quot;, &#x27;v&#x27;: _fm_v}
+          ),
+          &#x27;ASC&#x27;
+        ),
+        LAMBDA _fm_v : _fm_v.v
+      )
+    END AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;PRODUCTS&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;category&quot; AS TEXT)}) AS &quot;_fm_r0&quot;
+    FROM step_products__w0
+  ) AS s
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;PRODUCTS_TRANSFORMED&quot; AS &quot;PRODUCTS_TRANSFORMED&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;PRODUCTS&quot; AS &quot;final_row__products&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;PRODUCTS&quot; AS JSONB[]) AS &quot;PRODUCTS&quot;
+    FROM (VALUES
+      (
+        &#x27;1&#x27;,
+        CAST(ARRAY[
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item01&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;A&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;10&#x27; AS DOUBLE PRECISION)
+          ),
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item02&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;B&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;20&#x27; AS DOUBLE PRECISION)
+          )
+        ] AS JSONB[])
+      ),
+      (
+        &#x27;2&#x27;,
+        CAST(ARRAY[
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item01&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;A&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;10&#x27; AS DOUBLE PRECISION)
+          ),
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item02&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;B&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;20&#x27; AS DOUBLE PRECISION)
+          ),
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item03&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;B&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;30&#x27; AS DOUBLE PRECISION)
+          ),
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item11&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;A&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;110&#x27; AS DOUBLE PRECISION)
+          ),
+          JSONB_BUILD_OBJECT(
+            &#x27;item&#x27;,
+            CAST(&#x27;item12&#x27; AS VARCHAR),
+            &#x27;category&#x27;,
+            CAST(&#x27;A&#x27; AS VARCHAR),
+            &#x27;price&#x27;,
+            CAST(&#x27;120&#x27; AS DOUBLE PRECISION)
+          )
+        ] AS JSONB[])
+      )) AS _source(&quot;CUSTOMER_ID&quot;, &quot;PRODUCTS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2teb9zup__w3 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_products__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;final_row__products&quot; AS JSONB[]) AS &quot;PRODUCTS&quot;,
+    CAST(keys_unnamed_2teb9zup__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2teb9zup__w3
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS &quot;source_CUSTOMER_HISTORY_QUERY&quot;
+    ON &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2teb9zup__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), CTE_SOURCE_PRODUCTS_TRANSFORMED__w0 AS (
+  SELECT
+    _source_keys.&quot;CUSTOMER_ID&quot;,
+    t.st -&gt;&gt; &#x27;item&#x27; AS &quot;item&quot;,
+    t.st -&gt;&gt; &#x27;category&#x27; AS &quot;category&quot;,
+    t.st -&gt;&gt; &#x27;price&#x27; AS &quot;price&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      MIN(&quot;PRODUCTS&quot;) AS &quot;PRODUCTS&quot;
+    FROM step_products__w0
+    GROUP BY
+      &quot;CUSTOMER_ID&quot;
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;PRODUCTS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), keys_source_import__w2 AS NOT MATERIALIZED (
+  SELECT
+    t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    t2.&quot;ITEM&quot; AS &quot;ITEM&quot;,
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;PRICE&quot; AS &quot;PRICE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot;,
+      &quot;item&quot; AS &quot;ITEM&quot;,
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;price&quot; AS &quot;PRICE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_PRODUCTS_TRANSFORMED__w0
+  ) AS t2
+), step_category__w2 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CASE
+      WHEN CAST(&quot;PRICE&quot; AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(&quot;PRICE&quot; AS DOUBLE PRECISION)
+    END AS &quot;PRICE&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w2
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(SUM(&quot;PRICE&quot;) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature SUM_PRICE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(SUM(&quot;PRICE&quot;) AS DOUBLE PRECISION)
+    END AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    CAST(MIN(&quot;XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM step_category__w2
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w2
+), step_sum_price__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS DOUBLE PRECISION) AS &quot;SUM_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w2
+), CTE_3_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;SUM_PRICE&quot; AS &quot;SUM_PRICE&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_sum_price__w2
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_3_packing__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;category&#x27;, &quot;CATEGORY&quot;, &#x27;sum_price&#x27;, &quot;SUM_PRICE&quot;) ORDER BY &quot;CATEGORY&quot; ASC, &quot;XORD_FIRST&quot; ASC
+    ) AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM CTE_3_transformation__w0
+  GROUP BY
+    &quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    s.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN s.&quot;PRODUCTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;PRODUCTS_TRANSFORMED&quot;, &#x27;{}&#x27;)
+    END AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM step_products__w0 AS s
+  LEFT JOIN CTE_3_packing__w0 AS p
+    ON p.&quot;CUSTOMER_ID&quot; = s.&quot;CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  CASE
+    WHEN &quot;PRODUCTS_TRANSFORMED&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;category&#x27;),
+          &#x27;sum_price&#x27;,
+          CASE
+            WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(_fm_j0, &#x27;sum_price&#x27;)) = &#x27;number&#x27;
+            AND NOT CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;sum_price&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+            THEN CAST(CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;sum_price&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+            ELSE JSONB_EXTRACT_PATH(_fm_j0, &#x27;sum_price&#x27;)
+          END
+        )
+      END
+    FROM UNNEST(&quot;PRODUCTS_TRANSFORMED&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;PRODUCTS_TRANSFORMED&quot;
+FROM CTE_3__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    ROW(TRANSFORM(&quot;products&quot;, _fm_x -&gt; _fm_x)) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(JSON_PARSE(&quot;PRODUCTS&quot;) AS ARRAY(ROW(item VARCHAR, category VARCHAR, price DOUBLE))) AS &quot;PRODUCTS&quot;
+    FROM (VALUES
+      (
+        &#x27;1&#x27;,
+        &#x27;[{&quot;item&quot;: &quot;item01&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 10}, {&quot;item&quot;: &quot;item02&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 20}]&#x27;
+      ),
+      (
+        &#x27;2&#x27;,
+        &#x27;[{&quot;item&quot;: &quot;item01&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 10}, {&quot;item&quot;: &quot;item02&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 20}, {&quot;item&quot;: &quot;item03&quot;, &quot;category&quot;: &quot;B&quot;, &quot;price&quot;: 30}, {&quot;item&quot;: &quot;item11&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 110}, {&quot;item&quot;: &quot;item12&quot;, &quot;category&quot;: &quot;A&quot;, &quot;price&quot;: 120}]&#x27;
+      )) AS _source(&quot;CUSTOMER_ID&quot;, &quot;PRODUCTS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2teb9zup__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_products__w0 AS (
+  SELECT
+    CAST((
+      CAST(&quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;final_row&quot; AS ROW(products ARRAY(ROW(item VARCHAR, category VARCHAR, price DOUBLE))))
+    ).&quot;products&quot; AS ARRAY(ROW(item VARCHAR, category VARCHAR, price DOUBLE))) AS &quot;PRODUCTS&quot;,
+    CAST(keys_unnamed_2teb9zup__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_2teb9zup__w3
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS &quot;source_CUSTOMER_HISTORY_QUERY&quot;
+    ON &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_2teb9zup__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), CTE_SOURCE_PRODUCTS_TRANSFORMED__w0 AS (
+  SELECT
+    _source_keys.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    t.item AS &quot;item&quot;,
+    t.category AS &quot;category&quot;,
+    t.price AS &quot;price&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      ARBITRARY(&quot;PRODUCTS&quot;) AS &quot;PRODUCTS&quot;
+    FROM step_products__w0
+    GROUP BY
+      &quot;CUSTOMER_ID&quot;
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;PRODUCTS&quot;) WITH ORDINALITY AS t(item, category, price, xord)
+    ON TRUE
+), keys_source_import__w2 AS (
+  SELECT
+    t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    t2.&quot;ITEM&quot; AS &quot;ITEM&quot;,
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;PRICE&quot; AS &quot;PRICE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot;,
+      &quot;item&quot; AS &quot;ITEM&quot;,
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;price&quot; AS &quot;PRICE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_PRODUCTS_TRANSFORMED__w0
+  ) AS t2
+), step_category__w2 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CASE
+      WHEN NOT IS_FINITE(CAST(&quot;PRICE&quot; AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(&quot;PRICE&quot; AS DOUBLE)
+    END AS &quot;PRICE&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w2
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    CAST(ROW(
+      CASE
+        WHEN NOT IS_FINITE(CAST(SUM(&quot;PRICE&quot;) AS DOUBLE))
+        THEN FAIL(
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature SUM_PRICE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(SUM(&quot;PRICE&quot;) AS DOUBLE)
+      END,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT)
+    ) AS ROW(feature_or_field_2jhvck1m DOUBLE, feature_or_field_tydupd1e BIGINT)) AS &quot;AGGREGATE_2JBCF6BA&quot;
+  FROM step_category__w2
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA&quot;
+  FROM CTE_2_aggregation__w2
+), step_sum_price__w2 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2JBCF6BA&quot;.&quot;feature_or_field_2jhvck1m&quot; AS DOUBLE) AS &quot;SUM_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2JBCF6BA&quot;.&quot;feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA&quot;
+  FROM CTE_2__w2
+), CTE_3_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;SUM_PRICE&quot; AS &quot;SUM_PRICE&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_sum_price__w2
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_3_packing__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;CATEGORY&quot;, &quot;SUM_PRICE&quot;) AS ROW(category VARCHAR, sum_price DOUBLE)) ORDER BY &quot;CATEGORY&quot; ASC, &quot;XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM CTE_3_transformation__w0
+  GROUP BY
+    &quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN s.&quot;PRODUCTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;PRODUCTS_TRANSFORMED&quot;, ARRAY[])
+    END AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM step_products__w0 AS s
+  LEFT JOIN CTE_3_packing__w0 AS p
+    ON p.&quot;CUSTOMER_ID&quot; IS NOT DISTINCT FROM s.&quot;CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;PRODUCTS_TRANSFORMED&quot; AS &quot;PRODUCTS_TRANSFORMED&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;PRODUCTS&quot;)
+          THEN CAST(
+            NULL,
+            &#x27;Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))&#x27;
+          )
+          ELSE CAST(
+            CAST(
+              &quot;PRODUCTS&quot;,
+              &#x27;Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64))))&#x27;
+            ),
+            &#x27;Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`products` Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      &quot;PRODUCTS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PRODUCTS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(
+                &#x27;1&#x27;,
+                CAST(CAST([
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item01&#x27; AS Nullable(String)),
+                    CAST(&#x27;A&#x27; AS Nullable(String)),
+                    CAST(&#x27;10&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))),
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item02&#x27; AS Nullable(String)),
+                    CAST(&#x27;B&#x27; AS Nullable(String)),
+                    CAST(&#x27;20&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64))))
+                ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+                  Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+                ))
+              ),
+              tuple(
+                &#x27;2&#x27;,
+                CAST(CAST([
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item01&#x27; AS Nullable(String)),
+                    CAST(&#x27;A&#x27; AS Nullable(String)),
+                    CAST(&#x27;10&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))),
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item02&#x27; AS Nullable(String)),
+                    CAST(&#x27;B&#x27; AS Nullable(String)),
+                    CAST(&#x27;20&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))),
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item03&#x27; AS Nullable(String)),
+                    CAST(&#x27;B&#x27; AS Nullable(String)),
+                    CAST(&#x27;30&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))),
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item11&#x27; AS Nullable(String)),
+                    CAST(&#x27;A&#x27; AS Nullable(String)),
+                    CAST(&#x27;110&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))),
+                  CAST(CAST(tuple(
+                    CAST(&#x27;item12&#x27; AS Nullable(String)),
+                    CAST(&#x27;A&#x27; AS Nullable(String)),
+                    CAST(&#x27;120&#x27; AS Nullable(Float64))
+                  ) AS Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64)))) AS Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64))))
+                ] AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+                  Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+                ))
+              )
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), step_products__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        CAST(
+          &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`products` Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))))&#x27;
+        )
+      ).&quot;products&quot; IS NULL
+      THEN CAST(
+        NULL,
+        &#x27;Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))&#x27;
+      )
+      ELSE CAST(CAST((
+        CAST(
+          &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`products` Variant(Array(Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))))))&#x27;
+        )
+      ).&quot;products&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+        Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+      ))
+    END AS &quot;PRODUCTS&quot;,
+    CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_HISTORY_QUERY__w1&quot; AS &quot;source_CUSTOMER_HISTORY_QUERY&quot;
+    ON &quot;source_CUSTOMER_HISTORY_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(t.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), CTE_SOURCE_PRODUCTS_TRANSFORMED__w0 AS (
+  SELECT
+    _source_keys.&quot;CUSTOMER_ID&quot;,
+    st.&quot;item&quot; AS &quot;item&quot;,
+    st.&quot;category&quot; AS &quot;category&quot;,
+    st.&quot;price&quot; AS &quot;price&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      any(step_products__w0.&quot;PRODUCTS&quot;) AS &quot;PRODUCTS&quot;
+    FROM step_products__w0
+    GROUP BY
+      &quot;CUSTOMER_ID&quot;
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;PRODUCTS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+      Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+    ))
+    ELSE CAST(CAST(_source_keys.&quot;PRODUCTS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+      Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;PRODUCTS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+          Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+        ))
+        ELSE CAST(CAST(_source_keys.&quot;PRODUCTS&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(String), Nullable(Float64))))) AS Array(
+          Nullable(Tuple(item Nullable(String), category Nullable(String), price Nullable(Float64)))
+        ))
+      END
+    ) AS ordinality
+), keys_source_import__w2 AS (
+  SELECT
+    t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    t2.&quot;ITEM&quot; AS &quot;ITEM&quot;,
+    t2.&quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    t2.&quot;PRICE&quot; AS &quot;PRICE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;CUSTOMER_ID&quot;,
+      &quot;item&quot; AS &quot;ITEM&quot;,
+      &quot;category&quot; AS &quot;CATEGORY&quot;,
+      &quot;price&quot; AS &quot;PRICE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_PRODUCTS_TRANSFORMED__w0
+  ) AS t2
+), step_category__w2 AS (
+  SELECT
+    CAST(keys_source_import__w2.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(keys_source_import__w2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(keys_source_import__w2.&quot;ITEM&quot; AS Nullable(String)) AS &quot;ITEM&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(keys_source_import__w2.&quot;PRICE&quot; AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(keys_source_import__w2.&quot;PRICE&quot; AS Nullable(Float64))
+    END AS &quot;PRICE&quot;,
+    CAST(keys_source_import__w2.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w2
+), CTE_2_aggregation__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(SUM(toNullable(&quot;PRICE&quot;)) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature SUM_PRICE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(SUM(toNullable(&quot;PRICE&quot;)) AS Nullable(Float64))
+    END AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM step_category__w2
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;
+), CTE_2__w2 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w2
+), step_sum_price__w2 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS Nullable(Float64)) AS &quot;SUM_PRICE&quot;,
+    CAST(&quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_2jhvck1m&quot;,
+    &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_2JBCF6BA__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w2
+), CTE_3_transformation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot; AS &quot;CATEGORY&quot;,
+    &quot;SUM_PRICE&quot; AS &quot;SUM_PRICE&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_sum_price__w2
+  ORDER BY
+    &quot;CATEGORY&quot; ASC
+), CTE_3_packing__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;,
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;CATEGORY&quot; AS &quot;category&quot;, &quot;SUM_PRICE&quot; AS &quot;sum_price&quot;),
+            isNull(&quot;CATEGORY&quot;),
+            &quot;CATEGORY&quot;,
+            isNull(&quot;XORD_FIRST&quot;),
+            &quot;XORD_FIRST&quot;
+          )
+        )
+      )
+    ) AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM CTE_3_transformation__w0
+  GROUP BY
+    &quot;CUSTOMER_ID&quot;
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN s.&quot;PRODUCTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(p.&quot;PRODUCTS_TRANSFORMED&quot; AS Array(Nullable(Tuple(Nullable(String), Nullable(Float64))))) AS Array(Nullable(Tuple(category Nullable(String), sum_price Nullable(Float64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(String), Nullable(Float64))))) AS Array(Nullable(Tuple(category Nullable(String), sum_price Nullable(Float64)))))
+      )
+    END AS &quot;PRODUCTS_TRANSFORMED&quot;
+  FROM step_products__w0 AS s
+  LEFT JOIN CTE_3_packing__w0 AS p
+    ON p.&quot;CUSTOMER_ID&quot; = s.&quot;CUSTOMER_ID&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;PRODUCTS_TRANSFORMED&quot; AS &quot;PRODUCTS_TRANSFORMED&quot;
+FROM CTE_3__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_customer_history_query__w1&quot; as (
+  select
+    *,
+    named_struct(
+      &#x27;products&#x27;,
+      extract_field(
+        &quot;products&quot;,
+        named_struct(&#x27;item&#x27;, &#x27;_&#x27;, &#x27;category&#x27;, &#x27;_&#x27;, &#x27;price&#x27;, &#x27;_&#x27;),
+        named_struct(&#x27;item&#x27;, &#x27;_&#x27;, &#x27;category&#x27;, &#x27;_&#x27;, &#x27;price&#x27;, &#x27;_&#x27;)
+      )
+    ) as &quot;final_row&quot;
+  from (
+    select
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      array_transform(
+        &quot;products&quot;,
+        (_fm_x) -&gt; named_struct(
+          &#x27;item&#x27;,
+          (
+            _fm_x
+          )[&#x27;item&#x27;],
+          &#x27;category&#x27;,
+          (
+            _fm_x
+          )[&#x27;category&#x27;],
+          &#x27;price&#x27;,
+          case
+            when isnan((
+              _fm_x
+            )[&#x27;price&#x27;]) or isinf((
+              _fm_x
+            )[&#x27;price&#x27;])
+            then null
+            else (
+              _fm_x
+            )[&#x27;price&#x27;]
+          end
+        )
+      ) as &quot;products&quot;
+    from (values
+      (
+        &#x27;1&#x27;,
+        make_array(
+          named_struct(&#x27;item&#x27;, &#x27;item01&#x27;, &#x27;category&#x27;, &#x27;A&#x27;, &#x27;price&#x27;, 10),
+          named_struct(&#x27;item&#x27;, &#x27;item02&#x27;, &#x27;category&#x27;, &#x27;B&#x27;, &#x27;price&#x27;, 20)
+        )
+      ),
+      (
+        &#x27;2&#x27;,
+        make_array(
+          named_struct(&#x27;item&#x27;, &#x27;item01&#x27;, &#x27;category&#x27;, &#x27;A&#x27;, &#x27;price&#x27;, 10),
+          named_struct(&#x27;item&#x27;, &#x27;item02&#x27;, &#x27;category&#x27;, &#x27;B&#x27;, &#x27;price&#x27;, 20),
+          named_struct(&#x27;item&#x27;, &#x27;item03&#x27;, &#x27;category&#x27;, &#x27;B&#x27;, &#x27;price&#x27;, 30),
+          named_struct(&#x27;item&#x27;, &#x27;item11&#x27;, &#x27;category&#x27;, &#x27;A&#x27;, &#x27;price&#x27;, 110),
+          named_struct(&#x27;item&#x27;, &#x27;item12&#x27;, &#x27;category&#x27;, &#x27;A&#x27;, &#x27;price&#x27;, 120)
+        )
+      )) as _source(&quot;customer_id&quot;, &quot;products&quot;)
+  ) as _wrapped
+), keys_unnamed_2teb9zup__w3 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t
+), step_customer_id__w3 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_2teb9zup__w3
+), source_external_with_bindings_2y2wvmv6__w0 as (
+  select
+    &quot;source_unnamed_2teb9zup&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_customer_history_query&quot;.&quot;final_row&quot; as &quot;customer_history&quot;
+  from (
+    select
+      &quot;customer_id&quot; as &quot;customer_id&quot;
+    from step_customer_id__w3
+  ) as &quot;source_unnamed_2teb9zup&quot;
+  left join &quot;_fm_isolated_customer_history_query__w1&quot; as &quot;source_customer_history_query&quot;
+    on &quot;source_customer_history_query&quot;.&quot;customer_id&quot; = &quot;source_unnamed_2teb9zup&quot;.&quot;customer_id&quot;
+), step_customer_history__w0 as (
+  select
+    &quot;customer_history&quot; as &quot;customer_history&quot;,
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from source_external_with_bindings_2y2wvmv6__w0
+), step_products__w0 as (
+  select
+    &quot;customer_history&quot;[&#x27;products&#x27;] as &quot;products&quot;,
+    &quot;customer_id&quot;
+  from step_customer_history__w0
+), cte_source_products_transformed__w0 as (
+  select
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;st&quot;[&#x27;item&#x27;] as &quot;item&quot;,
+    &quot;st&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;st&quot;[&#x27;price&#x27;] as &quot;price&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      _source_keys.&quot;customer_id&quot; as &quot;customer_id&quot;,
+      unnest(_source_keys.&quot;products&quot;) as &quot;st&quot;
+    from (
+      select
+        &quot;customer_id&quot; as &quot;customer_id&quot;,
+        first_value(&quot;products&quot;) ignore nulls as &quot;products&quot;
+      from step_products__w0
+      group by
+        &quot;customer_id&quot;
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w2 as (
+  select
+    t2.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    t2.&quot;item&quot; as &quot;item&quot;,
+    t2.&quot;category&quot; as &quot;category&quot;,
+    t2.&quot;price&quot; as &quot;price&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;customer_id&quot;,
+      &quot;item&quot;,
+      &quot;category&quot;,
+      &quot;price&quot;,
+      &quot;xord&quot;
+    from cte_source_products_transformed__w0
+  ) as t2
+), step_category__w2 as (
+  select
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;item&quot; as varchar) as &quot;item&quot;,
+    case
+      when isnan(cast(&quot;price&quot; as double)) or isinf(cast(&quot;price&quot; as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature PRICE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(&quot;price&quot; as double)
+    end as &quot;price&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), cte_2_aggregation__w2 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    case
+      when isnan(cast(sum(&quot;price&quot;) as double)) or isinf(cast(sum(&quot;price&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature SUM_PRICE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(sum(&quot;price&quot;) as double)
+    end as &quot;feature_or_field_2jhvck1m&quot;,
+    cast(min(&quot;xord&quot;) as bigint) as &quot;feature_or_field_tydupd1e&quot;
+  from step_category__w2
+  group by
+    &quot;category&quot;,
+    &quot;customer_id&quot;
+), cte_2_aggregation_pack__w2 as (
+  select
+    &quot;category&quot;,
+    &quot;customer_id&quot;,
+    named_struct(
+      &#x27;feature_or_field_2jhvck1m&#x27;,
+      &quot;feature_or_field_2jhvck1m&quot;,
+      &#x27;feature_or_field_tydupd1e&#x27;,
+      &quot;feature_or_field_tydupd1e&quot;
+    ) as &quot;aggregate_2jbcf6ba&quot;
+  from cte_2_aggregation__w2
+), cte_2__w2 as (
+  select
+    &quot;category&quot;,
+    &quot;customer_id&quot;,
+    &quot;aggregate_2jbcf6ba&quot;
+  from cte_2_aggregation_pack__w2
+), step_sum_price__w2 as (
+  select
+    &quot;aggregate_2jbcf6ba&quot;[&#x27;feature_or_field_2jhvck1m&#x27;] as &quot;sum_price&quot;,
+    &quot;aggregate_2jbcf6ba&quot;[&#x27;feature_or_field_tydupd1e&#x27;] as &quot;xord_first&quot;,
+    &quot;category&quot;,
+    &quot;customer_id&quot;,
+    &quot;aggregate_2jbcf6ba&quot;
+  from cte_2__w2
+), cte_3_transformation__w0 as (
+  select
+    &quot;category&quot; as &quot;category&quot;,
+    &quot;sum_price&quot; as &quot;sum_price&quot;,
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;xord_first&quot; as &quot;xord_first&quot;
+  from step_sum_price__w2
+  order by
+    &quot;category&quot; asc
+), cte_3_packing__w0 as (
+  select
+    &quot;customer_id&quot;,
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;category&quot;,
+              &#x27;k1_0&#x27;,
+              &quot;xord_first&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;category&#x27;, &quot;category&quot;, &#x27;sum_price&#x27;, &quot;sum_price&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;products_transformed&quot;
+  from cte_3_transformation__w0
+  group by
+    &quot;customer_id&quot;
+), cte_3__w0 as (
+  select
+    s.&quot;customer_id&quot;,
+    case
+      when s.&quot;products&quot; is null
+      then null
+      else coalesce(
+        p.&quot;products_transformed&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;category&#x27;, cast(null as varchar), &#x27;sum_price&#x27;, cast(null as double))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;products_transformed&quot;
+  from step_products__w0 as s
+  left join cte_3_packing__w0 as p
+    on p.&quot;customer_id&quot; = s.&quot;customer_id&quot;
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;products_transformed&quot; as &quot;products_transformed&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

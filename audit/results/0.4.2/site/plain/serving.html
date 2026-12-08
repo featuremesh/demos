@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serving performance · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="index.html">Overview</a><a href="failures.html">Failures</a><a href="tpch.html">Batch performance</a><a href="serving.html">Serving performance</a><a href="environment.html">Environment</a><a href="../index.html">Interactive version</a></nav>
+<h1>Serving performance: 24 request-time patterns, FeatureQL against hand-written Rust</h1><p>The same requests, the same data (scale factor 0.001) and the same Postgres store, on one machine. Before any timing, both sides answer a sample of requests and must return the same values. Latency is per call in milliseconds; throughput is completed calls per second with that many callers in a closed loop. Over 5x the Rust p50 is a failure.</p><h2>pip library (embedded), 1 concurrent caller</h2><table><tr><th>Pattern</th><th>FeatureQL p50 ms</th><th>FeatureQL p99 ms</th><th>FeatureQL calls/s</th><th>Rust p50 ms</th><th>Rust p99 ms</th><th>Rust calls/s</th><th>p50 ratio</th></tr><tr><th colspan=8>S1. Row and request only</th></tr><tr><td><a href="#a_row_numeric"><code>a_row_numeric</code></a></td><td class=n>0.385</td><td class=n>0.510</td><td class=n>2440</td><td class=n>0.034</td><td class=n>0.044</td><td class=n>28518</td><td class='n bad'>11.32x</td></tr><tr><td><a href="#a10_string_parse"><code>a10_string_parse</code></a></td><td class=n>0.298</td><td class=n>0.375</td><td class=n>3168</td><td class=n>0.032</td><td class=n>0.039</td><td class=n>29865</td><td class='n bad'>9.31x</td></tr><tr><th colspan=8>S2. Lookups and as-of reads</th></tr><tr><td><a href="#e01_current_profile"><code>e01_current_profile</code></a></td><td class=n>0.504</td><td class=n>0.586</td><td class=n>1976</td><td class=n>0.114</td><td class=n>0.163</td><td class=n>8561</td><td class='n'>4.42x</td></tr><tr><td><a href="#e02_profile_as_of"><code>e02_profile_as_of</code></a></td><td class=n>0.469</td><td class=n>0.574</td><td class=n>2115</td><td class=n>0.122</td><td class=n>0.159</td><td class=n>8076</td><td class='n'>3.84x</td></tr><tr><td><a href="#a14_fx_as_of"><code>a14_fx_as_of</code></a></td><td class=n>0.743</td><td class=n>0.946</td><td class=n>1324</td><td class=n>0.110</td><td class=n>0.213</td><td class=n>8641</td><td class='n bad'>6.75x</td></tr><tr><td><a href="#k05_blocklist_as_of"><code>k05_blocklist_as_of</code></a></td><td class=n>0.425</td><td class=n>0.541</td><td class=n>2318</td><td class=n>0.104</td><td class=n>0.140</td><td class=n>9361</td><td class='n'>4.09x</td></tr><tr><td><a href="#d08_distance_home"><code>d08_distance_home</code></a></td><td class=n>0.502</td><td class=n>0.644</td><td class=n>1938</td><td class=n>0.106</td><td class=n>0.171</td><td class=n>9188</td><td class='n'>4.74x</td></tr><tr><th colspan=8>S3. One card&#x27;s history</th></tr><tr><td><a href="#c01_count_1h_semantics"><code>c01_count_1h_semantics</code></a></td><td class=n>0.660</td><td class=n>0.956</td><td class=n>1482</td><td class=n>0.192</td><td class=n>0.719</td><td class=n>4851</td><td class='n'>3.44x</td></tr><tr><td><a href="#c02_window_family"><code>c02_window_family</code></a></td><td class=n>0.708</td><td class=n>1.071</td><td class=n>1382</td><td class=n>0.196</td><td class=n>0.708</td><td class=n>4702</td><td class='n'>3.61x</td></tr><tr><td><a href="#c03_lifetime"><code>c03_lifetime</code></a></td><td class=n>0.656</td><td class=n>0.986</td><td class=n>1491</td><td class=n>0.193</td><td class=n>0.707</td><td class=n>4796</td><td class='n'>3.40x</td></tr><tr><td><a href="#c11_distinct"><code>c11_distinct</code></a></td><td class=n>0.617</td><td class=n>0.937</td><td class=n>1575</td><td class=n>0.190</td><td class=n>0.701</td><td class=n>4873</td><td class='n'>3.25x</td></tr><tr><td><a href="#c13_last_k"><code>c13_last_k</code></a></td><td class=n>0.700</td><td class=n>1.099</td><td class=n>1392</td><td class=n>0.195</td><td class=n>0.722</td><td class=n>4749</td><td class='n'>3.59x</td></tr><tr><td><a href="#c14_top_k"><code>c14_top_k</code></a></td><td class=n>0.655</td><td class=n>0.990</td><td class=n>1495</td><td class=n>0.196</td><td class=n>0.717</td><td class=n>4666</td><td class='n'>3.34x</td></tr><tr><td><a href="#c18_decayed"><code>c18_decayed</code></a></td><td class=n>0.652</td><td class=n>1.016</td><td class=n>1488</td><td class=n>0.192</td><td class=n>0.709</td><td class=n>4814</td><td class='n'>3.40x</td></tr><tr><td><a href="#c23_session"><code>c23_session</code></a></td><td class=n>0.998</td><td class=n>1.414</td><td class=n>981</td><td class=n>0.194</td><td class=n>0.737</td><td class=n>4757</td><td class='n bad'>5.14x</td></tr><tr><td><a href="#d05_previous_event"><code>d05_previous_event</code></a></td><td class=n>0.870</td><td class=n>1.286</td><td class=n>1124</td><td class=n>0.194</td><td class=n>0.726</td><td class=n>4764</td><td class='n'>4.48x</td></tr><tr><th colspan=8>S4. Relational and graph</th></tr><tr><td><a href="#e03_two_level"><code>e03_two_level</code></a></td><td class=n>0.983</td><td class=n>1.354</td><td class=n>1000</td><td class=n>0.114</td><td class=n>0.168</td><td class=n>8586</td><td class='n bad'>8.62x</td></tr><tr><td><a href="#e05_multi_hop"><code>e05_multi_hop</code></a></td><td class=n>0.990</td><td class=n>3.367</td><td class=n>798</td><td class=n>0.159</td><td class=n>0.595</td><td class=n>5000</td><td class='n bad'>6.23x</td></tr><tr><td><a href="#e07_pair"><code>e07_pair</code></a></td><td class=n>0.690</td><td class=n>0.987</td><td class=n>1414</td><td class=n>0.197</td><td class=n>0.716</td><td class=n>4683</td><td class='n'>3.50x</td></tr><tr><td><a href="#f01_two_hop"><code>f01_two_hop</code></a></td><td class=n>1.353</td><td class=n>2.351</td><td class=n>721</td><td class=n>0.280</td><td class=n>0.919</td><td class=n>3365</td><td class='n'>4.83x</td></tr><tr><th colspan=8>S5. The loop: predictions, decisions, labels</th></tr><tr><td><a href="#j04_past_scores"><code>j04_past_scores</code></a></td><td class=n>0.643</td><td class=n>0.916</td><td class=n>1540</td><td class=n>0.110</td><td class=n>0.146</td><td class=n>8873</td><td class='n bad'>5.85x</td></tr><tr><td><a href="#l01_past_decisions"><code>l01_past_decisions</code></a></td><td class=n>0.593</td><td class=n>0.839</td><td class=n>1662</td><td class=n>0.102</td><td class=n>0.130</td><td class=n>9673</td><td class='n bad'>5.81x</td></tr><tr><th colspan=8>S6. Decision layer</th></tr><tr><td><a href="#k_decision"><code>k_decision</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_K_DECISION_PS is not created by the serving setup (gated snippet)</td></tr><tr><th colspan=8>S7. Wide: every pattern in one call</th></tr><tr><td><a href="#o03_wide"><code>o03_wide</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_O03_WIDE_PS is not created by the serving setup (gated snippet)</td></tr></table><h2>pip library (embedded), 8 concurrent callers</h2><table><tr><th>Pattern</th><th>FeatureQL p50 ms</th><th>FeatureQL p99 ms</th><th>FeatureQL calls/s</th><th>Rust p50 ms</th><th>Rust p99 ms</th><th>Rust calls/s</th><th>p50 ratio</th></tr><tr><th colspan=8>S1. Row and request only</th></tr><tr><td><a href="#a_row_numeric"><code>a_row_numeric</code></a></td><td class=n>0.562</td><td class=n>0.899</td><td class=n>13794</td><td class=n>0.063</td><td class=n>0.190</td><td class=n>109812</td><td class='n bad'>8.92x</td></tr><tr><td><a href="#a10_string_parse"><code>a10_string_parse</code></a></td><td class=n>0.444</td><td class=n>0.819</td><td class=n>16987</td><td class=n>0.060</td><td class=n>0.181</td><td class=n>116272</td><td class='n bad'>7.40x</td></tr><tr><th colspan=8>S2. Lookups and as-of reads</th></tr><tr><td><a href="#e01_current_profile"><code>e01_current_profile</code></a></td><td class=n>0.929</td><td class=n>1.352</td><td class=n>8325</td><td class=n>0.239</td><td class=n>0.383</td><td class=n>32176</td><td class='n'>3.89x</td></tr><tr><td><a href="#e02_profile_as_of"><code>e02_profile_as_of</code></a></td><td class=n>0.879</td><td class=n>1.350</td><td class=n>8844</td><td class=n>0.184</td><td class=n>0.353</td><td class=n>41047</td><td class='n'>4.78x</td></tr><tr><td><a href="#a14_fx_as_of"><code>a14_fx_as_of</code></a></td><td class=n>1.123</td><td class=n>1.540</td><td class=n>6916</td><td class=n>0.178</td><td class=n>0.359</td><td class=n>42266</td><td class='n bad'>6.31x</td></tr><tr><td><a href="#k05_blocklist_as_of"><code>k05_blocklist_as_of</code></a></td><td class=n>0.815</td><td class=n>1.163</td><td class=n>9582</td><td class=n>0.175</td><td class=n>0.316</td><td class=n>43145</td><td class='n'>4.66x</td></tr><tr><td><a href="#d08_distance_home"><code>d08_distance_home</code></a></td><td class=n>0.872</td><td class=n>1.242</td><td class=n>8933</td><td class=n>0.176</td><td class=n>0.344</td><td class=n>43295</td><td class='n'>4.95x</td></tr><tr><th colspan=8>S3. One card&#x27;s history</th></tr><tr><td><a href="#c01_count_1h_semantics"><code>c01_count_1h_semantics</code></a></td><td class=n>1.082</td><td class=n>1.532</td><td class=n>7184</td><td class=n>0.278</td><td class=n>0.881</td><td class=n>26094</td><td class='n'>3.89x</td></tr><tr><td><a href="#c02_window_family"><code>c02_window_family</code></a></td><td class=n>1.124</td><td class=n>1.674</td><td class=n>6822</td><td class=n>0.281</td><td class=n>0.893</td><td class=n>25838</td><td class='n'>4.00x</td></tr><tr><td><a href="#c03_lifetime"><code>c03_lifetime</code></a></td><td class=n>1.055</td><td class=n>1.598</td><td class=n>7286</td><td class=n>0.281</td><td class=n>0.868</td><td class=n>25930</td><td class='n'>3.75x</td></tr><tr><td><a href="#c11_distinct"><code>c11_distinct</code></a></td><td class=n>1.026</td><td class=n>1.652</td><td class=n>7436</td><td class=n>0.283</td><td class=n>0.874</td><td class=n>25770</td><td class='n'>3.63x</td></tr><tr><td><a href="#c13_last_k"><code>c13_last_k</code></a></td><td class=n>1.110</td><td class=n>1.600</td><td class=n>6972</td><td class=n>0.283</td><td class=n>0.889</td><td class=n>25656</td><td class='n'>3.92x</td></tr><tr><td><a href="#c14_top_k"><code>c14_top_k</code></a></td><td class=n>1.022</td><td class=n>1.526</td><td class=n>7558</td><td class=n>0.280</td><td class=n>0.852</td><td class=n>25900</td><td class='n'>3.65x</td></tr><tr><td><a href="#c18_decayed"><code>c18_decayed</code></a></td><td class=n>1.050</td><td class=n>1.569</td><td class=n>7348</td><td class=n>0.283</td><td class=n>0.856</td><td class=n>25759</td><td class='n'>3.71x</td></tr><tr><td><a href="#c23_session"><code>c23_session</code></a></td><td class=n>1.422</td><td class=n>2.081</td><td class=n>5450</td><td class=n>0.279</td><td class=n>0.878</td><td class=n>26061</td><td class='n bad'>5.10x</td></tr><tr><td><a href="#d05_previous_event"><code>d05_previous_event</code></a></td><td class=n>1.289</td><td class=n>1.889</td><td class=n>6006</td><td class=n>0.286</td><td class=n>0.889</td><td class=n>25461</td><td class='n'>4.51x</td></tr><tr><th colspan=8>S4. Relational and graph</th></tr><tr><td><a href="#e03_two_level"><code>e03_two_level</code></a></td><td class=n>1.401</td><td class=n>1.970</td><td class=n>5518</td><td class=n>0.197</td><td class=n>0.412</td><td class=n>38570</td><td class='n bad'>7.11x</td></tr><tr><td><a href="#e05_multi_hop"><code>e05_multi_hop</code></a></td><td class=n>1.567</td><td class=n>4.358</td><td class=n>4200</td><td class=n>0.224</td><td class=n>0.723</td><td class=n>27678</td><td class='n bad'>7.00x</td></tr><tr><td><a href="#e07_pair"><code>e07_pair</code></a></td><td class=n>1.090</td><td class=n>1.652</td><td class=n>7093</td><td class=n>0.277</td><td class=n>0.865</td><td class=n>26038</td><td class='n'>3.94x</td></tr><tr><td><a href="#f01_two_hop"><code>f01_two_hop</code></a></td><td class=n>1.872</td><td class=n>2.922</td><td class=n>4142</td><td class=n>0.426</td><td class=n>1.217</td><td class=n>17456</td><td class='n'>4.39x</td></tr><tr><th colspan=8>S5. The loop: predictions, decisions, labels</th></tr><tr><td><a href="#j04_past_scores"><code>j04_past_scores</code></a></td><td class=n>1.014</td><td class=n>1.477</td><td class=n>7609</td><td class=n>0.180</td><td class=n>0.338</td><td class=n>42246</td><td class='n bad'>5.63x</td></tr><tr><td><a href="#l01_past_decisions"><code>l01_past_decisions</code></a></td><td class=n>0.981</td><td class=n>1.443</td><td class=n>7884</td><td class=n>0.178</td><td class=n>0.345</td><td class=n>42280</td><td class='n bad'>5.51x</td></tr><tr><th colspan=8>S6. Decision layer</th></tr><tr><td><a href="#k_decision"><code>k_decision</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_K_DECISION_PS is not created by the serving setup (gated snippet)</td></tr><tr><th colspan=8>S7. Wide: every pattern in one call</th></tr><tr><td><a href="#o03_wide"><code>o03_wide</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_O03_WIDE_PS is not created by the serving setup (gated snippet)</td></tr></table><h2>pip library (embedded), 32 concurrent callers</h2><table><tr><th>Pattern</th><th>FeatureQL p50 ms</th><th>FeatureQL p99 ms</th><th>FeatureQL calls/s</th><th>Rust p50 ms</th><th>Rust p99 ms</th><th>Rust calls/s</th><th>p50 ratio</th></tr><tr><th colspan=8>S1. Row and request only</th></tr><tr><td><a href="#a_row_numeric"><code>a_row_numeric</code></a></td><td class=n>2.258</td><td class=n>3.977</td><td class=n>13586</td><td class=n>0.156</td><td class=n>0.539</td><td class=n>151581</td><td class='n bad'>14.47x</td></tr><tr><td><a href="#a10_string_parse"><code>a10_string_parse</code></a></td><td class=n>1.964</td><td class=n>3.476</td><td class=n>15594</td><td class=n>0.141</td><td class=n>0.434</td><td class=n>174570</td><td class='n bad'>13.93x</td></tr><tr><th colspan=8>S2. Lookups and as-of reads</th></tr><tr><td><a href="#e01_current_profile"><code>e01_current_profile</code></a></td><td class=n>2.901</td><td class=n>4.933</td><td class=n>10360</td><td class=n>0.539</td><td class=n>1.045</td><td class=n>55314</td><td class='n bad'>5.38x</td></tr><tr><td><a href="#e02_profile_as_of"><code>e02_profile_as_of</code></a></td><td class=n>2.424</td><td class=n>4.241</td><td class=n>12489</td><td class=n>0.426</td><td class=n>0.881</td><td class=n>68162</td><td class='n bad'>5.69x</td></tr><tr><td><a href="#a14_fx_as_of"><code>a14_fx_as_of</code></a></td><td class=n>3.044</td><td class=n>5.154</td><td class=n>10005</td><td class=n>0.415</td><td class=n>0.889</td><td class=n>69058</td><td class='n bad'>7.33x</td></tr><tr><td><a href="#k05_blocklist_as_of"><code>k05_blocklist_as_of</code></a></td><td class=n>2.373</td><td class=n>4.043</td><td class=n>12965</td><td class=n>0.385</td><td class=n>0.853</td><td class=n>75140</td><td class='n bad'>6.16x</td></tr><tr><td><a href="#d08_distance_home"><code>d08_distance_home</code></a></td><td class=n>2.519</td><td class=n>4.363</td><td class=n>12222</td><td class=n>0.427</td><td class=n>0.961</td><td class=n>66296</td><td class='n bad'>5.90x</td></tr><tr><th colspan=8>S3. One card&#x27;s history</th></tr><tr><td><a href="#c01_count_1h_semantics"><code>c01_count_1h_semantics</code></a></td><td class=n>2.969</td><td class=n>5.103</td><td class=n>10268</td><td class=n>0.734</td><td class=n>1.801</td><td class=n>38324</td><td class='n'>4.04x</td></tr><tr><td><a href="#c02_window_family"><code>c02_window_family</code></a></td><td class=n>3.120</td><td class=n>5.628</td><td class=n>9815</td><td class=n>0.703</td><td class=n>1.638</td><td class=n>40477</td><td class='n'>4.44x</td></tr><tr><td><a href="#c03_lifetime"><code>c03_lifetime</code></a></td><td class=n>2.891</td><td class=n>5.167</td><td class=n>10393</td><td class=n>0.679</td><td class=n>1.746</td><td class=n>41351</td><td class='n'>4.26x</td></tr><tr><td><a href="#c11_distinct"><code>c11_distinct</code></a></td><td class=n>2.787</td><td class=n>4.830</td><td class=n>10929</td><td class=n>0.708</td><td class=n>1.681</td><td class=n>39822</td><td class='n'>3.94x</td></tr><tr><td><a href="#c13_last_k"><code>c13_last_k</code></a></td><td class=n>3.036</td><td class=n>5.137</td><td class=n>10112</td><td class=n>0.688</td><td class=n>1.587</td><td class=n>41426</td><td class='n'>4.41x</td></tr><tr><td><a href="#c14_top_k"><code>c14_top_k</code></a></td><td class=n>2.866</td><td class=n>4.571</td><td class=n>10788</td><td class=n>0.667</td><td class=n>1.573</td><td class=n>43067</td><td class='n'>4.30x</td></tr><tr><td><a href="#c18_decayed"><code>c18_decayed</code></a></td><td class=n>2.852</td><td class=n>4.713</td><td class=n>10748</td><td class=n>0.706</td><td class=n>1.920</td><td class=n>39436</td><td class='n'>4.04x</td></tr><tr><td><a href="#c23_session"><code>c23_session</code></a></td><td class=n>3.896</td><td class=n>7.529</td><td class=n>7750</td><td class=n>0.658</td><td class=n>1.827</td><td class=n>42211</td><td class='n bad'>5.92x</td></tr><tr><td><a href="#d05_previous_event"><code>d05_previous_event</code></a></td><td class=n>3.471</td><td class=n>6.564</td><td class=n>8599</td><td class=n>0.703</td><td class=n>1.714</td><td class=n>39978</td><td class='n'>4.94x</td></tr><tr><th colspan=8>S4. Relational and graph</th></tr><tr><td><a href="#e03_two_level"><code>e03_two_level</code></a></td><td class=n>3.842</td><td class=n>6.956</td><td class=n>7911</td><td class=n>0.449</td><td class=n>0.839</td><td class=n>65468</td><td class='n bad'>8.56x</td></tr><tr><td><a href="#e05_multi_hop"><code>e05_multi_hop</code></a></td><td class=n>5.031</td><td class=n>9.814</td><td class=n>6000</td><td class=n>0.565</td><td class=n>2.450</td><td class=n>43165</td><td class='n bad'>8.90x</td></tr><tr><td><a href="#e07_pair"><code>e07_pair</code></a></td><td class=n>2.962</td><td class=n>4.945</td><td class=n>10359</td><td class=n>0.733</td><td class=n>1.894</td><td class=n>38814</td><td class='n'>4.04x</td></tr><tr><td><a href="#f01_two_hop"><code>f01_two_hop</code></a></td><td class=n>4.760</td><td class=n>8.236</td><td class=n>6373</td><td class=n>1.085</td><td class=n>2.063</td><td class=n>27622</td><td class='n'>4.39x</td></tr><tr><th colspan=8>S5. The loop: predictions, decisions, labels</th></tr><tr><td><a href="#j04_past_scores"><code>j04_past_scores</code></a></td><td class=n>2.831</td><td class=n>5.071</td><td class=n>10753</td><td class=n>0.432</td><td class=n>0.819</td><td class=n>68909</td><td class='n bad'>6.55x</td></tr><tr><td><a href="#l01_past_decisions"><code>l01_past_decisions</code></a></td><td class=n>2.716</td><td class=n>4.564</td><td class=n>11227</td><td class=n>0.431</td><td class=n>0.781</td><td class=n>69885</td><td class='n bad'>6.30x</td></tr><tr><th colspan=8>S6. Decision layer</th></tr><tr><td><a href="#k_decision"><code>k_decision</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_K_DECISION_PS is not created by the serving setup (gated snippet)</td></tr><tr><th colspan=8>S7. Wide: every pattern in one call</th></tr><tr><td><a href="#o03_wide"><code>o03_wide</code></a></td><td colspan=7>not_run: FM.FEBENCH.FE_O03_WIDE_PS is not created by the serving setup (gated snippet)</td></tr></table><h2>Code of each pattern</h2><section class=snippet id="a_row_numeric"><h2>a_row_numeric <span class=muted>(S1. Row and request only)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_A_ROW_NUMERIC_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_A_ROW_NUMERIC USING (FM.FEBENCH.USER_ID, FM.FEBENCH.REQ_TS, FM.FEBENCH.REQ_AMOUNT, FM.FEBENCH.REQ_CHANNEL, FM.FEBENCH.REQ_LAT));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) fn a_row_numeric(r: &amp;Reads) -&gt; Value {
+    let (q, ts) = (&amp;r.req.raw, r.ts());
+    let channel = q.channel.as_deref();
+    let known = [&quot;web&quot;, &quot;ios&quot;, &quot;android&quot;, &quot;pos&quot;];
+    let bucket = [(10.0, 0), (50.0, 1), (100.0, 2), (500.0, 3), (1000.0, 4)]
+        .iter()
+        .find(|(limit, _)| q.amount &lt; *limit)
+        .map_or(5, |(_, b)| *b);
+    let hour = f64::from(ts.hour());
+    let dow = ts.weekday().number_from_monday();
+    let is = |c: &amp;str| channel.map(|ch| ch == c);
+    json!({
+        &quot;amount_log&quot;: (1.0 + q.amount).ln(),
+        &quot;amount_bucket&quot;: bucket,
+        &quot;hour_utc&quot;: ts.hour(),
+        &quot;day_of_week&quot;: dow,
+        &quot;is_weekend&quot;: dow &gt;= 6,
+        &quot;hour_sin&quot;: (2.0 * std::f64::consts::PI * hour / 24.0).sin(),
+        &quot;hour_cos&quot;: (2.0 * std::f64::consts::PI * hour / 24.0).cos(),
+        &quot;lat_missing&quot;: q.lat.is_none(),
+        &quot;lat_imputed&quot;: q.lat.unwrap_or(0.0),
+        &quot;channel_ordinal&quot;: channel.and_then(|c| known.iter().position(|k| *k == c)).unwrap_or(4),
+        &quot;channel_web&quot;: is(&quot;web&quot;),
+        &quot;channel_ios&quot;: is(&quot;ios&quot;),
+        &quot;channel_android&quot;: is(&quot;android&quot;),
+        &quot;channel_pos&quot;: is(&quot;pos&quot;),
+        &quot;channel_other&quot;: channel.map(|c| !known.contains(&amp;c)),
+        &quot;challenger_arm&quot;: hash01(&amp;format!(&quot;arm_{}&quot;, q.user_id)) &lt; 0.1,
+    })
+}
+</pre></section>
+<section class=snippet id="a10_string_parse"><h2>a10_string_parse <span class=muted>(S1. Row and request only)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_A10_STRING_PARSE_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_A10_STRING_PARSE USING (FM.FEBENCH.REQ_IP, FM.FEBENCH.REQ_USER_AGENT));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) fn ua_norm(r: &amp;Reads) -&gt; Option&lt;String&gt; {
+    r.req
+        .raw
+        .user_agent
+        .as_ref()
+        .map(|ua| ua.trim_matches(&#x27; &#x27;).to_lowercase())
+}
+
+pub(crate) fn a10_string_parse(r: &amp;Reads) -&gt; Value {
+    let ua = ua_norm(r);
+    let first = |rules: &amp;[(&amp;str, &amp;str)]| {
+        rules
+            .iter()
+            .find(|(needle, _)| ua.as_deref().is_some_and(|u| u.contains(needle)))
+            .map_or(&quot;other&quot;, |(_, name)| name)
+            .to_string()
+    };
+    json!({
+        &quot;user_agent_norm&quot;: ua,
+        &quot;browser&quot;: first(&amp;[(&quot;firefox/&quot;, &quot;firefox&quot;), (&quot;chrome/&quot;, &quot;chrome&quot;), (&quot;safari/&quot;, &quot;safari&quot;)]),
+        &quot;os&quot;: first(&amp;[(&quot;android&quot;, &quot;android&quot;), (&quot;iphone&quot;, &quot;ios&quot;), (&quot;windows&quot;, &quot;windows&quot;), (&quot;mac os&quot;, &quot;macos&quot;), (&quot;linux&quot;, &quot;linux&quot;)]),
+        &quot;ip_prefix_24&quot;: r.req.raw.ip.as_deref().and_then(ip_prefix_24),
+        &quot;user_agent_hash&quot;: ua.as_deref().map(|u| (hash01(u) * 1048576.0).floor() as i64),
+    })
+}
+</pre></section>
+<section class=snippet id="e01_current_profile"><h2>e01_current_profile <span class=muted>(S2. Lookups and as-of reads)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_E01_CURRENT_PROFILE_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_E01_CURRENT_PROFILE_SERVING USING (FM.FEBENCH.USER_ID, FM.FEBENCH.MERCHANT_ID, FM.FEBENCH.REQ_AMOUNT));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn e01_current_profile(r: &amp;Reads) -&gt; Value {
+    let (user, merchant_country) = tokio::join!(r.user(), r.merchant_country());
+    let user_country = user.as_ref().and_then(|u| u.country.clone());
+    json!({
+        &quot;user_country&quot;: user_country,
+        &quot;segment&quot;: user.as_ref().and_then(|u| u.segment.clone()),
+        &quot;amount_to_limit&quot;: div(Some(r.req.raw.amount), user.as_ref().and_then(|u| u.credit_limit)),
+        &quot;same_country_as_merchant&quot;: eq(user_country, merchant_country),
+    })
+}
+</pre></section>
+<section class=snippet id="e02_profile_as_of"><h2>e02_profile_as_of <span class=muted>(S2. Lookups and as-of reads)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_E02_PROFILE_AS_OF_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_E02_PROFILE_AS_OF_SERVING USING (FM.FEBENCH.USER_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn e02_profile_as_of(r: &amp;Reads) -&gt; Value {
+    let country: Option&lt;String&gt; =
+        r.pg.one(&quot;profile&quot;, &amp;[&amp;r.req.raw.user_id, &amp;r.req.ts])
+            .await
+            .and_then(|row| row.get(0));
+    json!({ &quot;country_at_request&quot;: country })
+}
+</pre></section>
+<section class=snippet id="a14_fx_as_of"><h2>a14_fx_as_of <span class=muted>(S2. Lookups and as-of reads)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_A14_FX_AS_OF_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_A14_FX_AS_OF_SERVING USING (FM.FEBENCH.REQ_TS, FM.FEBENCH.REQ_AMOUNT, FM.FEBENCH.REQ_CURRENCY));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn a14_fx_as_of(r: &amp;Reads) -&gt; Value {
+    let rate: Option&lt;f64&gt; =
+        r.pg.one(&quot;fx&quot;, &amp;[&amp;r.req.raw.currency, &amp;r.req.ts])
+            .await
+            .and_then(|row| row.get(0));
+    json!({ &quot;rate_to_eur&quot;: rate, &quot;amount_eur&quot;: rate.map(|x| r.req.raw.amount * x) })
+}
+</pre></section>
+<section class=snippet id="k05_blocklist_as_of"><h2>k05_blocklist_as_of <span class=muted>(S2. Lookups and as-of reads)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_K05_BLOCKLIST_AS_OF_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_K05_BLOCKLIST_AS_OF_SERVING USING (FM.FEBENCH.DEVICE_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn k05_blocklist_as_of(r: &amp;Reads) -&gt; Value {
+    json!({ &quot;device_blocklisted&quot;: r.blocklisted().await })
+}
+</pre></section>
+<section class=snippet id="d08_distance_home"><h2>d08_distance_home <span class=muted>(S2. Lookups and as-of reads)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_D08_DISTANCE_HOME_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_D08_DISTANCE_HOME_SERVING USING (FM.FEBENCH.USER_ID, FM.FEBENCH.REQ_LAT, FM.FEBENCH.REQ_LON));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn d08_distance_home(r: &amp;Reads) -&gt; Value {
+    let user = r.user().await;
+    let q = &amp;r.req.raw;
+    json!({ &quot;km_from_home&quot;: haversine_km(q.lat, q.lon, user.as_ref().and_then(|u| u.home_lat), user.as_ref().and_then(|u| u.home_lon)) })
+}
+</pre></section>
+<section class=snippet id="c01_count_1h_semantics"><h2>c01_count_1h_semantics <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C01_COUNT_1H_SEMANTICS_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C01_COUNT_1H_SEMANTICS_SERVING USING (FM.FEBENCH.REQ_TXN_ID, FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c01_count_1h_semantics(r: &amp;Reads) -&gt; Value {
+    let (lo, ts, id) = (r.ts() - hours(1), r.ts(), r.req.raw.txn_id);
+    let inside: Vec&lt;&amp;Tx&gt; = r
+        .card()
+        .await
+        .iter()
+        .filter(|t| lo &lt;= t.ts &amp;&amp; t.ts &lt;= ts)
+        .collect();
+    json!({
+        &quot;n_strictly_before&quot;: inside.iter().filter(|t| t.ts &lt; ts).count(),
+        &quot;n_excluding_current&quot;: inside.iter().filter(|t| t.txn_id != id).count(),
+        &quot;n_including_current&quot;: inside.len(),
+    })
+}
+</pre></section>
+<section class=snippet id="c02_window_family"><h2>c02_window_family <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C02_WINDOW_FAMILY_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C02_WINDOW_FAMILY_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c02_window_family(r: &amp;Reads) -&gt; Value {
+    let mut out = serde_json::Map::new();
+    for (name, width) in [
+        (&quot;1h&quot;, hours(1)),
+        (&quot;24h&quot;, hours(24)),
+        (&quot;7d&quot;, days(7)),
+        (&quot;30d&quot;, days(30)),
+    ] {
+        let txns = r.card_window(width, NOW).await;
+        out.insert(format!(&quot;n_{name}&quot;), json!(txns.len()));
+        out.insert(format!(&quot;sum_{name}&quot;), json!(total(&amp;txns)));
+    }
+    Value::Object(out)
+}
+</pre></section>
+<section class=snippet id="c03_lifetime"><h2>c03_lifetime <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C03_LIFETIME_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C03_LIFETIME_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c03_lifetime(r: &amp;Reads) -&gt; Value {
+    let ts = r.ts();
+    let txns: Vec&lt;&amp;Tx&gt; = r.card().await.iter().filter(|t| t.ts &lt; ts).collect();
+    let first = txns.first().map(|t| t.ts);
+    json!({
+        &quot;n_lifetime&quot;: txns.len(),
+        &quot;sum_lifetime&quot;: total(&amp;txns),
+        &quot;first_ts&quot;: ts_out(first),
+        &quot;days_since_first&quot;: first.map(|f| seconds(ts, f) / 86400),
+    })
+}
+</pre></section>
+<section class=snippet id="c11_distinct"><h2>c11_distinct <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C11_DISTINCT_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C11_DISTINCT_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c11_distinct(r: &amp;Reads) -&gt; Value {
+    let txns = r.card_window(days(7), NOW).await;
+    let merchants: BTreeSet&lt;i64&gt; = txns.iter().filter_map(|t| t.merchant_id).collect();
+    let devices: BTreeSet&lt;i64&gt; = txns.iter().filter_map(|t| t.device_id).collect();
+    json!({ &quot;distinct_merchants_7d&quot;: merchants.len(), &quot;distinct_devices_7d&quot;: devices.len() })
+}
+</pre></section>
+<section class=snippet id="c13_last_k"><h2>c13_last_k <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C13_LAST_K_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C13_LAST_K_SERVING USING (FM.FEBENCH.REQ_TXN_ID, FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c13_last_k(r: &amp;Reads) -&gt; Value {
+    let before = r.card_before().await;
+    let last: Vec&lt;Option&lt;i64&gt;&gt; = before
+        .iter()
+        .rev()
+        .take(10)
+        .map(|t| t.merchant_id)
+        .collect();
+    json!({ &quot;last_10_merchants&quot;: last })
+}
+</pre></section>
+<section class=snippet id="c14_top_k"><h2>c14_top_k <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C14_TOP_K_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C14_TOP_K_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c14_top_k(r: &amp;Reads) -&gt; Value {
+    let mut amounts: Vec&lt;f64&gt; = r
+        .card_window(hours(24), NOW)
+        .await
+        .iter()
+        .map(|t| t.amount)
+        .collect();
+    amounts.sort_by(|a, b| b.total_cmp(a));
+    amounts.truncate(2);
+    json!({ &quot;top_2_amounts_24h&quot;: amounts })
+}
+</pre></section>
+<section class=snippet id="c18_decayed"><h2>c18_decayed <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C18_DECAYED_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C18_DECAYED_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c18_decayed(r: &amp;Reads) -&gt; Value {
+    let ts = r.ts();
+    let txns = r.card_window(days(90), NOW).await;
+    let decayed: Vec&lt;f64&gt; = txns
+        .iter()
+        .map(|t| t.amount * 2f64.powf(-(seconds(ts, t.ts) as f64) / 604800.0))
+        .collect();
+    json!({ &quot;decayed_sum_7d_half_life&quot;: (!decayed.is_empty()).then(|| decayed.iter().sum::&lt;f64&gt;()) })
+}
+</pre></section>
+<section class=snippet id="c23_session"><h2>c23_session <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_C23_SESSION_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_C23_SESSION_SERVING USING (FM.FEBENCH.REQ_TXN_ID, FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn c23_session(r: &amp;Reads) -&gt; Value {
+    let lo = r.ts() - hours(24);
+    let (mut n, mut newer) = (0, r.ts());
+    for t in r.card_before().await.iter().rev().filter(|t| t.ts &gt;= lo) {
+        if seconds(newer, t.ts) &gt; 1800 {
+            break;
+        }
+        n += 1;
+        newer = t.ts;
+    }
+    json!({ &quot;session_events_before&quot;: n })
+}
+</pre></section>
+<section class=snippet id="d05_previous_event"><h2>d05_previous_event <span class=muted>(S3. One card&#x27;s history)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_D05_PREVIOUS_EVENT_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_D05_PREVIOUS_EVENT_SERVING USING (FM.FEBENCH.REQ_TXN_ID, FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS, FM.FEBENCH.REQ_LAT, FM.FEBENCH.REQ_LON));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn d05_previous_event(r: &amp;Reads) -&gt; Value {
+    let prev = card_prev(r).await;
+    let q = &amp;r.req.raw;
+    let km = prev
+        .as_ref()
+        .and_then(|p| haversine_km(q.lat, q.lon, p.lat, p.lon));
+    let secs = seconds_since_prev(r).await;
+    json!({ &quot;km_from_previous&quot;: km, &quot;implied_kmh&quot;: div(km, secs.map(|s| s as f64 / 3600.0)) })
+}
+</pre></section>
+<section class=snippet id="e03_two_level"><h2>e03_two_level <span class=muted>(S4. Relational and graph)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_E03_TWO_LEVEL_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_E03_TWO_LEVEL_SERVING USING (FM.FEBENCH.USER_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn e03_two_level(r: &amp;Reads) -&gt; Value {
+    let lo = r.ts() - days(30);
+    let mut per_card: HashMap&lt;Option&lt;i64&gt;, i64&gt; = HashMap::new();
+    for row in
+        r.pg.query(&quot;user_cards&quot;, &amp;[&amp;r.req.raw.user_id, &amp;lo, &amp;r.req.ts])
+            .await
+    {
+        *per_card.entry(row.get(0)).or_default() += 1;
+    }
+    if per_card.is_empty() {
+        // the outer TRANSFORM still aggregates: COUNT() is 0, MAX and AVG are NULL
+        return json!({ &quot;cards_30d&quot;: { &quot;n_cards&quot;: 0, &quot;max_per_card&quot;: null, &quot;avg_per_card&quot;: null } });
+    }
+    let n = per_card.len();
+    json!({ &quot;cards_30d&quot;: {
+        &quot;n_cards&quot;: n,
+        &quot;max_per_card&quot;: per_card.values().max(),
+        &quot;avg_per_card&quot;: per_card.values().sum::&lt;i64&gt;() as f64 / n as f64,
+    }})
+}
+</pre></section>
+<section class=snippet id="e05_multi_hop"><h2>e05_multi_hop <span class=muted>(S4. Relational and graph)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_E05_MULTI_HOP_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_E05_MULTI_HOP_SERVING USING (FM.FEBENCH.MERCHANT_ID, FM.FEBENCH.REQ_TS, FM.FEBENCH.REQ_AMOUNT));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn e05_multi_hop(r: &amp;Reads) -&gt; Value {
+    let m = r.merchant_stats().await;
+    json!({
+        &quot;merchant_declined_share_7d&quot;: div(Some(m.declined_7d as f64), Some(m.n_7d as f64)),
+        &quot;merchant_avg_amount_30d&quot;: m.avg_30d,
+        &quot;amount_to_merchant_avg&quot;: div(Some(r.req.raw.amount), m.avg_30d),
+    })
+}
+</pre></section>
+<section class=snippet id="e07_pair"><h2>e07_pair <span class=muted>(S4. Relational and graph)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_E07_PAIR_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_E07_PAIR_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.MERCHANT_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn e07_pair(r: &amp;Reads) -&gt; Value {
+    let merchant = Some(r.req.raw.merchant_id);
+    let n = r
+        .card_window(days(90), NOW)
+        .await
+        .iter()
+        .filter(|t| t.merchant_id == merchant)
+        .count();
+    json!({ &quot;card_merchant_n_90d&quot;: n })
+}
+</pre></section>
+<section class=snippet id="f01_two_hop"><h2>f01_two_hop <span class=muted>(S4. Relational and graph)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_F01_TWO_HOP_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_F01_TWO_HOP_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.DEVICE_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn f01_two_hop(r: &amp;Reads) -&gt; Value {
+    let devices: Vec&lt;i64&gt; = r
+        .card_window(days(30), NOW)
+        .await
+        .iter()
+        .filter_map(|t| t.device_id)
+        .collect::&lt;BTreeSet&lt;_&gt;&gt;()
+        .into_iter()
+        .collect();
+    let mut best = 0;
+    if !devices.is_empty() {
+        let lo = r.ts() - days(30);
+        for row in r.pg.query(&quot;devices&quot;, &amp;[&amp;devices, &amp;lo, &amp;r.req.ts]).await {
+            best = best.max(row.get::&lt;_, i64&gt;(0) - 1);
+        }
+    }
+    json!({ &quot;max_other_cards_on_one_device_30d&quot;: best })
+}
+</pre></section>
+<section class=snippet id="j04_past_scores"><h2>j04_past_scores <span class=muted>(S5. The loop: predictions, decisions, labels)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_J04_PAST_SCORES_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_J04_PAST_SCORES_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn j04_past_scores(r: &amp;Reads) -&gt; Value {
+    let row =
+        r.pg.one(
+            &quot;scores_24h&quot;,
+            &amp;[&amp;r.req.raw.card_id, &amp;(r.ts() - hours(24)), &amp;r.req.ts],
+        )
+        .await;
+    let (max, avg): (Option&lt;f64&gt;, Option&lt;f64&gt;) =
+        row.map_or((None, None), |row| (row.get(0), row.get(1)));
+    json!({ &quot;max_score_24h&quot;: max, &quot;avg_score_24h&quot;: avg })
+}
+</pre></section>
+<section class=snippet id="l01_past_decisions"><h2>l01_past_decisions <span class=muted>(S5. The loop: predictions, decisions, labels)</span></h2><h3>FeatureQL</h3><pre>-- Deployed on the serving runtime as a prepared statement
+CREATE OR REPLACE FEATURE FM.FEBENCH.FE_L01_PAST_DECISIONS_PS AS
+PREPARED_STATEMENT(FM.FEBENCH.FE_L01_PAST_DECISIONS_SERVING USING (FM.FEBENCH.CARD_ID, FM.FEBENCH.REQ_TS));</pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn l01_past_decisions(r: &amp;Reads) -&gt; Value {
+    json!({ &quot;blocks_1h&quot;: r.pg.count(&quot;blocks&quot;, &amp;[&amp;r.req.raw.card_id, &amp;(r.ts() - hours(1)), &amp;r.req.ts]).await })
+}
+</pre></section>
+<section class=snippet id="k_decision"><h2>k_decision <span class=muted>(S6. Decision layer)</span></h2><h3>FeatureQL</h3><pre></pre><h3>Hand-written Rust</h3><pre>use crate::prelude::*;
+
+pub(crate) async fn k_decision(r: &amp;Reads) -&gt; Value {
+    let n_1h = r.card_window(hours(1), NOW).await.len() as i64;
+    let blocked = r.blocklisted().await;
+    let merchant_score = r.merchant_score().await.and_then(|(s, _)| s);
+    let (_, zscore) = baseline(r).await;
+    let others = other_users_on_device(r).await;
+    let segment = r.user().await.and_then(|u| u.segment);
+    let risk_score = merchant_score.map(|score| {
+        let logit = -3.0
+            + 0.4 * n_1h.min(10) as f64
+            + 0.5 * zscore.unwrap_or(0.0).clamp(0.0, 5.0)
+            + 2.0 * score
+            + 1.5 * if blocked { 1.0 } else { 0.0 }
+            + 0.3 * others.min(10) as f64;
+        1.0 / (1.0 + (-logit).exp())
+    });
+    let (review, block) = match segment.as_deref() {
+        Some(&quot;pro&quot;) =&gt; (0.6, 0.85),
+        Some(&quot;enterprise&quot;) =&gt; (0.7, 0.9),
+        _ =&gt; (0.5, 0.8),
+    };
+    let (decision, reason) = if blocked {
+        (&quot;block&quot;, &quot;blocklist&quot;)
+    } else if n_1h &gt; 5 {
+        (&quot;block&quot;, &quot;velocity_1h&quot;)
+    } else {
+        match risk_score {
+            None =&gt; (&quot;review&quot;, &quot;fallback_no_score&quot;),
+            Some(s) if s &gt;= block =&gt; (&quot;block&quot;, &quot;score_block&quot;),
+            Some(s) if s * r.req.raw.amount &gt; 50.0 =&gt; (&quot;review&quot;, &quot;expected_loss&quot;),
+            Some(s) if s &gt;= review =&gt; (&quot;review&quot;, &quot;score_review&quot;),
+            Some(_) =&gt; (&quot;allow&quot;, &quot;default&quot;),
+        }
+    };
+    json!({ &quot;risk_score&quot;: risk_score, &quot;decision&quot;: decision, &quot;reason&quot;: reason, &quot;ruleset_version&quot;: &quot;fe-2026-11&quot; })
+}
+</pre></section>
+<section class=snippet id="o03_wide"><h2>o03_wide <span class=muted>(S7. Wide: every pattern in one call)</span></h2><h3>FeatureQL</h3><pre></pre><h3>Hand-written Rust</h3><pre>// This task composes every other pattern: the Rust service answers it with all their code.</pre></section>
+</body>
+</html>

@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Udfs (docs/3-featureql/4-advanced_capabilities/4-udfs.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt</code></p><h1>Udfs</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/advanced_capabilities/udfs">https://docs.featuremesh.com/docs/featureql/advanced_capabilities/udfs</a>. 6 snippets.</p><ul><li><a href="#udfs">udfs</a>: DuckDB pass, PostgreSQL refused as expected, Trino pass, ClickHouse refused as expected, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#udfs_engine_builtin">udfs_engine_builtin</a>: DuckDB pass, PostgreSQL refused as expected, Trino pass, ClickHouse refused as expected, Serving (embedded) refused as expected, Serving (featuremeshd) refused as expected</li><li><a href="#udfs_as_feature">udfs_as_feature</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#udfs_as_macro">udfs_as_macro</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#udfs_dialect_override_duckdb">udfs_dialect_override_duckdb</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) not run here, Serving (featuremeshd) not run here</li><li><a href="#udfs_default_rejected">udfs_default_rejected</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving (embedded) expected error, Serving (featuremeshd) expected error</li></ul><section class=snippet id="udfs"><h2>udfs</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#001.udfs</code>; tags: udf</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    normalized_quarter := UDF(
+        SIGNATURE (DATE_INPUT DATE) RETURNS VARCHAR,
+        SIGNATURE (DATE_INPUT TIMESTAMP) RETURNS VARCHAR
+        IMPLEMENTED AS DUCKDB SQL (
+            CONCAT(
+                CAST(YEAR(DATE_INPUT) AS VARCHAR),
+                &#x27;Q&#x27;,
+                CAST(QUARTER(DATE_INPUT) AS VARCHAR)
+            )
+        )
+        IMPLEMENTED AS TRINO SQL (
+            CONCAT(
+                CAST(YEAR(DATE_INPUT) AS VARCHAR),
+                &#x27;Q&#x27;,
+                CAST(QUARTER(DATE_INPUT) AS VARCHAR)
+            )
+        )
+        IMPLEMENTED AS DATAFUSION SQL (
+            CONCAT(
+                CAST(EXTRACT(YEAR FROM DATE_INPUT) AS VARCHAR),
+                &#x27;Q&#x27;,
+                CAST(EXTRACT(QUARTER FROM DATE_INPUT) AS VARCHAR)
+            )
+        )
+    )
+RETURN
+    quarter_from_date := &quot;NORMALIZED_QUARTER&quot;(DATE &#x27;2025-08-15&#x27;),
+    quarter_from_timestamp := TIMESTAMP &#x27;2025-10-15 14:30:00&#x27;.&quot;NORMALIZED_QUARTER&quot;() -- also works with chaining syntax
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>QUARTER_FROM_DATE <span class=muted>VARCHAR</span></th><th>QUARTER_FROM_TIMESTAMP <span class=muted>VARCHAR</span></th></tr><tr><td>2025Q3</td><td>2025Q4</td></tr></table><h4>Alternative 1: on PostgreSQL, Snowflake, Databricks, BigQuery, ClickHouse <code class=muted>==== postgres OR snowflake OR databricks OR bigquery OR clickhouse</code> <span class=muted>(here: PostgreSQL, ClickHouse)</span></h4><pre>ERROR UE/UDF-NOT-SUPPORTED-DIALECT</pre><h4>Alternative 2: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/UDF-NOT-SUPPORTED-DIALECT</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CONCAT(
+      CAST(YEAR(CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT),
+      &#x27;Q&#x27;,
+      CAST(QUARTER(CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT)
+    ) AS &quot;QUARTER_FROM_DATE&quot;,
+    CONCAT(
+      CAST(YEAR(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP)) AS TEXT),
+      &#x27;Q&#x27;,
+      CAST(QUARTER(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP)) AS TEXT)
+    ) AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>Trino:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CONCAT(
+      CAST(YEAR(CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR),
+      &#x27;Q&#x27;,
+      CAST(QUARTER(CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR)
+    ) AS &quot;QUARTER_FROM_DATE&quot;,
+    CONCAT(
+      CAST(YEAR(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP)) AS VARCHAR),
+      &#x27;Q&#x27;,
+      CAST(QUARTER(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP)) AS VARCHAR)
+    ) AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_quarter_from_date__w0 as (
+  select
+    concat(
+      cast(extract(year from cast(&#x27;2025-08-15&#x27; as date)) as varchar),
+      &#x27;Q&#x27;,
+      cast(extract(quarter from cast(&#x27;2025-08-15&#x27; as date)) as varchar)
+    ) as &quot;quarter_from_date&quot;,
+    concat(
+      cast(extract(year from cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp)) as varchar),
+      &#x27;Q&#x27;,
+      cast(extract(quarter from cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp)) as varchar)
+    ) as &quot;quarter_from_timestamp&quot;
+)
+select
+  &quot;quarter_from_date&quot;,
+  &quot;quarter_from_timestamp&quot;
+from step_quarter_from_date__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="udfs_engine_builtin"><h2>udfs_engine_builtin</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#002.udfs_engine_builtin</code>; tags: udf</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    luhn_check := UDF(
+        SIGNATURE (CARD VARCHAR) RETURNS BOOLEAN
+        IMPLEMENTED AS TRINO SQL (
+            luhn_check(regexp_replace(CARD, &#x27;[^0-9]&#x27;, &#x27;&#x27;))
+        )
+        IMPLEMENTED AS DUCKDB SQL (
+            list_sum(list_transform(
+                string_split(reverse(regexp_replace(CARD, &#x27;[^0-9]&#x27;, &#x27;&#x27;, &#x27;g&#x27;)), &#x27;&#x27;),
+                (digit, i) -&gt; CASE
+                    WHEN i % 2 = 1 THEN CAST(digit AS INTEGER)
+                    WHEN CAST(digit AS INTEGER) * 2 &gt; 9 THEN CAST(digit AS INTEGER) * 2 - 9
+                    ELSE CAST(digit AS INTEGER) * 2
+                END
+            )) % 10 = 0
+        )
+    )
+RETURN
+    visa := &quot;LUHN_CHECK&quot;(&#x27;4532015112830366&#x27;),
+    with_separators := &#x27;4532-0151-1283-0366&#x27;.&quot;LUHN_CHECK&quot;(),
+    invalid := &quot;LUHN_CHECK&quot;(&#x27;79927398710&#x27;)
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>VISA <span class=muted>BOOLEAN</span></th><th>WITH_SEPARATORS <span class=muted>BOOLEAN</span></th><th>INVALID <span class=muted>BOOLEAN</span></th></tr><tr><td>true</td><td>true</td><td>false</td></tr></table><h4>Alternative 1: on PostgreSQL, Snowflake, Databricks, BigQuery, ClickHouse, serving <code class=muted>==== postgres OR snowflake OR databricks OR bigquery OR clickhouse OR serving</code> <span class=muted>(here: PostgreSQL, ClickHouse, Serving (embedded), Serving (featuremeshd))</span></h4><pre>ERROR UE/UDF-NOT-SUPPORTED-DIALECT</pre><h4>Alternative 2: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/UDF-NOT-SUPPORTED-DIALECT</pre><h4>Alternative 3: on Trino (Presto) <code class=muted>==== trino/presto</code></h4><pre>ERROR SQL_EXECUTION_ERROR luhn_check</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Serving (embedded)</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Serving (featuremeshd)</td><td>refused as expected</td><td>UE/UDF-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_invalid__w0 AS (
+  SELECT
+    LIST_SUM(
+      LIST_TRANSFORM(
+        STR_SPLIT(REVERSE(REGEXP_REPLACE(&#x27;79927398710&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;, &#x27;g&#x27;)), &#x27;&#x27;),
+        LAMBDA _fm_digit, _fm_i : CASE
+          WHEN _fm_i % 2 = 1
+          THEN CAST(_fm_digit AS INT)
+          WHEN CAST(_fm_digit AS INT) * 2 &gt; 9
+          THEN CAST(_fm_digit AS INT) * 2 - 9
+          ELSE CAST(_fm_digit AS INT) * 2
+        END
+      )
+    ) % 10 = 0 AS &quot;INVALID&quot;,
+    LIST_SUM(
+      LIST_TRANSFORM(
+        STR_SPLIT(REVERSE(REGEXP_REPLACE(&#x27;4532015112830366&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;, &#x27;g&#x27;)), &#x27;&#x27;),
+        LAMBDA _fm_digit, _fm_i : CASE
+          WHEN _fm_i % 2 = 1
+          THEN CAST(_fm_digit AS INT)
+          WHEN CAST(_fm_digit AS INT) * 2 &gt; 9
+          THEN CAST(_fm_digit AS INT) * 2 - 9
+          ELSE CAST(_fm_digit AS INT) * 2
+        END
+      )
+    ) % 10 = 0 AS &quot;VISA&quot;,
+    LIST_SUM(
+      LIST_TRANSFORM(
+        STR_SPLIT(REVERSE(REGEXP_REPLACE(&#x27;4532-0151-1283-0366&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;, &#x27;g&#x27;)), &#x27;&#x27;),
+        LAMBDA _fm_digit, _fm_i : CASE
+          WHEN _fm_i % 2 = 1
+          THEN CAST(_fm_digit AS INT)
+          WHEN CAST(_fm_digit AS INT) * 2 &gt; 9
+          THEN CAST(_fm_digit AS INT) * 2 - 9
+          ELSE CAST(_fm_digit AS INT) * 2
+        END
+      )
+    ) % 10 = 0 AS &quot;WITH_SEPARATORS&quot;
+)
+SELECT
+  &quot;VISA&quot;,
+  &quot;WITH_SEPARATORS&quot;,
+  &quot;INVALID&quot;
+FROM step_invalid__w0</pre>
+<p>Trino:</p><pre>WITH step_invalid__w0 AS (
+  SELECT
+    LUHN_CHECK(REGEXP_REPLACE(&#x27;79927398710&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;)) AS &quot;INVALID&quot;,
+    LUHN_CHECK(REGEXP_REPLACE(&#x27;4532015112830366&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;)) AS &quot;VISA&quot;,
+    LUHN_CHECK(REGEXP_REPLACE(&#x27;4532-0151-1283-0366&#x27;, &#x27;[^0-9]&#x27;, &#x27;&#x27;)) AS &quot;WITH_SEPARATORS&quot;
+)
+SELECT
+  &quot;VISA&quot;,
+  &quot;WITH_SEPARATORS&quot;,
+  &quot;INVALID&quot;
+FROM step_invalid__w0</pre>
+</section>
+<section class=snippet id="udfs_as_feature"><h2>udfs_as_feature</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#003.udfs_as_feature</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    date_input := &#x27;2025-08-15&#x27;::DATE,
+    quarter_from_date := DATE_PART(date_input, &#x27;year&#x27;)::VARCHAR || &#x27;Q&#x27;
+    || DATE_PART(date_input, &#x27;quarter&#x27;)::VARCHAR
+RETURN
+    quarter_from_date
+;</pre>
+<h3>Expected result</h3><table><tr><th>QUARTER_FROM_DATE <span class=muted>VARCHAR</span></th></tr><tr><td>2025Q3</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING([CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT), &#x27;Q&#x27;], &#x27;&#x27;)
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        [
+          CASE
+            WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING([CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT), &#x27;Q&#x27;], &#x27;&#x27;)
+          END,
+          CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          ARRAY[
+            CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        ARRAY[
+          CASE
+            WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              ARRAY[
+                CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>Trino:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_JOIN(ARRAY[CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR), &#x27;Q&#x27;], &#x27;&#x27;)
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_JOIN(
+        ARRAY[CASE
+          WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+          OR &#x27;Q&#x27; IS NULL
+          THEN NULL
+          ELSE ARRAY_JOIN(ARRAY[CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR), &#x27;Q&#x27;], &#x27;&#x27;)
+        END, CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR)],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_date_input__w0 AS (
+  SELECT
+    CASE
+      WHEN match(&#x27;2025-08-15&#x27;, &#x27;^[[:space:]]*[0-9]+-[0-9]+-[0-9]+&#x27;)
+      AND parseDateTimeOrNull(
+        substring(trimBoth(&#x27;2025-08-15&#x27;, concat(&#x27; &#x27;, char(9), char(10), char(13))), 1, 10),
+        &#x27;%Y-%m-%d&#x27;
+      ) IS NULL
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/CAST-INVALID-TEXT: CAST() cannot read the text as DATE at runtime when computing the feature DATE_INPUT. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Date32)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Date32)&#x27;))
+      END
+      ELSE CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))
+    END AS &quot;DATE_INPUT&quot;
+)
+SELECT
+  CASE
+    WHEN &quot;_FM_SHARED_1&quot; IS NULL
+    OR CAST(EXTRACT(QUARTER FROM &quot;DATE_INPUT&quot;) AS Nullable(String)) IS NULL
+    THEN NULL
+    ELSE ARRAY_TO_STRING([&quot;_FM_SHARED_1&quot;, CAST(EXTRACT(QUARTER FROM &quot;DATE_INPUT&quot;) AS Nullable(String))], &#x27;&#x27;)
+  END AS &quot;QUARTER_FROM_DATE&quot;
+FROM (
+  SELECT
+    *,
+    CASE
+      WHEN CAST(EXTRACT(YEAR FROM &quot;DATE_INPUT&quot;) AS Nullable(String)) IS NULL OR &#x27;Q&#x27; IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING([CAST(EXTRACT(YEAR FROM &quot;DATE_INPUT&quot;) AS Nullable(String)), &#x27;Q&#x27;], &#x27;&#x27;)
+    END AS &quot;_FM_SHARED_1&quot;
+  FROM step_date_input__w0
+) AS step_date_input__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_quarter_from_date__w0 as (
+  select
+    case
+      when case
+        when cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+        or &#x27;Q&#x27; is null
+        then null
+        else array_to_string(
+          make_array(
+            cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar),
+            &#x27;Q&#x27;
+          ),
+          &#x27;&#x27;
+        )
+      end is null
+      or cast(cast(date_part(&#x27;quarter&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+      then null
+      else array_to_string(
+        make_array(
+          case
+            when cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+            or &#x27;Q&#x27; is null
+            then null
+            else array_to_string(
+              make_array(
+                cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar),
+                &#x27;Q&#x27;
+              ),
+              &#x27;&#x27;
+            )
+          end,
+          cast(cast(date_part(&#x27;quarter&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar)
+        ),
+        &#x27;&#x27;
+      )
+    end as &quot;quarter_from_date&quot;
+)
+select
+  &quot;quarter_from_date&quot;
+from step_quarter_from_date__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="udfs_as_macro"><h2>udfs_as_macro</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#004.udfs_as_macro</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    date_input := INPUT(DATE),
+    normalized_quarter := MACRO(DATE_PART(date_input, &#x27;year&#x27;)::VARCHAR || &#x27;Q&#x27;
+    || DATE_PART(date_input, &#x27;quarter&#x27;)::VARCHAR USING date_input)
+RETURN
+    quarter_from_date := normalized_quarter(DATE &#x27;2025-08-15&#x27;),
+    quarter_from_timestamp := TIMESTAMP &#x27;2025-10-15 14:30:00&#x27;::DATE.normalized_quarter()
+;</pre>
+<h3>Expected result</h3><table><tr><th>QUARTER_FROM_DATE <span class=muted>VARCHAR</span></th><th>QUARTER_FROM_TIMESTAMP <span class=muted>VARCHAR</span></th></tr><tr><td>2025Q3</td><td>2025Q4</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING([CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT), &#x27;Q&#x27;], &#x27;&#x27;)
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        [
+          CASE
+            WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING([CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT), &#x27;Q&#x27;], &#x27;&#x27;)
+          END,
+          CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS TEXT)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;,
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          [
+            CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        [
+          CASE
+            WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              [
+                CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS TEXT)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          ARRAY[
+            CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        ARRAY[
+          CASE
+            WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              ARRAY[
+                CAST(CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS BIGINT) AS VARCHAR)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;,
+    CASE
+      WHEN CASE
+        WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          ARRAY[
+            CAST(CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        ARRAY[
+          CASE
+            WHEN CAST(CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              ARRAY[
+                CAST(CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS BIGINT) AS VARCHAR)
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>Trino:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_JOIN(ARRAY[CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR), &#x27;Q&#x27;], &#x27;&#x27;)
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_JOIN(
+        ARRAY[CASE
+          WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR) IS NULL
+          OR &#x27;Q&#x27; IS NULL
+          THEN NULL
+          ELSE ARRAY_JOIN(ARRAY[CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR), &#x27;Q&#x27;], &#x27;&#x27;)
+        END, CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS DATE)) AS VARCHAR)],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;,
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_JOIN(
+          ARRAY[CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR), &#x27;Q&#x27;],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR) IS NULL
+      THEN NULL
+      ELSE ARRAY_JOIN(
+        ARRAY[CASE
+          WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR) IS NULL
+          OR &#x27;Q&#x27; IS NULL
+          THEN NULL
+          ELSE ARRAY_JOIN(
+            ARRAY[CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR), &#x27;Q&#x27;],
+            &#x27;&#x27;
+          )
+        END, CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS TIMESTAMP) AS DATE)) AS VARCHAR)],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_quarter_from_date__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String)) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          [
+            CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String)),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String)) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        [
+          CASE
+            WHEN CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String)) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              [
+                CAST(EXTRACT(YEAR FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String)),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(EXTRACT(QUARTER FROM CAST(&#x27;2025-08-15&#x27; AS Nullable(Date32))) AS Nullable(String))
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_DATE&quot;,
+    CASE
+      WHEN CASE
+        WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String)) IS NULL
+        OR &#x27;Q&#x27; IS NULL
+        THEN NULL
+        ELSE ARRAY_TO_STRING(
+          [
+            CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String)),
+            &#x27;Q&#x27;
+          ],
+          &#x27;&#x27;
+        )
+      END IS NULL
+      OR CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String)) IS NULL
+      THEN NULL
+      ELSE ARRAY_TO_STRING(
+        [
+          CASE
+            WHEN CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String)) IS NULL
+            OR &#x27;Q&#x27; IS NULL
+            THEN NULL
+            ELSE ARRAY_TO_STRING(
+              [
+                CAST(EXTRACT(YEAR FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String)),
+                &#x27;Q&#x27;
+              ],
+              &#x27;&#x27;
+            )
+          END,
+          CAST(EXTRACT(QUARTER FROM CAST(CAST(&#x27;2025-10-15 14:30:00&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;))) AS Nullable(Date32))) AS Nullable(String))
+        ],
+        &#x27;&#x27;
+      )
+    END AS &quot;QUARTER_FROM_TIMESTAMP&quot;
+)
+SELECT
+  &quot;QUARTER_FROM_DATE&quot;,
+  &quot;QUARTER_FROM_TIMESTAMP&quot;
+FROM step_quarter_from_date__w0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_quarter_from_date__w0 as (
+  select
+    case
+      when case
+        when cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+        or &#x27;Q&#x27; is null
+        then null
+        else array_to_string(
+          make_array(
+            cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar),
+            &#x27;Q&#x27;
+          ),
+          &#x27;&#x27;
+        )
+      end is null
+      or cast(cast(date_part(&#x27;quarter&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+      then null
+      else array_to_string(
+        make_array(
+          case
+            when cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar) is null
+            or &#x27;Q&#x27; is null
+            then null
+            else array_to_string(
+              make_array(
+                cast(cast(date_part(&#x27;year&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar),
+                &#x27;Q&#x27;
+              ),
+              &#x27;&#x27;
+            )
+          end,
+          cast(cast(date_part(&#x27;quarter&#x27;, cast(&#x27;2025-08-15&#x27; as date)) as bigint) as varchar)
+        ),
+        &#x27;&#x27;
+      )
+    end as &quot;quarter_from_date&quot;,
+    case
+      when case
+        when cast(cast(date_part(&#x27;year&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar) is null
+        or &#x27;Q&#x27; is null
+        then null
+        else array_to_string(
+          make_array(
+            cast(cast(date_part(&#x27;year&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar),
+            &#x27;Q&#x27;
+          ),
+          &#x27;&#x27;
+        )
+      end is null
+      or cast(cast(date_part(&#x27;quarter&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar) is null
+      then null
+      else array_to_string(
+        make_array(
+          case
+            when cast(cast(date_part(&#x27;year&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar) is null
+            or &#x27;Q&#x27; is null
+            then null
+            else array_to_string(
+              make_array(
+                cast(cast(date_part(&#x27;year&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar),
+                &#x27;Q&#x27;
+              ),
+              &#x27;&#x27;
+            )
+          end,
+          cast(cast(date_part(&#x27;quarter&#x27;, cast(cast(&#x27;2025-10-15 14:30:00&#x27; as timestamp) as date)) as bigint) as varchar)
+        ),
+        &#x27;&#x27;
+      )
+    end as &quot;quarter_from_timestamp&quot;
+)
+select
+  &quot;quarter_from_date&quot;,
+  &quot;quarter_from_timestamp&quot;
+from step_quarter_from_date__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="udfs_dialect_override_duckdb"><h2>udfs_dialect_override_duckdb</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#005.udfs_dialect_override_duckdb</code>; tags: udf, pip_tier2</p>
+<p>Gates:</p><pre>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    dialect_marker := UDF(
+        SIGNATURE (X BIGINT) RETURNS BIGINT
+        IMPLEMENTED AS DUCKDB SQL (
+            X * 1
+        )
+        IMPLEMENTED AS TRINO SQL (
+            X * 2
+        )
+        IMPLEMENTED AS DATAFUSION SQL (
+            X * 3
+        )
+    )
+RETURN
+    v := &quot;DIALECT_MARKER&quot;(10)
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>V <span class=muted>BIGINT</span></th></tr><tr><td>10</td></tr></table><h4>Alternative 1: on MySQL <code class=muted>==== mysql</code></h4><pre>ERROR UE/UDF-NOT-SUPPORTED-DIALECT</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</td><td>default</td></tr><tr><td>Trino</td><td>not run here</td><td>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</td><td>default</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</td><td>default</td></tr><tr><td>Serving (embedded)</td><td>not run here</td><td>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>not run here</td><td>onlyif duckdb OR mysql: the UDF body for this backend&#x27;s dialect; the expected value marks which body ran (MySQL is not a UDF dialect: refused)</td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_v__w0 AS (
+  SELECT
+    CAST(10 AS BIGINT) * 1 AS &quot;V&quot;
+)
+SELECT
+  &quot;V&quot;
+FROM step_v__w0</pre>
+</section>
+<section class=snippet id="udfs_default_rejected"><h2>udfs_default_rejected</h2>
+<p class=muted>Id <code>docs/3-featureql/4-advanced_capabilities/4-udfs.slt#006.udfs_default_rejected</code>; tags: udf</p>
+<h3>Statement</h3><pre>DEFINE
+    MARKER := UDF(
+        SIGNATURE (X BIGINT) RETURNS BIGINT
+        DEFAULT IMPLEMENTED AS DUCKDB SQL (
+            X * 1
+        )
+    )
+RETURN
+    MARKER(10) AS V
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/UDF-DEFAULT-NOT-ALLOWED</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr><tr><td>Serving (embedded)</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr><tr><td>Serving (featuremeshd)</td><td>expected error</td><td>UE/UDF-DEFAULT-NOT-ALLOWED</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Refused before SQL generation: UE/UDF-DEFAULT-NOT-ALLOWED</p>
+</section>
+</body>
+</html>

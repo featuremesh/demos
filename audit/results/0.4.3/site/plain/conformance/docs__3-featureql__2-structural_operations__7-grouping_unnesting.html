@@ -1,0 +1,1993 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grouping unnesting (docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt</code></p><h1>Grouping unnesting</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/structural_operations/grouping_unnesting">https://docs.featuremesh.com/docs/featureql/structural_operations/grouping_unnesting</a>. 8 snippets.</p><ul><li><a href="#aggregations_and_filters">aggregations_and_filters</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#aggregations_multikeys">aggregations_multikeys</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_standard">unnest_standard</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_array_of_scalars">unnest_array_of_scalars</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_then_group_by">unnest_then_group_by</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_with_ordinality">unnest_with_ordinality</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_many_levels">unnest_many_levels</a>: DuckDB pass, PostgreSQL refused as expected, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#unnest_with_report_now_allowed">unnest_with_report_now_allowed</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="aggregations_and_filters"><h2>aggregations_and_filters</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#001.aggregations_and_filters</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    item := INPUT(VARCHAR),
+    category := INPUT(VARCHAR),
+    price := INPUT(DECIMAL(10,2))
+RETURN
+    category,
+    sum_price := COALESCE(
+        (SUM(price) FILTER (WHERE price &lt; 35.00) GROUP BY (category)), -- C 40 is excluded here therefore sum for C is NULL
+        0.00
+    )
+FOR
+    (item, category, price) := BIND_VALUES(
+        ARRAY(
+            ROW(&#x27;item1&#x27;, &#x27;A&#x27;, 10.01),
+            ROW(&#x27;item2&#x27;, &#x27;B&#x27;, 20.00),
+            ROW(&#x27;item3&#x27;, &#x27;A&#x27;, 20.00),
+            ROW(&#x27;item4&#x27;, &#x27;C&#x27;, 40.00)
+        )
+    )
+WHERE sum_price
+        &lt; 25.00 -- A 30 is excluded
+ORDER BY sum_price DESC
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>SUM_PRICE <span class=muted>DATE</span></th></tr><tr><td>B</td><td>20.0</td></tr><tr><td>C</td><td>0.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;ITEM&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;CATEGORY&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] AS &quot;PRICE&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: &#x27;item1&#x27;, &#x27;field_2&#x27;: &#x27;A&#x27;, &#x27;field_3&#x27;: CAST(&#x27;10.01&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item2&#x27;, &#x27;field_2&#x27;: &#x27;B&#x27;, &#x27;field_3&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item3&#x27;, &#x27;field_2&#x27;: &#x27;A&#x27;, &#x27;field_3&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item4&#x27;, &#x27;field_2&#x27;: &#x27;C&#x27;, &#x27;field_3&#x27;: CAST(&#x27;40.00&#x27; AS DECIMAL(4, 2))}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ITEM&quot; AS TEXT) AS &quot;ITEM&quot;,
+    CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;PRICE&quot;) FILTER(WHERE
+      &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), step_sum_price__w0 AS (
+  SELECT
+    COALESCE(&quot;UNNAMED_FEATURE_QTG9DD&quot;, CAST(&#x27;0.00&#x27; AS DECIMAL(3, 2))) AS &quot;SUM_PRICE&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM CTE_3_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_PRICE&quot;
+FROM step_sum_price__w0
+WHERE
+  &quot;SUM_PRICE&quot; &lt; CAST(&#x27;25.00&#x27; AS DECIMAL(4, 2))
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CAST(&quot;t&quot;.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;t&quot;.&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM (VALUES
+    (&#x27;item1&#x27;, &#x27;A&#x27;, CAST(&#x27;10.01&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item2&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item3&#x27;, &#x27;A&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item4&#x27;, &#x27;C&#x27;, CAST(&#x27;40.00&#x27; AS DECIMAL(4, 2)))) AS &quot;t&quot;(&quot;ITEM&quot;, &quot;CATEGORY&quot;, &quot;PRICE&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;PRICE&quot;) FILTER(WHERE
+      &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM keys_unnamed_neyku9jx__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), step_sum_price__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(&quot;UNNAMED_FEATURE_QTG9DD&quot;, CAST(&#x27;0.00&#x27; AS DECIMAL(3, 2))) AS &quot;SUM_PRICE&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM CTE_3_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_PRICE&quot;
+FROM step_sum_price__w0
+WHERE
+  &quot;SUM_PRICE&quot; &lt; CAST(&#x27;25.00&#x27; AS DECIMAL(4, 2))
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC NULLS LAST</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    &quot;ITEM&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(&#x27;item1&#x27;, &#x27;A&#x27;, CAST(&#x27;10.01&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item2&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item3&#x27;, &#x27;A&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item4&#x27;, &#x27;C&#x27;, CAST(&#x27;40.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2)))] AS ARRAY(ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))))) AS t(&quot;ITEM&quot;, &quot;CATEGORY&quot;, &quot;PRICE&quot;)
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;PRICE&quot;) FILTER(WHERE
+      &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))) AS DECIMAL(38, 2)) AS &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), step_sum_price__w0 AS (
+  SELECT
+    COALESCE(&quot;UNNAMED_FEATURE_QTG9DD&quot;, CAST(&#x27;0.00&#x27; AS DECIMAL(3, 2))) AS &quot;SUM_PRICE&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM CTE_3_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_PRICE&quot;
+FROM step_sum_price__w0
+WHERE
+  &quot;SUM_PRICE&quot; &lt; CAST(&#x27;25.00&#x27; AS DECIMAL(4, 2))
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ITEM&quot; AS Nullable(String)) AS &quot;ITEM&quot;,
+    CAST(&quot;t&quot;.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(&quot;t&quot;.&quot;PRICE&quot; AS Nullable(Decimal(10, 2))) AS &quot;PRICE&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;ITEM&quot;,
+      tupleElement(_fm_t, 2) AS &quot;CATEGORY&quot;,
+      tupleElement(_fm_t, 3) AS &quot;PRICE&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(&#x27;item1&#x27;, &#x27;A&#x27;, CAST(&#x27;10.01&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item2&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item3&#x27;, &#x27;A&#x27;, CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item4&#x27;, &#x27;C&#x27;, CAST(&#x27;40.00&#x27; AS Nullable(Decimal(4, 2))))
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(toNullable(&quot;PRICE&quot;)) FILTER(WHERE
+      &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS Nullable(Decimal(4, 2)))) AS Nullable(Decimal(38, 2))) AS &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM keys_unnamed_neyku9jx__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+), step_sum_price__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;UNNAMED_FEATURE_QTG9DD&quot; AS Nullable(Decimal(38, 2))),
+      CAST(CAST(CAST(&#x27;0.00&#x27; AS Nullable(Decimal(3, 2))) AS Nullable(Decimal(38, 2))) AS Nullable(Decimal(38, 2)))
+    ) AS &quot;SUM_PRICE&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;UNNAMED_FEATURE_QTG9DD&quot;
+  FROM CTE_3_aggregation__w0
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_PRICE&quot;
+FROM step_sum_price__w0
+WHERE
+  &quot;SUM_PRICE&quot; &lt; CAST(&#x27;25.00&#x27; AS Nullable(Decimal(4, 2)))
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_neyku9jx__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;item&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;category&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] as &quot;price&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;item1&#x27;, &#x27;field_2&#x27;, &#x27;A&#x27;, &#x27;field_3&#x27;, cast(&#x27;10.01&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item2&#x27;, &#x27;field_2&#x27;, &#x27;B&#x27;, &#x27;field_3&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item3&#x27;, &#x27;field_2&#x27;, &#x27;A&#x27;, &#x27;field_3&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item4&#x27;, &#x27;field_2&#x27;, &#x27;C&#x27;, &#x27;field_3&#x27;, cast(&#x27;40.00&#x27; as decimal(4, 2)))
+      )) as &quot;t&quot;
+  ) as _bind
+), step_category__w0 as (
+  select
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;item&quot; as varchar) as &quot;item&quot;,
+    cast(&quot;price&quot; as decimal(10, 2)) as &quot;price&quot;
+  from keys_unnamed_neyku9jx__w0
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    cast(sum(case when &quot;price&quot; &lt; cast(&#x27;35.00&#x27; as decimal(4, 2)) then &quot;price&quot; else null end) as decimal(38, 2)) as &quot;unnamed_feature_qtg9dd&quot;
+  from step_category__w0
+  group by
+    &quot;category&quot;
+), step_sum_price__w0 as (
+  select
+    coalesce(&quot;unnamed_feature_qtg9dd&quot;, cast(&#x27;0.00&#x27; as decimal(3, 2))) as &quot;sum_price&quot;,
+    &quot;category&quot;,
+    &quot;unnamed_feature_qtg9dd&quot;
+  from cte_3_aggregation__w0
+)
+select
+  &quot;category&quot;,
+  &quot;sum_price&quot;
+from step_sum_price__w0
+where
+  &quot;sum_price&quot; &lt; cast(&#x27;25.00&#x27; as decimal(4, 2))
+order by
+  &quot;sum_price&quot; desc nulls last
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="aggregations_multikeys"><h2>aggregations_multikeys</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#002.aggregations_multikeys</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    item := INPUT(VARCHAR),
+    category := INPUT(VARCHAR),
+    price := INPUT(DECIMAL(10,2))
+RETURN
+    category,
+    item_cat := item.SUBSTR(1, 5),
+    sum_price := SUM(price)
+    FILTER (WHERE price &lt; 35.00)
+    GROUP BY (category, item_cat)
+FOR
+    (item, category, price) := BIND_VALUES(
+        ARRAY(
+            ROW(&#x27;item01&#x27;, &#x27;A&#x27;, 10.00),
+            ROW(&#x27;item02&#x27;, &#x27;C&#x27;, 20.00),
+            ROW(&#x27;item03&#x27;, &#x27;B&#x27;, 20.00),
+            ROW(&#x27;item11&#x27;, &#x27;C&#x27;, 110.00),
+            ROW(&#x27;item12&#x27;, &#x27;A&#x27;, 120.00)
+        )
+    )
+WHERE sum_price &gt;= 10
+ORDER BY
+    sum_price DESC,
+    category
+LIMIT 2
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>ITEM_CAT <span class=muted>VARCHAR</span></th><th>SUM_PRICE <span class=muted>DATE</span></th></tr><tr><td>B</td><td>item0</td><td>20.00</td></tr><tr><td>C</td><td>item0</td><td>20.00</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] AS &quot;ITEM&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] AS &quot;CATEGORY&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] AS &quot;PRICE&quot;
+  FROM (
+    SELECT
+      UNNEST(LIST_VALUE(
+        {&#x27;field_1&#x27;: &#x27;item01&#x27;, &#x27;field_2&#x27;: &#x27;A&#x27;, &#x27;field_3&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item02&#x27;, &#x27;field_2&#x27;: &#x27;C&#x27;, &#x27;field_3&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item03&#x27;, &#x27;field_2&#x27;: &#x27;B&#x27;, &#x27;field_3&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))},
+        {&#x27;field_1&#x27;: &#x27;item11&#x27;, &#x27;field_2&#x27;: &#x27;C&#x27;, &#x27;field_3&#x27;: CAST(&#x27;110.00&#x27; AS DECIMAL(5, 2))},
+        {&#x27;field_1&#x27;: &#x27;item12&#x27;, &#x27;field_2&#x27;: &#x27;A&#x27;, &#x27;field_3&#x27;: CAST(&#x27;120.00&#x27; AS DECIMAL(5, 2))}
+      )) AS &quot;t&quot;
+  ) AS _bind
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ITEM&quot; AS TEXT) AS &quot;ITEM&quot;,
+    CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+), step_item_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(5 AS BIGINT) IS NULL
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) &lt; 0
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) = 0
+      THEN &#x27;&#x27;
+      ELSE SUBSTRING(&quot;ITEM&quot;, CAST(1 AS BIGINT), CAST(5 AS BIGINT))
+    END AS &quot;ITEM_CAT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM step_category__w0
+  WHERE
+    &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;,
+    CAST(SUM(&quot;PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_PRICE&quot;
+  FROM step_item_cat__w0
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;ITEM_CAT&quot;,
+  &quot;SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+WHERE
+  &quot;SUM_PRICE&quot; &gt;= CAST(10 AS BIGINT)
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC,
+  &quot;CATEGORY&quot; ASC
+LIMIT CAST(2 AS BIGINT)</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CAST(&quot;t&quot;.&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;t&quot;.&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM (VALUES
+    (&#x27;item01&#x27;, &#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item02&#x27;, &#x27;C&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item03&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))),
+    (&#x27;item11&#x27;, &#x27;C&#x27;, CAST(&#x27;110.00&#x27; AS DECIMAL(5, 2))),
+    (&#x27;item12&#x27;, &#x27;A&#x27;, CAST(&#x27;120.00&#x27; AS DECIMAL(5, 2)))) AS &quot;t&quot;(&quot;ITEM&quot;, &quot;CATEGORY&quot;, &quot;PRICE&quot;)
+), step_item_cat__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(5 AS BIGINT) IS NULL
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) &lt; 0
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) = 0
+      THEN &#x27;&#x27;
+      ELSE SUBSTRING(&quot;ITEM&quot; FROM CAST(CASE
+        WHEN CAST(1 AS BIGINT) &lt; 0
+        THEN LENGTH(&quot;ITEM&quot;) + CAST(1 AS BIGINT) + 1
+        ELSE CAST(1 AS BIGINT)
+      END AS INT) FOR CAST(CAST(5 AS BIGINT) AS INT))
+    END AS &quot;ITEM_CAT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+  WHERE
+    &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;,
+    CAST(SUM(&quot;PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_PRICE&quot;
+  FROM step_item_cat__w0
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;ITEM_CAT&quot;,
+  &quot;SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+WHERE
+  &quot;SUM_PRICE&quot; &gt;= CAST(10 AS BIGINT)
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC NULLS LAST,
+  &quot;CATEGORY&quot; ASC
+LIMIT 2</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    &quot;ITEM&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(&#x27;item01&#x27;, &#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item02&#x27;, &#x27;C&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item03&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(4, 2))), CAST(ROW(&#x27;item11&#x27;, &#x27;C&#x27;, CAST(&#x27;110.00&#x27; AS DECIMAL(5, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(5, 2))), CAST(ROW(&#x27;item12&#x27;, &#x27;A&#x27;, CAST(&#x27;120.00&#x27; AS DECIMAL(5, 2))) AS ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(5, 2)))] AS ARRAY(ROW(field_1 VARCHAR, field_2 VARCHAR, field_3 DECIMAL(5, 2))))) AS t(&quot;ITEM&quot;, &quot;CATEGORY&quot;, &quot;PRICE&quot;)
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ITEM&quot; AS VARCHAR) AS &quot;ITEM&quot;,
+    CAST(&quot;PRICE&quot; AS DECIMAL(10, 2)) AS &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+), step_item_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(5 AS BIGINT) IS NULL
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) &lt; 0
+      THEN NULL
+      WHEN CAST(5 AS BIGINT) = 0
+      THEN &#x27;&#x27;
+      ELSE SUBSTR(&quot;ITEM&quot;, CAST(1 AS BIGINT), CAST(5 AS BIGINT))
+    END AS &quot;ITEM_CAT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM step_category__w0
+  WHERE
+    &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS DECIMAL(4, 2))
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;,
+    CAST(SUM(&quot;PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_PRICE&quot;
+  FROM step_item_cat__w0
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;ITEM_CAT&quot;,
+  &quot;SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+WHERE
+  &quot;SUM_PRICE&quot; &gt;= CAST(10 AS BIGINT)
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC,
+  &quot;CATEGORY&quot; ASC
+LIMIT 2</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_neyku9jx__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ITEM&quot; AS Nullable(String)) AS &quot;ITEM&quot;,
+    CAST(&quot;t&quot;.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(&quot;t&quot;.&quot;PRICE&quot; AS Nullable(Decimal(10, 2))) AS &quot;PRICE&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;ITEM&quot;,
+      tupleElement(_fm_t, 2) AS &quot;CATEGORY&quot;,
+      tupleElement(_fm_t, 3) AS &quot;PRICE&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(&#x27;item01&#x27;, &#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item02&#x27;, &#x27;C&#x27;, CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item03&#x27;, &#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))),
+            tuple(&#x27;item11&#x27;, &#x27;C&#x27;, CAST(&#x27;110.00&#x27; AS Nullable(Decimal(5, 2)))),
+            tuple(&#x27;item12&#x27;, &#x27;A&#x27;, CAST(&#x27;120.00&#x27; AS Nullable(Decimal(5, 2))))
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+), step_item_cat__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(5 AS Nullable(Int64)) IS NULL
+      THEN NULL
+      WHEN CAST(5 AS Nullable(Int64)) &lt; 0
+      THEN NULL
+      WHEN CAST(5 AS Nullable(Int64)) = 0
+      THEN &#x27;&#x27;
+      ELSE SUBSTRING(&quot;ITEM&quot;, CAST(1 AS Nullable(Int64)), CAST(5 AS Nullable(Int64)))
+    END AS &quot;ITEM_CAT&quot;,
+    &quot;CATEGORY&quot;,
+    &quot;PRICE&quot;
+  FROM keys_unnamed_neyku9jx__w0
+  WHERE
+    &quot;PRICE&quot; &lt; CAST(&#x27;35.00&#x27; AS Nullable(Decimal(4, 2)))
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;,
+    CAST(SUM(toNullable(&quot;PRICE&quot;)) AS Nullable(Decimal(38, 2))) AS &quot;SUM_PRICE&quot;
+  FROM step_item_cat__w0
+  GROUP BY
+    &quot;CATEGORY&quot;,
+    &quot;ITEM_CAT&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;ITEM_CAT&quot;,
+  &quot;SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+WHERE
+  &quot;SUM_PRICE&quot; &gt;= CAST(10 AS Nullable(Int64))
+ORDER BY
+  &quot;SUM_PRICE&quot; DESC,
+  &quot;CATEGORY&quot; ASC
+LIMIT 2</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with keys_unnamed_neyku9jx__w0 as (
+  select
+    _bind.&quot;t&quot;[&#x27;field_1&#x27;] as &quot;item&quot;,
+    _bind.&quot;t&quot;[&#x27;field_2&#x27;] as &quot;category&quot;,
+    _bind.&quot;t&quot;[&#x27;field_3&#x27;] as &quot;price&quot;
+  from (
+    select
+      unnest(make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;item01&#x27;, &#x27;field_2&#x27;, &#x27;A&#x27;, &#x27;field_3&#x27;, cast(&#x27;10.00&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item02&#x27;, &#x27;field_2&#x27;, &#x27;C&#x27;, &#x27;field_3&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item03&#x27;, &#x27;field_2&#x27;, &#x27;B&#x27;, &#x27;field_3&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item11&#x27;, &#x27;field_2&#x27;, &#x27;C&#x27;, &#x27;field_3&#x27;, cast(&#x27;110.00&#x27; as decimal(5, 2))),
+        named_struct(&#x27;field_1&#x27;, &#x27;item12&#x27;, &#x27;field_2&#x27;, &#x27;A&#x27;, &#x27;field_3&#x27;, cast(&#x27;120.00&#x27; as decimal(5, 2)))
+      )) as &quot;t&quot;
+  ) as _bind
+), step_category__w0 as (
+  select
+    cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+    cast(&quot;item&quot; as varchar) as &quot;item&quot;,
+    cast(&quot;price&quot; as decimal(10, 2)) as &quot;price&quot;
+  from keys_unnamed_neyku9jx__w0
+), step_item_cat__w0 as (
+  select
+    case
+      when cast(5 as bigint) is null
+      then null
+      when cast(5 as bigint) &lt; 0
+      then null
+      when cast(5 as bigint) = 0
+      then &#x27;&#x27;
+      else substring(&quot;item&quot; from case
+        when cast(1 as bigint) &lt; 0
+        then length(&quot;item&quot;) + cast(1 as bigint) + 1
+        else cast(1 as bigint)
+      end for cast(5 as bigint))
+    end as &quot;item_cat&quot;,
+    &quot;category&quot;,
+    &quot;price&quot;
+  from step_category__w0
+  where
+    &quot;price&quot; &lt; cast(&#x27;35.00&#x27; as decimal(4, 2))
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    &quot;item_cat&quot;,
+    cast(sum(&quot;price&quot;) as decimal(38, 2)) as &quot;sum_price&quot;
+  from step_item_cat__w0
+  group by
+    &quot;category&quot;,
+    &quot;item_cat&quot;
+)
+select
+  &quot;category&quot;,
+  &quot;item_cat&quot;,
+  &quot;sum_price&quot;
+from cte_3_aggregation__w0
+where
+  &quot;sum_price&quot; &gt;= cast(10 as bigint)
+order by
+  &quot;sum_price&quot; desc nulls last,
+  &quot;category&quot; asc
+limit cast(2 as bigint)
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_standard"><h2>unnest_standard</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#003.unnest_standard</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    array_of_rows := ARRAY(
+        ROW(&#x27;A&#x27;, 10.00, 1),
+        ROW(&#x27;B&#x27;, 20.00, 1),
+        ROW(&#x27;A&#x27;, 240.00, 2),
+        ROW(&#x27;B&#x27;, 50.00, 2)
+    )::ARRAY&lt;ROW&lt;category VARCHAR, sum_price DECIMAL(10,2), customer_id BIGINT&gt;&gt;,
+    row_unnested := UNNEST(array_of_rows)
+RETURN
+    customer_id := row_unnested[customer_id],
+    category := row_unnested[category],
+    sum_price := row_unnested[sum_price]
+ORDER BY
+    customer_id,
+    category
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>CATEGORY <span class=muted>VARCHAR</span></th><th>SUM_PRICE <span class=muted>DATE</span></th></tr><tr><td>1</td><td>A</td><td>10.00</td></tr><tr><td>1</td><td>B</td><td>20.00</td></tr><tr><td>2</td><td>A</td><td>240.00</td></tr><tr><td>2</td><td>B</td><td>50.00</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    CAST(LIST_ZIP(
+      [
+        item[&#x27;field_1&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_2&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_3&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ]
+    ) AS STRUCT(&quot;category&quot; TEXT, &quot;sum_price&quot; DECIMAL(10, 2), &quot;customer_id&quot; BIGINT)[]) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC,
+  &quot;CATEGORY&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH step_array_of_rows__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_1&#x27; AS VARCHAR),
+          &#x27;sum_price&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_2&#x27; AS DECIMAL(10, 2)),
+          &#x27;customer_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_3&#x27; AS BIGINT)
+        )
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS NOT MATERIALIZED (
+  SELECT
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;customer_id&#x27; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;category&#x27; AS VARCHAR) AS &quot;CATEGORY&quot;,
+  CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;sum_price&#x27; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC,
+  &quot;CATEGORY&quot; ASC</pre>
+<p>Trino:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    TRANSFORM(
+      CAST(ARRAY[CAST(ROW(&#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;A&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(5, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT))] AS ARRAY(ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT))),
+      _fm_x -&gt; IF(
+        _fm_x IS NULL,
+        CAST(ROW(CAST(NULL AS VARCHAR), CAST(NULL AS DECIMAL(10, 2)), CAST(NULL AS BIGINT)) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)),
+        _fm_x
+      )
+    ) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;category&quot;, t.&quot;sum_price&quot;, t.&quot;customer_id&quot;) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+  CROSS JOIN UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS t(&quot;category&quot;, &quot;sum_price&quot;, &quot;customer_id&quot;)
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC,
+  &quot;CATEGORY&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; CASE
+        WHEN _fm_x IS NULL
+        THEN CAST(CAST(tuple(
+          CAST(NULL AS Nullable(String)),
+          CAST(NULL AS Nullable(Decimal(10, 2))),
+          CAST(NULL AS Nullable(Int64))
+        ) AS Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64)))) AS Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        )))
+        ELSE _fm_x
+      END,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;10.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;240.00&#x27; AS Nullable(Decimal(5, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;50.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64))))) AS Array(
+        Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        ))
+      ))
+    ) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;ARRAY_OF_ROWS&quot;,
+      replaceRegexpOne(toTypeName(&quot;ARRAY_OF_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS Nullable(Decimal(10, 2))) AS &quot;SUM_PRICE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC,
+  &quot;CATEGORY&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_array_of_rows__w0 as (
+  select
+    extract_field(
+      make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;10.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;240.00&#x27; as decimal(5, 2)), &#x27;field_3&#x27;, cast(2 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;50.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(2 as bigint))
+      ),
+      named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;, &#x27;field_2&#x27;, &#x27;_&#x27;, &#x27;field_3&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;category&#x27;, &#x27;_&#x27;, &#x27;sum_price&#x27;, &#x27;_&#x27;, &#x27;customer_id&#x27;, &#x27;_&#x27;)
+    ) as &quot;array_of_rows&quot;
+), cte_1__w0 as (
+  select
+    unnest(&quot;array_of_rows&quot;) as &quot;row_unnested&quot;
+  from step_array_of_rows__w0
+)
+select
+  &quot;row_unnested&quot;[&#x27;customer_id&#x27;] as &quot;customer_id&quot;,
+  &quot;row_unnested&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+  &quot;row_unnested&quot;[&#x27;sum_price&#x27;] as &quot;sum_price&quot;
+from cte_1__w0
+order by
+  &quot;customer_id&quot; asc,
+  &quot;category&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_array_of_scalars"><h2>unnest_array_of_scalars</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#004.unnest_array_of_scalars</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    nested_values := ARRAY(1, 2, 3)
+RETURN
+    computed_value := UNNEST(ZIP(nested_values)).UNWRAP() + 1
+;</pre>
+<h3>Expected result</h3><table><tr><th>COMPUTED_VALUE <span class=muted>BIGINT</span></th></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_wbnwxb__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          ARRAY_LENGTH(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]))
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]), _fm_i)
+        )
+      ) AS STRUCT(&quot;nested_values&quot; BIGINT)[])
+    END AS &quot;UNNAMED_FEATURE_WBNWXB&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_WBNWXB&quot;) AS &quot;UNNAMED_FEATURE_C4W2G8&quot;
+  FROM step_unnamed_feature_wbnwxb__w0
+)
+SELECT
+  CAST(&quot;UNNAMED_FEATURE_C4W2G8&quot;.&quot;nested_values&quot; + CAST(1 AS BIGINT) AS BIGINT) AS &quot;COMPUTED_VALUE&quot;
+FROM CTE_1__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_wbnwxb__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;nested_values&#x27;,
+          (
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        COALESCE(
+          ARRAY_LENGTH(
+            CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+            1
+          ),
+          0
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;UNNAMED_FEATURE_WBNWXB&quot;
+), CTE_1__w0 AS NOT MATERIALIZED (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_WBNWXB&quot;) AS &quot;UNNAMED_FEATURE_C4W2G8&quot;
+  FROM step_unnamed_feature_wbnwxb__w0
+)
+SELECT
+  (
+    CAST(&quot;UNNAMED_FEATURE_C4W2G8&quot; -&gt;&gt; &#x27;nested_values&#x27; AS BIGINT) + CAST(1 AS BIGINT)
+  ) AS &quot;COMPUTED_VALUE&quot;
+FROM CTE_1__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_wbnwxb__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(
+          CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            CARDINALITY(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(nested_values BIGINT)))
+    END AS &quot;UNNAMED_FEATURE_WBNWXB&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;nested_values&quot;) AS ROW(nested_values BIGINT)) AS &quot;UNNAMED_FEATURE_C4W2G8&quot;
+  FROM step_unnamed_feature_wbnwxb__w0
+  CROSS JOIN UNNEST(&quot;UNNAMED_FEATURE_WBNWXB&quot;) AS t(&quot;nested_values&quot;)
+)
+SELECT
+  CAST(&quot;UNNAMED_FEATURE_C4W2G8&quot;.nested_values + CAST(1 AS BIGINT) AS BIGINT) AS &quot;COMPUTED_VALUE&quot;
+FROM CTE_1__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_wbnwxb__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            LENGTH(
+              CAST([
+                CAST(1 AS Nullable(Int64)),
+                CAST(2 AS Nullable(Int64)),
+                CAST(3 AS Nullable(Int64))
+              ] AS Array(Nullable(Int64)))
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(nested_values Nullable(Int64))))) AS &quot;UNNAMED_FEATURE_WBNWXB&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;UNNAMED_FEATURE_WBNWXB&quot;,
+      replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_WBNWXB&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;UNNAMED_FEATURE_C4W2G8&quot;
+  FROM step_unnamed_feature_wbnwxb__w0
+)
+SELECT
+  CAST(&quot;UNNAMED_FEATURE_C4W2G8&quot;.nested_values + CAST(1 AS Nullable(Int64)) AS Nullable(Int64)) AS &quot;COMPUTED_VALUE&quot;
+FROM CTE_1__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_wbnwxb__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)),
+        &#x27;nested_values&#x27;
+      )
+    ) as &quot;unnamed_feature_wbnwxb&quot;
+), cte_1__w0 as (
+  select
+    unnest(&quot;unnamed_feature_wbnwxb&quot;) as &quot;unnamed_feature_c4w2g8&quot;
+  from step_unnamed_feature_wbnwxb__w0
+)
+select
+  cast(unwrap(&quot;unnamed_feature_c4w2g8&quot;) + cast(1 as bigint) as bigint) as &quot;computed_value&quot;
+from cte_1__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_then_group_by"><h2>unnest_then_group_by</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#005.unnest_then_group_by</code>; tags: unnest, pip_tier2</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    array_of_rows := ARRAY(
+        ROW(&#x27;A&#x27;, 10.00, 1),
+        ROW(&#x27;B&#x27;, 20.00, 1),
+        ROW(&#x27;A&#x27;, 240.00, 2),
+        ROW(&#x27;B&#x27;, 50.00, 2)
+    )::ARRAY&lt;ROW&lt;category VARCHAR, sum_price DECIMAL(10,2), customer_id BIGINT&gt;&gt;,
+    row_unnested := UNNEST(array_of_rows),
+    category := row_unnested[category],
+    sum_price := row_unnested[sum_price]
+RETURN
+    category,
+    sum_sum_price := SUM(sum_price) GROUP BY (category)
+ORDER BY category
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>SUM_SUM_PRICE <span class=muted>DATE</span></th></tr><tr><td>A</td><td>250.00</td></tr><tr><td>B</td><td>70.00</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    CAST(LIST_ZIP(
+      [
+        item[&#x27;field_1&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_2&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_3&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ]
+    ) AS STRUCT(&quot;category&quot; TEXT, &quot;sum_price&quot; DECIMAL(10, 2), &quot;customer_id&quot; BIGINT)[]) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+  FROM CTE_1__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;SUM_PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_SUM_PRICE&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH step_array_of_rows__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_1&#x27; AS VARCHAR),
+          &#x27;sum_price&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_2&#x27; AS DECIMAL(10, 2)),
+          &#x27;customer_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_3&#x27; AS BIGINT)
+        )
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS NOT MATERIALIZED (
+  SELECT
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+), step_category__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;category&#x27; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;sum_price&#x27; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+  FROM CTE_1__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;SUM_PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_SUM_PRICE&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>Trino:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    TRANSFORM(
+      CAST(ARRAY[CAST(ROW(&#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;A&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(5, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT))] AS ARRAY(ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT))),
+      _fm_x -&gt; IF(
+        _fm_x IS NULL,
+        CAST(ROW(CAST(NULL AS VARCHAR), CAST(NULL AS DECIMAL(10, 2)), CAST(NULL AS BIGINT)) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)),
+        _fm_x
+      )
+    ) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;category&quot;, t.&quot;sum_price&quot;, t.&quot;customer_id&quot;) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+  CROSS JOIN UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS t(&quot;category&quot;, &quot;sum_price&quot;, &quot;customer_id&quot;)
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS DECIMAL(10, 2)) AS &quot;SUM_PRICE&quot;
+  FROM CTE_1__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(&quot;SUM_PRICE&quot;) AS DECIMAL(38, 2)) AS &quot;SUM_SUM_PRICE&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; CASE
+        WHEN _fm_x IS NULL
+        THEN CAST(CAST(tuple(
+          CAST(NULL AS Nullable(String)),
+          CAST(NULL AS Nullable(Decimal(10, 2))),
+          CAST(NULL AS Nullable(Int64))
+        ) AS Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64)))) AS Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        )))
+        ELSE _fm_x
+      END,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;10.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;240.00&#x27; AS Nullable(Decimal(5, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;50.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64))))) AS Array(
+        Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        ))
+      ))
+    ) AS &quot;ARRAY_OF_ROWS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;ARRAY_OF_ROWS&quot;,
+      replaceRegexpOne(toTypeName(&quot;ARRAY_OF_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+), step_category__w0 AS (
+  SELECT
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;category&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CAST(&quot;ROW_UNNESTED&quot;.&quot;sum_price&quot; AS Nullable(Decimal(10, 2))) AS &quot;SUM_PRICE&quot;
+  FROM CTE_1__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(SUM(toNullable(&quot;SUM_PRICE&quot;)) AS Nullable(Decimal(38, 2))) AS &quot;SUM_SUM_PRICE&quot;
+  FROM step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;SUM_SUM_PRICE&quot;
+FROM CTE_3_aggregation__w0
+ORDER BY
+  &quot;CATEGORY&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_array_of_rows__w0 as (
+  select
+    extract_field(
+      make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;10.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;240.00&#x27; as decimal(5, 2)), &#x27;field_3&#x27;, cast(2 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;50.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(2 as bigint))
+      ),
+      named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;, &#x27;field_2&#x27;, &#x27;_&#x27;, &#x27;field_3&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;category&#x27;, &#x27;_&#x27;, &#x27;sum_price&#x27;, &#x27;_&#x27;, &#x27;customer_id&#x27;, &#x27;_&#x27;)
+    ) as &quot;array_of_rows&quot;
+), cte_1__w0 as (
+  select
+    unnest(&quot;array_of_rows&quot;) as &quot;row_unnested&quot;
+  from step_array_of_rows__w0
+), step_category__w0 as (
+  select
+    &quot;row_unnested&quot;[&#x27;category&#x27;] as &quot;category&quot;,
+    &quot;row_unnested&quot;[&#x27;sum_price&#x27;] as &quot;sum_price&quot;
+  from cte_1__w0
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    cast(sum(&quot;sum_price&quot;) as decimal(38, 2)) as &quot;sum_sum_price&quot;
+  from step_category__w0
+  group by
+    &quot;category&quot;
+)
+select
+  &quot;category&quot;,
+  &quot;sum_sum_price&quot;
+from cte_3_aggregation__w0
+order by
+  &quot;category&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_with_ordinality"><h2>unnest_with_ordinality</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#006.unnest_with_ordinality</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    nested_values := ARRAY(&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;),
+    unnested_value := UNNEST(
+        ZIP(
+            nested_values AS value,
+            SEQUENCE(1, ARRAY_COUNT(nested_values)) AS ordinality
+        )
+    )
+RETURN
+    ordinality := unnested_value[ordinality],
+    value := unnested_value[value]
+ORDER BY ordinality
+;</pre>
+<h3>Expected result</h3><table><tr><th>ORDINALITY <span class=muted>BIGINT</span></th><th>VALUE <span class=muted>VARCHAR</span></th></tr><tr><td>1</td><td>C</td></tr><tr><td>2</td><td>B</td></tr><tr><td>3</td><td>A</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_kgzxw8__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]) IS NULL
+      OR CAST(GENERATE_SERIES(CAST(1 AS BIGINT), LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]))) AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST(GENERATE_SERIES(CAST(1 AS BIGINT), LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]))) AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST(GENERATE_SERIES(CAST(1 AS BIGINT), LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS TEXT[]))) AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;value&quot; TEXT, &quot;ordinality&quot; BIGINT)[])
+    END AS &quot;UNNAMED_FEATURE_KGZXW8&quot;
+), CTE_1__w0 AS (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_KGZXW8&quot;) AS &quot;UNNESTED_VALUE&quot;
+  FROM step_unnamed_feature_kgzxw8__w0
+)
+SELECT
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;ordinality&quot; AS BIGINT) AS &quot;ORDINALITY&quot;,
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;value&quot; AS TEXT) AS &quot;VALUE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;ORDINALITY&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH step_unnamed_feature_kgzxw8__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY(SELECT
+        GENERATE_SERIES(
+          CAST(1 AS BIGINT),
+          CAST(CARDINALITY(CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])) AS BIGINT)
+        )) AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;value&#x27;,
+          (
+            CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;ordinality&#x27;,
+          (
+            CAST(ARRAY(SELECT
+              GENERATE_SERIES(
+                CAST(1 AS BIGINT),
+                CAST(CARDINALITY(CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])) AS BIGINT)
+              )) AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY(SELECT
+                GENERATE_SERIES(
+                  CAST(1 AS BIGINT),
+                  CAST(CARDINALITY(CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS VARCHAR[])) AS BIGINT)
+                )) AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;UNNAMED_FEATURE_KGZXW8&quot;
+), CTE_1__w0 AS NOT MATERIALIZED (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_KGZXW8&quot;) AS &quot;UNNESTED_VALUE&quot;
+  FROM step_unnamed_feature_kgzxw8__w0
+)
+SELECT
+  CAST(&quot;UNNESTED_VALUE&quot; -&gt;&gt; &#x27;ordinality&#x27; AS BIGINT) AS &quot;ORDINALITY&quot;,
+  CAST(&quot;UNNESTED_VALUE&quot; -&gt;&gt; &#x27;value&#x27; AS VARCHAR) AS &quot;VALUE&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;ORDINALITY&quot; ASC</pre>
+<p>Trino:</p><pre>WITH step_nested_values__w0 AS (
+  SELECT
+    CAST(ARRAY[&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS ARRAY(VARCHAR)) AS &quot;NESTED_VALUES&quot;
+), step_unnamed_feature_g34tgr__w0 AS (
+  SELECT
+    CAST(IF(
+      CAST(1 AS BIGINT) = CARDINALITY(&quot;NESTED_VALUES&quot;),
+      ARRAY[CAST(1 AS BIGINT)],
+      IF(
+        CAST(CEIL((
+          CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+        ) * 1E0 / 1) AS BIGINT) &lt; 1,
+        FILTER(ARRAY[CAST(1 AS BIGINT)], _fm_x -&gt; FALSE),
+        FILTER(
+          TRANSFORM(
+            ARRAY_UNION(
+              FLATTEN(
+                TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      CAST(CEIL((
+                        CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT) / CEIL(
+                        SQRT(
+                          CAST(CEIL((
+                            CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+                          ) * 1E0 / 1) AS BIGINT)
+                        )
+                      )
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_i -&gt; TRANSFORM(
+                    SEQUENCE(
+                      0,
+                      CAST(CEIL(
+                        SQRT(
+                          CAST(CEIL((
+                            CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+                          ) * 1E0 / 1) AS BIGINT)
+                        )
+                      ) AS BIGINT) - 1
+                    ),
+                    _fm_j -&gt; _fm_i * CAST(CEIL(
+                      SQRT(
+                        CAST(CEIL((
+                          CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+                        ) * 1E0 / 1) AS BIGINT)
+                      )
+                    ) AS BIGINT) + _fm_j
+                  )
+                )
+              ),
+              ARRAY[CAST(CEIL((
+                CARDINALITY(&quot;NESTED_VALUES&quot;) - CAST(1 AS BIGINT)
+              ) * 1E0 / 1) AS BIGINT)]
+            ),
+            _fm_x -&gt; CAST(1 AS BIGINT) + _fm_x * 1
+          ),
+          _fm_x -&gt; CASE
+            WHEN CARDINALITY(&quot;NESTED_VALUES&quot;) &lt; CAST(1 AS BIGINT)
+            THEN _fm_x &gt;= CARDINALITY(&quot;NESTED_VALUES&quot;) AND _fm_x &lt;= CAST(1 AS BIGINT)
+            ELSE _fm_x &gt;= CAST(1 AS BIGINT) AND _fm_x &lt;= CARDINALITY(&quot;NESTED_VALUES&quot;)
+          END
+        )
+      )
+    ) AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_G34TGR&quot;,
+    &quot;NESTED_VALUES&quot;
+  FROM step_nested_values__w0
+), step_unnamed_feature_kgzxw8__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;NESTED_VALUES&quot; IS NULL OR &quot;UNNAMED_FEATURE_G34TGR&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(CARDINALITY(&quot;NESTED_VALUES&quot;), CARDINALITY(&quot;UNNAMED_FEATURE_G34TGR&quot;)) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, GREATEST(CARDINALITY(&quot;NESTED_VALUES&quot;), CARDINALITY(&quot;UNNAMED_FEATURE_G34TGR&quot;))),
+          _fm_i -&gt; ROW(ELEMENT_AT(&quot;NESTED_VALUES&quot;, _fm_i), ELEMENT_AT(&quot;UNNAMED_FEATURE_G34TGR&quot;, _fm_i))
+        )
+      ) AS ARRAY(ROW(value VARCHAR, ordinality BIGINT)))
+    END AS &quot;UNNAMED_FEATURE_KGZXW8&quot;
+  FROM step_unnamed_feature_g34tgr__w0
+), CTE_3__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;value&quot;, t.&quot;ordinality&quot;) AS ROW(value VARCHAR, ordinality BIGINT)) AS &quot;UNNESTED_VALUE&quot;
+  FROM step_unnamed_feature_kgzxw8__w0
+  CROSS JOIN UNNEST(&quot;UNNAMED_FEATURE_KGZXW8&quot;) AS t(&quot;value&quot;, &quot;ordinality&quot;)
+)
+SELECT
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;ordinality&quot; AS BIGINT) AS &quot;ORDINALITY&quot;,
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;value&quot; AS VARCHAR) AS &quot;VALUE&quot;
+FROM CTE_3__w0
+ORDER BY
+  &quot;ORDINALITY&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH step_unnamed_feature_g34tgr__w0 AS (
+  SELECT
+    CAST(range(
+      toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0)),
+      assumeNotNull(
+        CASE
+          WHEN CAST(1 AS Nullable(Int64)) IS NULL
+          OR CAST(LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String)))) AS Nullable(Int64)) IS NULL
+          OR 1 IS NULL
+          THEN toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0))
+          ELSE toInt64(
+            CAST(LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String)))) AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END
+          )
+        END
+      ),
+      toInt64(ifNull(1, 1))
+    ) AS Array(Nullable(Int64))) AS &quot;UNNAMED_FEATURE_G34TGR&quot;
+), step_unnamed_feature_kgzxw8__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;UNNAMED_FEATURE_G34TGR&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String))), _fm_i),
+          arrayElementOrNull(
+            CAST(
+              &quot;UNNAMED_FEATURE_G34TGR&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_G34TGR&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              GREATEST(
+                LENGTH(CAST([&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;] AS Array(Nullable(String)))),
+                LENGTH(
+                  CAST(
+                    &quot;UNNAMED_FEATURE_G34TGR&quot;,
+                    replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_G34TGR&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                  )
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Nullable(String), Nullable(Int64))))) AS Array(Nullable(Tuple(value Nullable(String), ordinality Nullable(Int64)))))
+    END AS &quot;UNNAMED_FEATURE_KGZXW8&quot;
+  FROM step_unnamed_feature_g34tgr__w0
+), CTE_2__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;UNNAMED_FEATURE_KGZXW8&quot;,
+      replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_KGZXW8&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;UNNESTED_VALUE&quot;
+  FROM step_unnamed_feature_kgzxw8__w0
+)
+SELECT
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;ordinality&quot; AS Nullable(Int64)) AS &quot;ORDINALITY&quot;,
+  CAST(&quot;UNNESTED_VALUE&quot;.&quot;value&quot; AS Nullable(String)) AS &quot;VALUE&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;ORDINALITY&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_kgzxw8__w0 as (
+  select
+    zip_merge(
+      array_to_structs(make_array(&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;), &#x27;value&#x27;),
+      array_to_structs(
+        cast(generate_series(cast(1 as bigint), array_length(make_array(&#x27;C&#x27;, &#x27;B&#x27;, &#x27;A&#x27;), 1)) as array&lt;bigint&gt;),
+        &#x27;ordinality&#x27;
+      )
+    ) as &quot;unnamed_feature_kgzxw8&quot;
+), cte_1__w0 as (
+  select
+    unnest(&quot;unnamed_feature_kgzxw8&quot;) as &quot;unnested_value&quot;
+  from step_unnamed_feature_kgzxw8__w0
+)
+select
+  &quot;unnested_value&quot;[&#x27;ordinality&#x27;] as &quot;ordinality&quot;,
+  &quot;unnested_value&quot;[&#x27;value&#x27;] as &quot;value&quot;
+from cte_1__w0
+order by
+  &quot;ordinality&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_many_levels"><h2>unnest_many_levels</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#007.unnest_many_levels</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    nested_values := ARRAY(ARRAY(1, 2, 3), ARRAY(4, 5), ARRAY(6)),
+    unnested_value1 := UNNEST(ZIP(nested_values)).UNWRAP()
+RETURN
+    unnested_value2 := UNNEST(ZIP(unnested_value1)).UNWRAP()
+;</pre>
+<h3>Expected result (default block)</h3><table><tr><th>UNNESTED_VALUE2 <span class=muted>BIGINT</span></th></tr><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td></tr><tr><td>5</td></tr><tr><td>6</td></tr></table><h4>Alternative 1: on BigQuery, PostgreSQL <code class=muted>==== bigquery OR postgres</code> <span class=muted>(here: PostgreSQL)</span></h4><pre>ERROR UE/ARRAY-OF-ARRAYS-NOT-SUPPORTED-DIALECT</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th><th>Expected block</th></tr><tr><td>DuckDB</td><td>pass</td><td></td><td>default</td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/ARRAY-OF-ARRAYS-NOT-SUPPORTED-DIALECT</td><td>alternative 1</td></tr><tr><td>Trino</td><td>pass</td><td></td><td>default</td></tr><tr><td>ClickHouse</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td><td>default</td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td><td>default</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_nested_values__w0 AS (
+  SELECT
+    [
+      CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+      CAST([CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[]),
+      CAST([CAST(6 AS BIGINT)] AS BIGINT[])
+    ] AS &quot;NESTED_VALUES&quot;
+), step_unnamed_feature_c5bf46__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;NESTED_VALUES&quot; IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(1, ARRAY_LENGTH(&quot;NESTED_VALUES&quot;)),
+        LAMBDA _fm_i : ROW(LIST_ELEMENT(&quot;NESTED_VALUES&quot;, _fm_i))
+      ) AS STRUCT(&quot;nested_values&quot; BIGINT[])[])
+    END AS &quot;UNNAMED_FEATURE_C5BF46&quot;
+  FROM step_nested_values__w0
+), CTE_2__w0 AS (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_C5BF46&quot;) AS &quot;UNNAMED_FEATURE_WF63AX&quot;
+  FROM step_unnamed_feature_c5bf46__w0
+), step_unnamed_feature_sb48qp__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_WF63AX&quot;.&quot;nested_values&quot; IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(1, ARRAY_LENGTH(&quot;UNNAMED_FEATURE_WF63AX&quot;.&quot;nested_values&quot;)),
+        LAMBDA _fm_i : ROW(LIST_ELEMENT(&quot;UNNAMED_FEATURE_WF63AX&quot;.&quot;nested_values&quot;, _fm_i))
+      ) AS STRUCT(&quot;unnested_value1&quot; BIGINT)[])
+    END AS &quot;UNNAMED_FEATURE_SB48QP&quot;
+  FROM CTE_2__w0
+), CTE_4__w0 AS (
+  SELECT
+    UNNEST(&quot;UNNAMED_FEATURE_SB48QP&quot;) AS &quot;UNNAMED_FEATURE_6DC9K2&quot;
+  FROM step_unnamed_feature_sb48qp__w0
+)
+SELECT
+  &quot;UNNAMED_FEATURE_6DC9K2&quot;.&quot;unnested_value1&quot; AS &quot;UNNESTED_VALUE2&quot;
+FROM CTE_4__w0</pre>
+<p>Trino:</p><pre>WITH step_nested_values__w0 AS (
+  SELECT
+    ARRAY[CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)), CAST(ARRAY[CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT)), CAST(ARRAY[CAST(6 AS BIGINT)] AS ARRAY(BIGINT))] AS &quot;NESTED_VALUES&quot;
+), step_unnamed_feature_c5bf46__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;NESTED_VALUES&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(&quot;NESTED_VALUES&quot;) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, CARDINALITY(&quot;NESTED_VALUES&quot;)),
+          _fm_i -&gt; ROW(ELEMENT_AT(&quot;NESTED_VALUES&quot;, _fm_i))
+        )
+      ) AS ARRAY(ROW(nested_values ARRAY(BIGINT))))
+    END AS &quot;UNNAMED_FEATURE_C5BF46&quot;
+  FROM step_nested_values__w0
+), CTE_2__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;nested_values&quot;) AS ROW(nested_values ARRAY(BIGINT))) AS &quot;UNNAMED_FEATURE_WF63AX&quot;
+  FROM step_unnamed_feature_c5bf46__w0
+  CROSS JOIN UNNEST(&quot;UNNAMED_FEATURE_C5BF46&quot;) AS t(&quot;nested_values&quot;)
+), step_unnamed_feature_sb48qp__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(&quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(1, CARDINALITY(&quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values)),
+          _fm_i -&gt; ROW(ELEMENT_AT(&quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values, _fm_i))
+        )
+      ) AS ARRAY(ROW(unnested_value1 BIGINT)))
+    END AS &quot;UNNAMED_FEATURE_SB48QP&quot;
+  FROM CTE_2__w0
+), CTE_4__w0 AS (
+  SELECT
+    CAST(ROW(t.&quot;unnested_value1&quot;) AS ROW(unnested_value1 BIGINT)) AS &quot;UNNAMED_FEATURE_6DC9K2&quot;
+  FROM step_unnamed_feature_sb48qp__w0
+  CROSS JOIN UNNEST(&quot;UNNAMED_FEATURE_SB48QP&quot;) AS t(&quot;unnested_value1&quot;)
+)
+SELECT
+  &quot;UNNAMED_FEATURE_6DC9K2&quot;.unnested_value1 AS &quot;UNNESTED_VALUE2&quot;
+FROM CTE_4__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_nested_values__w0 AS (
+  SELECT
+    [
+      CAST([
+        CAST(1 AS Nullable(Int64)),
+        CAST(2 AS Nullable(Int64)),
+        CAST(3 AS Nullable(Int64))
+      ] AS Array(Nullable(Int64))),
+      CAST([CAST(4 AS Nullable(Int64)), CAST(5 AS Nullable(Int64))] AS Array(Nullable(Int64))),
+      CAST([CAST(6 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+    ] AS &quot;NESTED_VALUES&quot;
+), step_unnamed_feature_c5bf46__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;NESTED_VALUES&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_i -&gt; tuple(
+          arrayElementOrNull(
+            CAST(
+              &quot;NESTED_VALUES&quot;,
+              replaceRegexpOne(toTypeName(&quot;NESTED_VALUES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            _fm_i
+          )
+        ),
+        range(
+          1,
+          assumeNotNull(
+            COALESCE(
+              LENGTH(
+                CAST(
+                  &quot;NESTED_VALUES&quot;,
+                  replaceRegexpOne(toTypeName(&quot;NESTED_VALUES&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+                )
+              ),
+              0
+            )
+          ) + 1
+        )
+      ) AS Array(Nullable(Tuple(Array(Nullable(Int64)))))) AS Array(Nullable(Tuple(nested_values Array(Nullable(Int64))))))
+    END AS &quot;UNNAMED_FEATURE_C5BF46&quot;
+  FROM step_nested_values__w0
+), CTE_2__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;UNNAMED_FEATURE_C5BF46&quot;,
+      replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_C5BF46&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;UNNAMED_FEATURE_WF63AX&quot;
+  FROM step_unnamed_feature_c5bf46__w0
+), step_unnamed_feature_sb48qp__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(arrayElementOrNull(&quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values, _fm_i)),
+      range(1, assumeNotNull(COALESCE(LENGTH(&quot;UNNAMED_FEATURE_WF63AX&quot;.nested_values), 0)) + 1)
+    ) AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(unnested_value1 Nullable(Int64))))) AS &quot;UNNAMED_FEATURE_SB48QP&quot;
+  FROM CTE_2__w0
+), CTE_4__w0 AS (
+  SELECT
+    UNNEST(CAST(
+      &quot;UNNAMED_FEATURE_SB48QP&quot;,
+      replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_SB48QP&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;UNNAMED_FEATURE_6DC9K2&quot;
+  FROM step_unnamed_feature_sb48qp__w0
+)
+SELECT
+  &quot;UNNAMED_FEATURE_6DC9K2&quot;.unnested_value1 AS &quot;UNNESTED_VALUE2&quot;
+FROM CTE_4__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_unnamed_feature_c5bf46__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(
+          make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)),
+          make_array(cast(4 as bigint), cast(5 as bigint)),
+          make_array(cast(6 as bigint))
+        ),
+        &#x27;nested_values&#x27;
+      )
+    ) as &quot;unnamed_feature_c5bf46&quot;
+), cte_1__w0 as (
+  select
+    unnest(&quot;unnamed_feature_c5bf46&quot;) as &quot;unnamed_feature_wf63ax&quot;
+  from step_unnamed_feature_c5bf46__w0
+), step_unnamed_feature_sb48qp__w0 as (
+  select
+    zip_merge(array_to_structs(unwrap(&quot;unnamed_feature_wf63ax&quot;), &#x27;unnested_value1&#x27;)) as &quot;unnamed_feature_sb48qp&quot;
+  from cte_1__w0
+), cte_3__w0 as (
+  select
+    unnest(&quot;unnamed_feature_sb48qp&quot;) as &quot;unnamed_feature_6dc9k2&quot;
+  from step_unnamed_feature_sb48qp__w0
+)
+select
+  unwrap(&quot;unnamed_feature_6dc9k2&quot;) as &quot;unnested_value2&quot;
+from cte_3__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="unnest_with_report_now_allowed"><h2>unnest_with_report_now_allowed</h2>
+<p class=muted>Id <code>docs/3-featureql/2-structural_operations/7-grouping_unnesting.slt#008.unnest_with_report_now_allowed</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    other_var := 1,
+    array_of_rows := ARRAY(
+        ROW(&#x27;A&#x27;, 10.00, 1),
+        ROW(&#x27;B&#x27;, 20.00, 1),
+        ROW(&#x27;A&#x27;, 240.00, 2),
+        ROW(&#x27;B&#x27;, 50.00, 2)
+    )::ARRAY&lt;ROW&lt;category VARCHAR, sum_price DECIMAL(10,2), customer_id BIGINT&gt;&gt;,
+    row_unnested := UNNEST(array_of_rows)
+RETURN
+    customer_id := row_unnested[customer_id],
+    other_var
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>OTHER_VAR <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>1</td></tr><tr><td>1</td><td>1</td></tr><tr><td>2</td><td>1</td></tr><tr><td>2</td><td>1</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    CAST(LIST_ZIP(
+      [
+        item[&#x27;field_1&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_2&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ],
+      [
+        item[&#x27;field_3&#x27;] FOR item IN LIST_VALUE(
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(1 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;A&#x27;, &#x27;field_2&#x27;: CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)},
+          {&#x27;field_1&#x27;: &#x27;B&#x27;, &#x27;field_2&#x27;: CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;: CAST(2 AS BIGINT)}
+        )
+      ]
+    ) AS STRUCT(&quot;category&quot; TEXT, &quot;sum_price&quot; DECIMAL(10, 2), &quot;customer_id&quot; BIGINT)[]) AS &quot;ARRAY_OF_ROWS&quot;,
+    CAST(1 AS BIGINT) AS &quot;OTHER_VAR&quot;
+), CTE_1__w0 AS (
+  SELECT
+    &quot;OTHER_VAR&quot;,
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  &quot;OTHER_VAR&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH step_array_of_rows__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[]) IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;category&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_1&#x27; AS VARCHAR),
+          &#x27;sum_price&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_2&#x27; AS DECIMAL(10, 2)),
+          &#x27;customer_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;field_3&#x27; AS BIGINT)
+        )
+      FROM UNNEST(CAST(ARRAY[
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(1 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT)),
+        JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), &#x27;field_3&#x27;, CAST(2 AS BIGINT))
+      ] AS JSONB[])) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS &quot;ARRAY_OF_ROWS&quot;,
+    CAST(1 AS BIGINT) AS &quot;OTHER_VAR&quot;
+), CTE_1__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;OTHER_VAR&quot;,
+    UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot; -&gt;&gt; &#x27;customer_id&#x27; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  &quot;OTHER_VAR&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    TRANSFORM(
+      CAST(ARRAY[CAST(ROW(&#x27;A&#x27;, CAST(&#x27;10.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;20.00&#x27; AS DECIMAL(4, 2)), CAST(1 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT)), CAST(ROW(&#x27;A&#x27;, CAST(&#x27;240.00&#x27; AS DECIMAL(5, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(5, 2), field_3 BIGINT)), CAST(ROW(&#x27;B&#x27;, CAST(&#x27;50.00&#x27; AS DECIMAL(4, 2)), CAST(2 AS BIGINT)) AS ROW(field_1 VARCHAR, field_2 DECIMAL(4, 2), field_3 BIGINT))] AS ARRAY(ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT))),
+      _fm_x -&gt; IF(
+        _fm_x IS NULL,
+        CAST(ROW(CAST(NULL AS VARCHAR), CAST(NULL AS DECIMAL(10, 2)), CAST(NULL AS BIGINT)) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)),
+        _fm_x
+      )
+    ) AS &quot;ARRAY_OF_ROWS&quot;,
+    CAST(1 AS BIGINT) AS &quot;OTHER_VAR&quot;
+), CTE_1__w0 AS (
+  SELECT
+    &quot;OTHER_VAR&quot;,
+    CAST(ROW(t.&quot;category&quot;, t.&quot;sum_price&quot;, t.&quot;customer_id&quot;) AS ROW(category VARCHAR, sum_price DECIMAL(10, 2), customer_id BIGINT)) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+  CROSS JOIN UNNEST(&quot;ARRAY_OF_ROWS&quot;) AS t(&quot;category&quot;, &quot;sum_price&quot;, &quot;customer_id&quot;)
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+  &quot;OTHER_VAR&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH step_array_of_rows__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_x -&gt; CASE
+        WHEN _fm_x IS NULL
+        THEN CAST(CAST(tuple(
+          CAST(NULL AS Nullable(String)),
+          CAST(NULL AS Nullable(Decimal(10, 2))),
+          CAST(NULL AS Nullable(Int64))
+        ) AS Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64)))) AS Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        )))
+        ELSE _fm_x
+      END,
+      CAST(CAST([
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;10.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;20.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(1 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;A&#x27;],
+            [CAST(&#x27;240.00&#x27; AS Nullable(Decimal(5, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        ),
+        arrayElement(
+          arrayMap(
+            (_fm_tuple_0, _fm_tuple_1, _fm_tuple_2) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;, _fm_tuple_2 AS &quot;field_3&quot;),
+            [&#x27;B&#x27;],
+            [CAST(&#x27;50.00&#x27; AS Nullable(Decimal(4, 2)))],
+            [CAST(2 AS Nullable(Int64))]
+          ),
+          1
+        )
+      ] AS Array(Nullable(Tuple(Nullable(String), Nullable(Decimal(10, 2)), Nullable(Int64))))) AS Array(
+        Nullable(Tuple(
+          category Nullable(String),
+          sum_price Nullable(Decimal(10, 2)),
+          customer_id Nullable(Int64)
+        ))
+      ))
+    ) AS &quot;ARRAY_OF_ROWS&quot;,
+    CAST(1 AS Nullable(Int64)) AS &quot;OTHER_VAR&quot;
+), CTE_1__w0 AS (
+  SELECT
+    &quot;OTHER_VAR&quot;,
+    UNNEST(CAST(
+      &quot;ARRAY_OF_ROWS&quot;,
+      replaceRegexpOne(toTypeName(&quot;ARRAY_OF_ROWS&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+    )) AS &quot;ROW_UNNESTED&quot;
+  FROM step_array_of_rows__w0
+)
+SELECT
+  CAST(&quot;ROW_UNNESTED&quot;.&quot;customer_id&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+  &quot;OTHER_VAR&quot;
+FROM CTE_1__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_array_of_rows__w0 as (
+  select
+    extract_field(
+      make_array(
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;10.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;20.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(1 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;A&#x27;, &#x27;field_2&#x27;, cast(&#x27;240.00&#x27; as decimal(5, 2)), &#x27;field_3&#x27;, cast(2 as bigint)),
+        named_struct(&#x27;field_1&#x27;, &#x27;B&#x27;, &#x27;field_2&#x27;, cast(&#x27;50.00&#x27; as decimal(4, 2)), &#x27;field_3&#x27;, cast(2 as bigint))
+      ),
+      named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;, &#x27;field_2&#x27;, &#x27;_&#x27;, &#x27;field_3&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;category&#x27;, &#x27;_&#x27;, &#x27;sum_price&#x27;, &#x27;_&#x27;, &#x27;customer_id&#x27;, &#x27;_&#x27;)
+    ) as &quot;array_of_rows&quot;,
+    cast(1 as bigint) as &quot;other_var&quot;
+), cte_1__w0 as (
+  select
+    &quot;other_var&quot;,
+    unnest(&quot;array_of_rows&quot;) as &quot;row_unnested&quot;
+  from step_array_of_rows__w0
+)
+select
+  &quot;row_unnested&quot;[&#x27;customer_id&#x27;] as &quot;customer_id&quot;,
+  &quot;other_var&quot;
+from cte_1__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

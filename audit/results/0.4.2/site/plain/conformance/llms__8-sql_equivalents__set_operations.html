@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set operations (llms/8-sql_equivalents/set_operations.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Sql equivalents · <code>llms/8-sql_equivalents/set_operations.slt</code></p><h1>Set operations</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/set_operations.md">https://docs.featuremesh.com/llms/set_operations.md</a>. 1 snippets.</p><ul><li><a href="#help_sql_set_operations">help_sql_set_operations</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_sql_set_operations"><h2>help_sql_set_operations</h2>
+<p class=muted>Id <code>llms/8-sql_equivalents/set_operations.slt#001.help_sql_set_operations</code>; tags: union, intersect, except</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    a := ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT),
+    b := ARRAY(3::BIGINT, 4::BIGINT, 5::BIGINT),
+    union_ab := ARRAY_CONCAT(a, b),
+    a_rows := ZIP(a AS id),
+    in_both := a_rows.CARRY(b AS b_set).TRANSFORM(
+        RETURN id
+        WHERE CONTAINS(b_set, id)
+    ),
+    in_a_not_b := a_rows.CARRY(b AS b_set).TRANSFORM(
+        RETURN id
+        WHERE NOT CONTAINS(b_set, id)
+    )
+RETURN
+    union_ab,
+    in_both,
+    in_a_not_b
+;</pre>
+<h3>Expected result</h3><table><tr><th>UNION_AB <span class=muted>ARRAY</span></th><th>IN_BOTH <span class=muted>Q</span></th><th>IN_A_NOT_B <span class=muted>Q</span></th></tr><tr><td>[1, 2, 3, 3, 4, 5]</td><td>[{id: 3}]</td><td>[{id: 1}, {id: 2}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_a__w0 AS (
+  SELECT
+    CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) AS &quot;A&quot;,
+    CAST([CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[]) AS &quot;B&quot;
+), step_union_ab__w0 AS (
+  SELECT
+    &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_UESXY9&quot;
+  FROM (
+    SELECT
+      CASE WHEN &quot;A&quot; IS NULL OR &quot;B&quot; IS NULL THEN NULL ELSE FLATTEN([&quot;A&quot;, &quot;B&quot;]) END AS &quot;UNION_AB&quot;,
+      CAST(LIST_TRANSFORM(
+        CASE
+          WHEN &quot;A&quot; IS NULL
+          THEN NULL
+          ELSE CAST(LIST_TRANSFORM(
+            GENERATE_SERIES(1, ARRAY_LENGTH(&quot;A&quot;)),
+            LAMBDA _fm_i : ROW(LIST_ELEMENT(&quot;A&quot;, _fm_i))
+          ) AS STRUCT(&quot;id&quot; BIGINT)[])
+        END,
+        LAMBDA _fm_x : STRUCT_INSERT(_fm_x, &quot;b_set&quot; := &quot;B&quot;)
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;b_set&quot; BIGINT[])[]) AS &quot;UNNAMED_FEATURE_EEKD1C&quot;
+    FROM step_a__w0
+  ) AS _shared
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;UNION_AB&quot;,
+    s.&quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_UESXY9&quot;,
+        LAMBDA _fm_t : ARRAY_CONTAINS(CAST(_fm_t.&quot;b_set&quot; AS BIGINT[]), CAST(_fm_t.&quot;id&quot; AS BIGINT))
+      ),
+      LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT)}
+    ) AS &quot;IN_BOTH&quot;
+  FROM step_union_ab__w0 AS s
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;IN_BOTH&quot;,
+    s.&quot;UNION_AB&quot;,
+    LIST_TRANSFORM(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+        LAMBDA _fm_t : (
+          NOT (
+            ARRAY_CONTAINS(CAST(_fm_t.&quot;b_set&quot; AS BIGINT[]), CAST(_fm_t.&quot;id&quot; AS BIGINT))
+          )
+        )
+      ),
+      LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT)}
+    ) AS &quot;IN_A_NOT_B&quot;
+  FROM CTE_2__w0 AS s
+)
+SELECT
+  &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+  &quot;IN_BOTH&quot; AS &quot;IN_BOTH&quot;,
+  &quot;IN_A_NOT_B&quot; AS &quot;IN_A_NOT_B&quot;
+FROM CTE_3__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_b__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS BIGINT[]) AS &quot;B&quot;
+), step_union_ab__w0 AS (
+  SELECT
+    &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_UESXY9&quot;
+  FROM (
+    SELECT
+      CASE
+        WHEN &quot;_FM_SHARED_1&quot; OR &quot;B&quot; IS NULL
+        THEN NULL
+        ELSE CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) || &quot;B&quot;
+      END AS &quot;UNION_AB&quot;,
+      CASE
+        WHEN CASE
+          WHEN &quot;_FM_SHARED_1&quot;
+          THEN NULL
+          ELSE CAST(ARRAY(SELECT
+            JSONB_BUILD_OBJECT(
+              &#x27;id&#x27;,
+              (
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+              )[i]
+            )
+          FROM GENERATE_SERIES(
+            1,
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            )
+          ) AS _fm_g(i)
+          ORDER BY
+            i) AS JSONB[])
+        END IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          JSONB_BUILD_OBJECT(&#x27;id&#x27;, _fm_x -&gt; &#x27;id&#x27;, &#x27;b_set&#x27;, &quot;B&quot;)
+        FROM UNNEST(CASE
+          WHEN &quot;_FM_SHARED_1&quot;
+          THEN NULL
+          ELSE CAST(ARRAY(SELECT
+            JSONB_BUILD_OBJECT(
+              &#x27;id&#x27;,
+              (
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])
+              )[i]
+            )
+          FROM GENERATE_SERIES(
+            1,
+            COALESCE(
+              ARRAY_LENGTH(
+                CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]),
+                1
+              ),
+              0
+            )
+          ) AS _fm_g(i)
+          ORDER BY
+            i) AS JSONB[])
+        END) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS &quot;UNNAMED_FEATURE_EEKD1C&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[]) IS NULL AS &quot;_FM_SHARED_1&quot;
+      FROM step_b__w0
+    ) AS step_b__w0
+  ) AS _shared
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;UNION_AB&quot;,
+    s.&quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_UESXY9&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;id&#x27;, CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT))
+      FROM UNNEST(&quot;UNNAMED_FEATURE_UESXY9&quot;) WITH ORDINALITY AS _t1(_fm_t, _fm_o)
+      WHERE
+        CASE
+          WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT) IS NULL
+          THEN NULL
+          ELSE COALESCE(
+            CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT) = ANY(
+              CAST(CASE
+                WHEN JSONB_TYPEOF(_fm_t -&gt; &#x27;b_set&#x27;) = &#x27;array&#x27;
+                THEN ARRAY(SELECT
+                  CAST(_fm_e AS BIGINT)
+                FROM JSONB_ARRAY_ELEMENTS_TEXT(_fm_t -&gt; &#x27;b_set&#x27;) WITH ORDINALITY AS _fm_a(_fm_e, _fm_i)
+                ORDER BY
+                  _fm_i)
+              END AS BIGINT[])
+            ),
+            FALSE
+          )
+        END
+      ORDER BY
+        _fm_o)
+    END AS &quot;IN_BOTH&quot;
+  FROM step_union_ab__w0 AS s
+), CTE_3__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;IN_BOTH&quot;,
+    s.&quot;UNION_AB&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_EEKD1C&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;id&#x27;, CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT))
+      FROM UNNEST(&quot;UNNAMED_FEATURE_EEKD1C&quot;) WITH ORDINALITY AS _t2(_fm_t, _fm_o)
+      WHERE
+        (
+          NOT (
+            CASE
+              WHEN CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT) IS NULL
+              THEN NULL
+              ELSE COALESCE(
+                CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT) = ANY(
+                  CAST(CASE
+                    WHEN JSONB_TYPEOF(_fm_t -&gt; &#x27;b_set&#x27;) = &#x27;array&#x27;
+                    THEN ARRAY(SELECT
+                      CAST(_fm_e AS BIGINT)
+                    FROM JSONB_ARRAY_ELEMENTS_TEXT(_fm_t -&gt; &#x27;b_set&#x27;) WITH ORDINALITY AS _fm_a(_fm_e, _fm_i)
+                    ORDER BY
+                      _fm_i)
+                  END AS BIGINT[])
+                ),
+                FALSE
+              )
+            END
+          )
+        )
+      ORDER BY
+        _fm_o)
+    END AS &quot;IN_A_NOT_B&quot;
+  FROM CTE_2__w0 AS s
+)
+SELECT
+  &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+  CASE
+    WHEN &quot;IN_BOTH&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;id&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;))
+      END
+    FROM UNNEST(&quot;IN_BOTH&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;IN_BOTH&quot;,
+  CASE
+    WHEN &quot;IN_A_NOT_B&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(&#x27;id&#x27;, JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;))
+      END
+    FROM UNNEST(&quot;IN_A_NOT_B&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;IN_A_NOT_B&quot;
+FROM CTE_3__w0</pre>
+<p>Trino:</p><pre>WITH step_a__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;A&quot;,
+    CAST(ARRAY[CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;B&quot;
+), step_union_ab__w0 AS (
+  SELECT
+    &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_UESXY9&quot;
+  FROM (
+    SELECT
+      CASE WHEN &quot;A&quot; IS NULL OR &quot;B&quot; IS NULL THEN NULL ELSE FLATTEN(ARRAY[&quot;A&quot;, &quot;B&quot;]) END AS &quot;UNION_AB&quot;,
+      CAST(TRANSFORM(
+        CASE
+          WHEN &quot;A&quot; IS NULL
+          THEN NULL
+          ELSE CAST(IF(
+            CARDINALITY(&quot;A&quot;) &lt; 1,
+            ARRAY[],
+            TRANSFORM(SEQUENCE(1, CARDINALITY(&quot;A&quot;)), _fm_i -&gt; ROW(ELEMENT_AT(&quot;A&quot;, _fm_i)))
+          ) AS ARRAY(ROW(id BIGINT)))
+        END,
+        _fm_x -&gt; ROW(_fm_x[1], &quot;B&quot;)
+      ) AS ARRAY(ROW(id BIGINT, b_set ARRAY(BIGINT)))) AS &quot;UNNAMED_FEATURE_EEKD1C&quot;
+    FROM step_a__w0
+  ) AS _shared
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;UNION_AB&quot;,
+    s.&quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_UESXY9&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_UESXY9&quot;,
+          _fm_t -&gt; CONTAINS(
+            FILTER(CAST(_fm_t.b_set AS ARRAY(BIGINT)), _fm_x -&gt; (_fm_x IS NOT NULL)),
+            CAST(_fm_t.id AS BIGINT)
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.id AS BIGINT)) AS ROW(id BIGINT))
+      )
+    END AS &quot;IN_BOTH&quot;
+  FROM step_union_ab__w0 AS s
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;IN_BOTH&quot;,
+    s.&quot;UNION_AB&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_EEKD1C&quot; IS NULL
+      THEN NULL
+      ELSE TRANSFORM(
+        FILTER(
+          &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+          _fm_t -&gt; (
+            NOT (
+              CONTAINS(
+                FILTER(CAST(_fm_t.b_set AS ARRAY(BIGINT)), _fm_x -&gt; (_fm_x IS NOT NULL)),
+                CAST(_fm_t.id AS BIGINT)
+              )
+            )
+          )
+        ),
+        _fm_t -&gt; CAST(ROW(CAST(_fm_t.id AS BIGINT)) AS ROW(id BIGINT))
+      )
+    END AS &quot;IN_A_NOT_B&quot;
+  FROM CTE_2__w0 AS s
+)
+SELECT
+  &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+  &quot;IN_BOTH&quot; AS &quot;IN_BOTH&quot;,
+  &quot;IN_A_NOT_B&quot; AS &quot;IN_A_NOT_B&quot;
+FROM CTE_3__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_a__w0 AS (
+  SELECT
+    CAST([
+      CAST(1 AS Nullable(Int64)),
+      CAST(2 AS Nullable(Int64)),
+      CAST(3 AS Nullable(Int64))
+    ] AS Array(Nullable(Int64))) AS &quot;A&quot;,
+    CAST([
+      CAST(3 AS Nullable(Int64)),
+      CAST(4 AS Nullable(Int64)),
+      CAST(5 AS Nullable(Int64))
+    ] AS Array(Nullable(Int64))) AS &quot;B&quot;
+), step_union_ab__w0 AS (
+  SELECT
+    &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    &quot;UNNAMED_FEATURE_EEKD1C&quot; AS &quot;UNNAMED_FEATURE_UESXY9&quot;
+  FROM (
+    SELECT
+      CASE
+        WHEN isNull(&quot;A&quot;) OR isNull(&quot;B&quot;)
+        THEN NULL
+        ELSE arrayConcat(
+          CAST(&quot;A&quot;, replaceRegexpOne(toTypeName(&quot;A&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)),
+          CAST(&quot;B&quot;, replaceRegexpOne(toTypeName(&quot;B&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))
+        )
+      END AS &quot;UNION_AB&quot;,
+      CASE
+        WHEN isNull(&quot;A&quot;)
+        THEN NULL
+        ELSE CAST(CAST(arrayMap(
+          _fm_x -&gt; tuple(tupleElement(_fm_x, 1), &quot;B&quot;),
+          CAST(CAST(arrayMap(
+            _fm_i -&gt; tuple(
+              arrayElementOrNull(CAST(&quot;A&quot;, replaceRegexpOne(toTypeName(&quot;A&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)), _fm_i)
+            ),
+            range(
+              1,
+              assumeNotNull(
+                COALESCE(
+                  LENGTH(CAST(&quot;A&quot;, replaceRegexpOne(toTypeName(&quot;A&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;))),
+                  0
+                )
+              ) + 1
+            )
+          ) AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(id Nullable(Int64)))))
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Array(Nullable(Int64)))))) AS Array(Nullable(Tuple(id Nullable(Int64), b_set Array(Nullable(Int64))))))
+      END AS &quot;UNNAMED_FEATURE_EEKD1C&quot;
+    FROM step_a__w0
+  ) AS _shared
+), CTE_2__w0 AS (
+  SELECT
+    s.&quot;UNION_AB&quot;,
+    s.&quot;UNNAMED_FEATURE_EEKD1C&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_UESXY9&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_UESXY9&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.id AS Nullable(Int64))) AS Nullable(Tuple(&quot;id&quot; Nullable(Int64)))),
+          arrayFilter(
+            _fm_t -&gt; CASE
+              WHEN CAST(_fm_t.id AS Nullable(Int64)) IS NULL
+              THEN NULL
+              ELSE CAST(has(CAST(_fm_t.b_set AS Array(Nullable(Int64))), CAST(_fm_t.id AS Nullable(Int64))) AS Nullable(Bool))
+            END,
+            CAST(
+              &quot;UNNAMED_FEATURE_UESXY9&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_UESXY9&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;IN_BOTH&quot;
+  FROM step_union_ab__w0 AS s
+), CTE_3__w0 AS (
+  SELECT
+    s.&quot;IN_BOTH&quot;,
+    s.&quot;UNION_AB&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_EEKD1C&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN isNull(&quot;UNNAMED_FEATURE_EEKD1C&quot;)
+        THEN NULL
+        ELSE arrayMap(
+          _fm_t -&gt; CAST(tuple(CAST(_fm_t.id AS Nullable(Int64))) AS Nullable(Tuple(&quot;id&quot; Nullable(Int64)))),
+          arrayFilter(
+            _fm_t -&gt; (
+              NOT (
+                CASE
+                  WHEN CAST(_fm_t.id AS Nullable(Int64)) IS NULL
+                  THEN NULL
+                  ELSE CAST(has(CAST(_fm_t.b_set AS Array(Nullable(Int64))), CAST(_fm_t.id AS Nullable(Int64))) AS Nullable(Bool))
+                END
+              )
+            ),
+            CAST(
+              &quot;UNNAMED_FEATURE_EEKD1C&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_EEKD1C&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          )
+        )
+      END
+    END AS &quot;IN_A_NOT_B&quot;
+  FROM CTE_2__w0 AS s
+)
+SELECT
+  &quot;UNION_AB&quot; AS &quot;UNION_AB&quot;,
+  &quot;IN_BOTH&quot; AS &quot;IN_BOTH&quot;,
+  &quot;IN_A_NOT_B&quot; AS &quot;IN_A_NOT_B&quot;
+FROM CTE_3__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_union_ab__w0 as (
+  select
+    &quot;union_ab&quot; as &quot;union_ab&quot;,
+    &quot;unnamed_feature_eekd1c&quot; as &quot;unnamed_feature_eekd1c&quot;,
+    &quot;unnamed_feature_eekd1c&quot; as &quot;unnamed_feature_uesxy9&quot;
+  from (
+    select
+      case
+        when make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)) is null
+        or make_array(cast(3 as bigint), cast(4 as bigint), cast(5 as bigint)) is null
+        then null
+        else flatten(
+          make_array(
+            make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)),
+            make_array(cast(3 as bigint), cast(4 as bigint), cast(5 as bigint))
+          )
+        )
+      end as &quot;union_ab&quot;,
+      zip_merge(
+        zip_merge(
+          array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;id&#x27;)
+        ),
+        array_repeat(
+          named_struct(&#x27;b_set&#x27;, make_array(cast(3 as bigint), cast(4 as bigint), cast(5 as bigint))),
+          array_length(
+            zip_merge(
+              array_to_structs(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint)), &#x27;id&#x27;)
+            ),
+            1
+          )
+        )
+      ) as &quot;unnamed_feature_eekd1c&quot;
+  ) as _shared
+), cte_1__w0 as (
+  select
+    s.&quot;union_ab&quot;,
+    s.&quot;unnamed_feature_eekd1c&quot;,
+    case
+      when &quot;unnamed_feature_uesxy9&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_uesxy9&quot;,
+          (_fm_t) -&gt; case
+            when cast(_fm_t[&#x27;id&#x27;] as bigint) is null
+            then null
+            else coalesce(
+              case
+                when cast(_fm_t[&#x27;id&#x27;] as bigint) is null
+                then null
+                else array_contains(cast(_fm_t[&#x27;b_set&#x27;] as array&lt;bigint&gt;), cast(_fm_t[&#x27;id&#x27;] as bigint))
+              end,
+              false
+            )
+          end
+        ),
+        (_fm_t) -&gt; named_struct(&#x27;id&#x27;, cast(_fm_t[&#x27;id&#x27;] as bigint))
+      )
+    end as &quot;in_both&quot;
+  from step_union_ab__w0 as s
+), cte_2__w0 as (
+  select
+    s.&quot;in_both&quot;,
+    s.&quot;union_ab&quot;,
+    case
+      when &quot;unnamed_feature_eekd1c&quot; is null
+      then null
+      else array_transform(
+        array_filter(
+          &quot;unnamed_feature_eekd1c&quot;,
+          (_fm_t) -&gt; (
+            not (
+              case
+                when cast(_fm_t[&#x27;id&#x27;] as bigint) is null
+                then null
+                else coalesce(
+                  case
+                    when cast(_fm_t[&#x27;id&#x27;] as bigint) is null
+                    then null
+                    else array_contains(cast(_fm_t[&#x27;b_set&#x27;] as array&lt;bigint&gt;), cast(_fm_t[&#x27;id&#x27;] as bigint))
+                  end,
+                  false
+                )
+              end
+            )
+          )
+        ),
+        (_fm_t) -&gt; named_struct(&#x27;id&#x27;, cast(_fm_t[&#x27;id&#x27;] as bigint))
+      )
+    end as &quot;in_a_not_b&quot;
+  from cte_1__w0 as s
+)
+select
+  &quot;union_ab&quot; as &quot;union_ab&quot;,
+  &quot;in_both&quot; as &quot;in_both&quot;,
+  &quot;in_a_not_b&quot; as &quot;in_a_not_b&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

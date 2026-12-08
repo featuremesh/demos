@@ -1,0 +1,78 @@
+//! R-custom for the fe_patterns suite: the 48 feature-engineering patterns hand-written in Rust.
+//!
+//! Same contract and same pattern code as the Python twin (`../python/service.py`), which documents
+//! the suite; the benchmark checks the rows against FeatureMesh's batch query of each pattern
+//! (solutions_scratch.slt) before it times anything.
+//!
+//!     POST /fe/<pattern id> {"requests": [{txn_id, card_id, user_id, merchant_id, device_id, ts, amount,
+//!                                          currency, channel, lat, lon, ip, user_agent}]}
+//!     -> {"rows": [{...the fields of FE_<ID>...}]}
+//!
+//!     cargo run --release -- --port 19221
+//!
+//! Each request reads only what its pattern needs, each read at most once (OnceCell per read). Every
+//! history read is a key plus a time range (indexes on the Postgres copy of schema fe). Amounts are read as DOUBLE:
+//! sums differ from the DECIMAL sums of the batch rows by float rounding only.
+//!
+//! Layout: `reads.rs` (SQL and memoised reads), `sem.rs` (SQL semantics), `patterns/<id>.rs` (one
+//! pattern each), `patterns/shared.rs` (helpers used by several patterns).
+
+mod patterns;
+mod prelude;
+mod reads;
+mod sem;
+
+use patterns::{PATTERNS, run};
+use prelude::*;
+
+#[derive(Deserialize)]
+struct Body {
+    requests: Vec<RawRequest>,
+}
+
+async fn score(
+    State(pg): State<Arc<Pg>>,
+    Path(name): Path<String>,
+    Json(body): Json<Body>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if !PATTERNS.contains(&name.as_str()) {
+        return Err((StatusCode::NOT_FOUND, format!("unknown pattern {name}")));
+    }
+    let mut reads = Vec::with_capacity(body.requests.len());
+    for raw in body.requests {
+        let ts = NaiveDateTime::parse_from_str(&raw.ts.replace('T', " "), "%Y-%m-%d %H:%M:%S")
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("ts {}: {e}", raw.ts)))?;
+        reads.push(Reads::new(pg.clone(), Req { raw, ts }));
+    }
+    let rows = join_all(reads.iter().map(|r| run(&name, r))).await;
+    Ok(Json(json!({ "rows": rows })))
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str, default: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1).cloned())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let dsn = std::env::var("LOADTEST_PG_DSN").unwrap_or_else(|_| PG_DEFAULT.to_string());
+    let pg = Arc::new(
+        Pg::connect(
+            &dsn,
+            arg("--connections", "8").parse().expect("--connections"),
+        )
+        .await,
+    );
+    let port = arg("--port", "19221");
+    let router = Router::new()
+        .route("/patterns", get(|| async { Json(json!(PATTERNS)) }))
+        .route("/fe/{name}", post(score))
+        .with_state(pg);
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
+        .await
+        .unwrap();
+    println!("listening on {port}");
+    axum::serve(listener, router).await.unwrap();
+}

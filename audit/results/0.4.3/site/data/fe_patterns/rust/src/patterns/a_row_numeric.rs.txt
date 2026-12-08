@@ -1,0 +1,32 @@
+use crate::prelude::*;
+
+pub(crate) fn a_row_numeric(r: &Reads) -> Value {
+    let (q, ts) = (&r.req.raw, r.ts());
+    let channel = q.channel.as_deref();
+    let known = ["web", "ios", "android", "pos"];
+    let bucket = [(10.0, 0), (50.0, 1), (100.0, 2), (500.0, 3), (1000.0, 4)]
+        .iter()
+        .find(|(limit, _)| q.amount < *limit)
+        .map_or(5, |(_, b)| *b);
+    let hour = f64::from(ts.hour());
+    let dow = ts.weekday().number_from_monday();
+    let is = |c: &str| channel.map(|ch| ch == c);
+    json!({
+        "amount_log": (1.0 + q.amount).ln(),
+        "amount_bucket": bucket,
+        "hour_utc": ts.hour(),
+        "day_of_week": dow,
+        "is_weekend": dow >= 6,
+        "hour_sin": (2.0 * std::f64::consts::PI * hour / 24.0).sin(),
+        "hour_cos": (2.0 * std::f64::consts::PI * hour / 24.0).cos(),
+        "lat_missing": q.lat.is_none(),
+        "lat_imputed": q.lat.unwrap_or(0.0),
+        "channel_ordinal": channel.and_then(|c| known.iter().position(|k| *k == c)).unwrap_or(4),
+        "channel_web": is("web"),
+        "channel_ios": is("ios"),
+        "channel_android": is("android"),
+        "channel_pos": is("pos"),
+        "channel_other": channel.map(|c| !known.contains(&c)),
+        "challenger_arm": hash01(&format!("arm_{}", q.user_id)) < 0.1,
+    })
+}

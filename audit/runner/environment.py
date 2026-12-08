@@ -15,6 +15,7 @@ import os
 import platform
 import re
 import sys
+from datetime import date
 from importlib import metadata
 from pathlib import Path
 
@@ -97,6 +98,7 @@ def main() -> int:
         },
         "packages": installed,
         "notes": args.note,
+        "date": date.today().isoformat(),  # the run date: the site shows it, whenever it is rebuilt
     }
     args.out.write_text(json.dumps(env, indent=1, sort_keys=True) + "\n")
     print(json.dumps(env["backends"], indent=1))

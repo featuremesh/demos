@@ -1,0 +1,544 @@
+//! R-custom for the feed suite: FM.FEED.FEED hand-written in Rust, the store feed of registry
+//! benchmarks/2-performance/2-serving/5-feed (setup.slt). A request (user, time, position) runs the
+//! whole pipeline and returns the 50 stores to show:
+//!
+//!   1. retrieval: the 3x3 grid cells around the position, one lookup of their store ids
+//!   2. unnest + filter: the candidates' attributes, haversine distance, within the delivery radius,
+//!      open now (today's span or yesterday's past midnight), at least 20 minutes before closing
+//!   3. features: context, store, user x store (history as of the request time)
+//!   4. one batched model call (LightGBM, KServe v1) per request: p(order)
+//!   5. score = p(order) x expected value (basket x commission, discounted for slow delivery)
+//!   6. the 50 best by score
+//!
+//!     target/release/feed-twin --storage sources   # Postgres, one query per table per call
+//!     target/release/feed-twin --storage memory    # the same tables loaded at startup
+//!
+//! Postgres reads as R-FM's plan does: user histories and cells together, then the candidates'
+//! stores and activity together. bench("feed") builds and starts it (context/serving.yaml) and
+//! checks it against FeatureMesh.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::{Json, Router, extract::State, routing::post};
+use chrono::{Datelike, NaiveDateTime, Timelike};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio_postgres::{Client, NoTls, Row, Statement};
+
+const CELLS_SQL: &str = "SELECT cell_id, store_ids FROM feed.cell_stores";
+const HISTORY_SQL: &str = "SELECT user_id, orders FROM feed.user_orders_json";
+const STORES_SQL: &str = "SELECT store_id, lat, lon, cuisine, chain_id, price_level, rating, prep_minutes, \
+     delivery_radius_km, opens_min, closes_min, closed_dow, is_paused FROM feed.stores";
+const ACTIVITY_SQL: &str =
+    "SELECT store_id, orders_7d, orders_30d, avg_amount_30d, distinct_users_30d FROM feed.store_agg";
+const PG_DEFAULT: &str = "host=localhost port=25432 user=featuremesh password=featuremesh dbname=featuremesh";
+const MODEL_DEFAULT: &str = "http://localhost:18011/v1/models/feed:predict";
+
+// The city grid of data.slt: GRID x GRID cells of 0.02 deg lat x 0.03 deg lon from (48.7, 2.1)
+const GRID: i64 = 12;
+const HISTORY_LIMIT: usize = 50;
+const FEED_SIZE: usize = 50;
+
+// ------------------------------------------------------------------------------------ data
+
+#[derive(Clone, Deserialize)]
+struct Order {
+    store_id: Option<i64>,
+    cuisine: Option<String>,
+    price_level: Option<i64>,
+    order_ts: Option<String>,
+    amount: Option<f64>,
+}
+
+#[derive(Clone)]
+struct Store {
+    lat: Option<f64>,
+    lon: Option<f64>,
+    cuisine: Option<String>,
+    chain_id: Option<i64>,
+    price_level: Option<i64>,
+    rating: Option<f64>,
+    prep_minutes: Option<i64>,
+    delivery_radius_km: Option<f64>,
+    opens_min: Option<i64>,
+    closes_min: Option<i64>,
+    closed_dow: Option<i64>,
+    is_paused: Option<bool>,
+}
+
+#[derive(Clone)]
+struct Activity {
+    orders_7d: Option<i64>,
+    orders_30d: Option<i64>,
+    avg_amount_30d: Option<f64>,
+    distinct_users_30d: Option<i64>,
+}
+
+#[derive(Default)]
+struct RequestData {
+    history: HashMap<i64, Vec<Order>>,
+    cells: HashMap<i64, Vec<i64>>,
+}
+
+#[derive(Default)]
+struct StoreData {
+    stores: HashMap<i64, Store>,
+    activity: HashMap<i64, Activity>,
+}
+
+fn json_list<T: for<'de> Deserialize<'de>>(row: &Row) -> Option<(i64, Vec<T>)> {
+    let text: Option<String> = row.get(1);
+    Some((row.get(0), serde_json::from_str(&text?).expect("JSON list")))
+}
+
+fn store(row: &Row) -> (i64, Store) {
+    (
+        row.get(0),
+        Store {
+            lat: row.get(1),
+            lon: row.get(2),
+            cuisine: row.get(3),
+            chain_id: row.get(4),
+            price_level: row.get(5),
+            rating: row.get(6),
+            prep_minutes: row.get(7),
+            delivery_radius_km: row.get(8),
+            opens_min: row.get(9),
+            closes_min: row.get(10),
+            closed_dow: row.get(11),
+            is_paused: row.get(12),
+        },
+    )
+}
+
+fn activity(row: &Row) -> (i64, Activity) {
+    (
+        row.get(0),
+        Activity {
+            orders_7d: row.get(1),
+            orders_30d: row.get(2),
+            avg_amount_30d: row.get(3),
+            distinct_users_30d: row.get(4),
+        },
+    )
+}
+
+// ------------------------------------------------------------------------------------ storage
+
+async fn pg_client(dsn: &str) -> Client {
+    let (client, connection) = tokio_postgres::connect(dsn, NoTls).await.expect("postgres");
+    tokio::spawn(connection);
+    client
+}
+
+#[allow(clippy::large_enum_variant)]
+enum Storage {
+    /// Postgres, one query per table per call
+    Sources { pg: Vec<(Client, [Statement; 4])>, next: AtomicUsize },
+    /// The same tables, loaded at startup
+    Memory(RequestData, StoreData),
+}
+
+type Param<'a> = [&'a (dyn tokio_postgres::types::ToSql + Sync); 1];
+
+impl Storage {
+    async fn sources(dsn: &str) -> Self {
+        let mut pg = Vec::new();
+        for _ in 0..8 {
+            let client = pg_client(dsn).await;
+            let mut statements = Vec::new();
+            for (sql, key) in [
+                (HISTORY_SQL, "user_id"),
+                (CELLS_SQL, "cell_id"),
+                (STORES_SQL, "store_id"),
+                (ACTIVITY_SQL, "store_id"),
+            ] {
+                statements.push(client.prepare(&format!("{sql} WHERE {key} = ANY($1)")).await.expect("prepare"));
+            }
+            pg.push((client, statements.try_into().unwrap_or_else(|_| panic!("four statements"))));
+        }
+        Storage::Sources { pg, next: AtomicUsize::new(0) }
+    }
+
+    async fn memory(dsn: &str) -> Self {
+        let pg = pg_client(dsn).await;
+        let all = |sql| {
+            let pg = &pg;
+            async move { pg.query(sql, &[]).await.expect(sql) }
+        };
+        let requests = RequestData {
+            history: all(HISTORY_SQL).await.iter().filter_map(json_list).collect(),
+            cells: all(CELLS_SQL).await.iter().filter_map(json_list).collect(),
+        };
+        let stores = StoreData {
+            stores: all(STORES_SQL).await.iter().map(store).collect(),
+            activity: all(ACTIVITY_SQL).await.iter().map(activity).collect(),
+        };
+        Storage::Memory(requests, stores)
+    }
+
+    fn connection(&self) -> &(Client, [Statement; 4]) {
+        match self {
+            Storage::Sources { pg, next } => &pg[next.fetch_add(1, Ordering::Relaxed) % pg.len()],
+            Storage::Memory(..) => unreachable!("memory storage has no connection"),
+        }
+    }
+
+    async fn fetch_requests(&self, user_ids: &[i64], cell_ids: &[i64]) -> RequestData {
+        if let Storage::Memory(all, _) = self {
+            return RequestData { history: pick(&all.history, user_ids), cells: pick(&all.cells, cell_ids) };
+        }
+        let (client, [history, cells, _, _]) = self.connection();
+        let (user_param, cell_param): (Param, Param) = ([&user_ids], [&cell_ids]);
+        let (history, cells) = tokio::join!(client.query(history, &user_param), client.query(cells, &cell_param));
+        RequestData {
+            history: history.expect("history").iter().filter_map(json_list).collect(),
+            cells: cells.expect("cells").iter().filter_map(json_list).collect(),
+        }
+    }
+
+    async fn fetch_stores(&self, ids: &[i64]) -> StoreData {
+        if let Storage::Memory(_, all) = self {
+            return StoreData { stores: pick(&all.stores, ids), activity: pick(&all.activity, ids) };
+        }
+        if ids.is_empty() {
+            return StoreData::default();
+        }
+        let (client, [_, _, stores, activities]) = self.connection();
+        let param: Param = [&ids];
+        let (stores, activities) = tokio::join!(client.query(stores, &param), client.query(activities, &param));
+        StoreData {
+            stores: stores.expect("stores").iter().map(store).collect(),
+            activity: activities.expect("activity").iter().map(activity).collect(),
+        }
+    }
+}
+
+fn pick<T: Clone>(table: &HashMap<i64, T>, ids: &[i64]) -> HashMap<i64, T> {
+    ids.iter().filter_map(|id| table.get(id).map(|v| (*id, v.clone()))).collect()
+}
+
+// ------------------------------------------------------------------------------------ pipeline
+
+#[derive(Serialize, Deserialize)]
+struct FeedRequest {
+    user_id: i64,
+    ts: String,
+    lat: f64,
+    lon: f64,
+}
+
+fn parse_ts(text: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S"))
+        .expect("timestamp")
+}
+
+/// Stage 1: the 3x3 cells around the position, inside the grid
+fn neighbour_cells(lat: f64, lon: f64) -> Vec<i64> {
+    let x = ((lon - 2.1) / 0.03).floor() as i64;
+    let y = ((lat - 48.7) / 0.02).floor() as i64;
+    let mut cells = Vec::with_capacity(9);
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let (cx, cy) = (x + dx, y + dy);
+            if (0..GRID).contains(&cx) && (0..GRID).contains(&cy) {
+                cells.push(1 + cy * GRID + cx);
+            }
+        }
+    }
+    cells
+}
+
+/// Stage 0: the request context and the user's history as of the request
+struct Context {
+    minute: i64,
+    hour: i64,
+    dow: i64,
+    prev_dow: i64,
+    is_weekend: i64,
+    user_orders: i64,
+    avg_price_level: Option<f64>,
+    cuisine_orders: HashMap<String, i64>,
+    store_orders: HashMap<i64, i64>,
+}
+
+fn context(ts: &NaiveDateTime, history: Option<&Vec<Order>>) -> Context {
+    // The last 50 orders before the request, newest first
+    let mut past: Vec<(NaiveDateTime, &Order)> = history
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|o| Some((parse_ts(o.order_ts.as_deref()?), o)))
+        .filter(|(order_ts, _)| order_ts < ts)
+        .collect();
+    past.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.store_id.cmp(&b.1.store_id)).then(a.1.amount.total_cmp_opt(&b.1.amount))
+        .then(a.1.cuisine.cmp(&b.1.cuisine)).then(a.1.price_level.cmp(&b.1.price_level)));
+    past.truncate(HISTORY_LIMIT);
+    let prices: Vec<f64> = past.iter().filter_map(|(_, o)| o.price_level.map(|p| p as f64)).collect();
+    let mut cuisine_orders = HashMap::new();
+    let mut store_orders = HashMap::new();
+    for (_, order) in &past {
+        if let Some(cuisine) = &order.cuisine {
+            *cuisine_orders.entry(cuisine.clone()).or_default() += 1;
+        }
+        if let Some(id) = order.store_id {
+            *store_orders.entry(id).or_default() += 1;
+        }
+    }
+    let dow = i64::from(ts.weekday().number_from_monday()); // ISO: 1 Monday .. 7 Sunday
+    Context {
+        minute: i64::from(ts.hour() * 60 + ts.minute()),
+        hour: i64::from(ts.hour()),
+        dow,
+        prev_dow: if dow == 1 { 7 } else { dow - 1 },
+        is_weekend: i64::from(dow >= 6),
+        user_orders: past.len() as i64,
+        avg_price_level: (!prices.is_empty()).then(|| prices.iter().sum::<f64>() / prices.len() as f64),
+        cuisine_orders,
+        store_orders,
+    }
+}
+
+trait TotalCmpOpt {
+    fn total_cmp_opt(&self, other: &Self) -> std::cmp::Ordering;
+}
+
+impl TotalCmpOpt for Option<f64> {
+    fn total_cmp_opt(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Some(a), Some(b)) => a.total_cmp(b),
+            // NULL sorts after any value (ASC NULLS LAST, DESC NULLS FIRST)
+            (a, b) => a.is_none().cmp(&b.is_none()),
+        }
+    }
+}
+
+fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let a = ((lat2 - lat1).to_radians() / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * ((lon2 - lon1).to_radians() / 2.0).sin().powi(2);
+    12742.0 * a.sqrt().asin()
+}
+
+/// `a <=.3 b`: both rounded to 3 digits (DECIMAL(38, 3), half away from zero)
+fn le_3(a: f64, b: f64) -> bool {
+    (a * 1000.0).round() <= (b * 1000.0).round()
+}
+
+/// Minutes before closing when open now: today's span, or yesterday's span past midnight
+fn minutes_to_close(ctx: &Context, s: &Store) -> Option<i64> {
+    let (opens, closes, closed) = (s.opens_min?, s.closes_min?, s.closed_dow?);
+    let m = ctx.minute;
+    if closed != ctx.dow && m >= opens && m < closes {
+        Some(closes - m)
+    } else if closed != ctx.prev_dow && closes > 1440 && m < closes - 1440 {
+        Some(closes - 1440 - m)
+    } else {
+        None
+    }
+}
+
+/// Stages 2-3 for one eligible store: the model inputs and what the score needs
+struct Candidate {
+    id: i64,
+    cuisine: Option<String>,
+    chain_id: Option<i64>,
+    eta_minutes: Option<i64>,
+    avg_amount_30d: Option<f64>,
+    price_level: Option<i64>,
+    inputs: Value,
+}
+
+fn candidate(ctx: &Context, req: &FeedRequest, id: i64, s: &Store, a: Option<&Activity>) -> Option<Candidate> {
+    let distance_km = haversine_km(req.lat, req.lon, s.lat?, s.lon?);
+    let to_close = minutes_to_close(ctx, s)?;
+    if s.is_paused? || !le_3(distance_km, s.delivery_radius_km?) || to_close < 20 {
+        return None;
+    }
+    let eta_minutes = s.prep_minutes.map(|prep| prep + 5 + (4.0 * distance_km).ceil() as i64);
+    let cuisine_orders = s.cuisine.as_ref().and_then(|c| ctx.cuisine_orders.get(c)).copied().unwrap_or(0);
+    let inputs = json!({
+        "hour": ctx.hour,
+        "dow": ctx.dow,
+        "is_weekend": ctx.is_weekend,
+        "user_orders": ctx.user_orders,
+        "price_level": s.price_level,
+        "rating": s.rating,
+        "prep_minutes": s.prep_minutes,
+        "is_chain": i64::from(s.chain_id.is_some()),
+        "distance_km": distance_km,
+        "eta_minutes": eta_minutes,
+        "minutes_to_close": to_close,
+        "orders_7d": a.and_then(|a| a.orders_7d).unwrap_or(0),
+        "orders_30d": a.and_then(|a| a.orders_30d).unwrap_or(0),
+        "avg_amount_30d": a.and_then(|a| a.avg_amount_30d),
+        "distinct_users_30d": a.and_then(|a| a.distinct_users_30d).unwrap_or(0),
+        "cuisine_share": cuisine_orders as f64 / ctx.user_orders.max(1) as f64,
+        "times_ordered_here": ctx.store_orders.get(&id).copied().unwrap_or(0),
+        "price_gap": s.price_level.zip(ctx.avg_price_level).map(|(p, avg)| p as f64 - avg),
+    });
+    Some(Candidate {
+        id,
+        cuisine: s.cuisine.clone(),
+        chain_id: s.chain_id,
+        eta_minutes,
+        avg_amount_30d: a.and_then(|a| a.avg_amount_30d),
+        price_level: s.price_level,
+        inputs,
+    })
+}
+
+/// Stage 5: expected value of an order from this store
+fn expected_value(c: &Candidate) -> Option<f64> {
+    let basket = c.avg_amount_30d.or(c.price_level.map(|p| 9.0 * p as f64))?;
+    let commission = if c.chain_id.is_none() { 0.25 } else { 0.15 };
+    let late = (c.eta_minutes? - 30).max(0) as f64;
+    Some(basket * commission / (1.0 + late / 60.0))
+}
+
+#[derive(Deserialize)]
+struct Predictions {
+    predictions: Vec<f64>,
+}
+
+async fn feed_one(
+    http: &reqwest::Client,
+    model_url: &str,
+    req: &FeedRequest,
+    requests: &RequestData,
+    data: &StoreData,
+) -> Value {
+    let ts = parse_ts(&req.ts);
+    let ctx = context(&ts, requests.history.get(&req.user_id));
+    // Stage 1: the cells' store ids, concatenated
+    let candidate_ids: Vec<i64> = neighbour_cells(req.lat, req.lon)
+        .iter()
+        .filter_map(|cell| requests.cells.get(cell))
+        .flatten()
+        .copied()
+        .collect();
+    // Stages 2-3
+    let eligible: Vec<Candidate> = candidate_ids
+        .iter()
+        .filter_map(|id| candidate(&ctx, req, *id, data.stores.get(id)?, data.activity.get(id)))
+        .collect();
+    // Stage 4: one model call for all eligible stores
+    let p_order: Vec<f64> = if eligible.is_empty() {
+        Vec::new()
+    } else {
+        let instances: Vec<&Value> = eligible.iter().map(|c| &c.inputs).collect();
+        http.post(model_url)
+            .json(&json!({ "instances": instances }))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .expect("model call")
+            .json::<Predictions>()
+            .await
+            .expect("predictions")
+            .predictions
+    };
+    // Stages 5-6: score, the 50 best (ties: id, cuisine, eta, p_order as TOP_50's ORDER BY)
+    let mut scored: Vec<(&Candidate, f64, Option<f64>)> = eligible
+        .iter()
+        .zip(p_order)
+        .map(|(c, p)| (c, p, expected_value(c).map(|v| p * v)))
+        .collect();
+    scored.sort_by(|a, b| {
+        // ORDER BY score DESC: NULLs first, as in DataFusion (serving)
+        b.2.total_cmp_opt(&a.2)
+            .then(a.0.id.cmp(&b.0.id))
+            .then(a.0.cuisine.cmp(&b.0.cuisine))
+            .then(a.0.eta_minutes.cmp(&b.0.eta_minutes))
+            .then(a.1.total_cmp(&b.1))
+    });
+    scored.truncate(FEED_SIZE);
+    let stores: Vec<Value> = scored
+        .iter()
+        .map(|(c, p, score)| {
+            json!({ "id": c.id, "cuisine": c.cuisine, "eta_minutes": c.eta_minutes, "p_order": p, "score": score })
+        })
+        .collect();
+    json!({
+        "stores": stores,
+        "candidates": candidate_ids.len(),
+        "eligible": eligible.len(),
+        "user_orders": ctx.user_orders,
+    })
+}
+
+// ------------------------------------------------------------------------------------ service
+
+struct App {
+    storage: Storage,
+    http: reqwest::Client,
+    model_url: String,
+}
+
+#[derive(Deserialize)]
+struct FeedBody {
+    requests: Vec<FeedRequest>,
+}
+
+fn sorted_unique(values: impl Iterator<Item = i64>) -> Vec<i64> {
+    let mut values: Vec<i64> = values.collect();
+    values.sort_unstable();
+    values.dedup();
+    values
+}
+
+async fn feed(State(app): State<Arc<App>>, Json(body): Json<FeedBody>) -> Json<Value> {
+    let user_ids = sorted_unique(body.requests.iter().map(|r| r.user_id));
+    let cell_ids = sorted_unique(body.requests.iter().flat_map(|r| neighbour_cells(r.lat, r.lon)));
+    let requests = app.storage.fetch_requests(&user_ids, &cell_ids).await;
+    let store_ids = sorted_unique(requests.cells.values().flatten().copied());
+    let stores = app.storage.fetch_stores(&store_ids).await;
+    let feeds = futures::future::join_all(
+        body.requests.iter().map(|r| feed_one(&app.http, &app.model_url, r, &requests, &stores)),
+    )
+    .await;
+    let rows: Vec<Value> = body
+        .requests
+        .iter()
+        .zip(feeds)
+        .map(|(r, features)| {
+            let mut row = serde_json::to_value(r).unwrap();
+            row["features"] = features;
+            row
+        })
+        .collect();
+    Json(json!({ "rows": rows }))
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str, default: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1).cloned())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let dsn = std::env::var("LOADTEST_PG_DSN").unwrap_or_else(|_| PG_DEFAULT.to_string());
+    let storage = match arg("--storage", "sources").as_str() {
+        "memory" => Storage::memory(&dsn).await,
+        "sources" => Storage::sources(&dsn).await,
+        other => panic!("--storage must be sources or memory, got {other}"),
+    };
+    let app = App {
+        storage,
+        http: reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .pool_max_idle_per_host(64)
+            .build()
+            .expect("http client"),
+        model_url: std::env::var("LOADTEST_MODEL_URL").unwrap_or_else(|_| MODEL_DEFAULT.to_string()),
+    };
+    let port = arg("--port", "19231");
+    let router = Router::new().route("/feed", post(feed)).with_state(Arc::new(app));
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    println!("listening on {port}");
+    axum::serve(listener, router).await.unwrap();
+}

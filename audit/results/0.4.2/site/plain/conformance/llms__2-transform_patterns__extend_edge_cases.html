@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extend edge cases (llms/2-transform_patterns/extend_edge_cases.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Transform patterns · <code>llms/2-transform_patterns/extend_edge_cases.slt</code></p><h1>Extend edge cases</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/extend_edge_cases.md">https://docs.featuremesh.com/llms/extend_edge_cases.md</a>. 1 snippets.</p><ul><li><a href="#help_extend_expression_in_with">help_extend_expression_in_with</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_extend_expression_in_with"><h2>help_extend_expression_in_with</h2>
+<p class=muted>Id <code>llms/2-transform_patterns/extend_edge_cases.slt#001.help_extend_expression_in_with</code>; tags: extend_edge_cases, extend_expressions</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    customer_source := EXTERNAL_COLUMNS(
+        customer_id BIGINT#customers BIND TO customer_id,
+        order_ids ARRAY(BIGINT#orders)
+        FROM SQL(
+            SELECT * FROM (VALUES
+                (1, ARRAY[10, 13]),
+                (2, ARRAY[11, 14, 15]),
+                (3, ARRAY[12])
+            ) AS t(customer_id, order_ids)
+        )
+    ),
+    order_source := EXTERNAL_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        category VARCHAR
+        FROM SQL(
+            SELECT * FROM (VALUES
+                (10, &#x27;SALAD&#x27;),
+                (11, &#x27;POKE&#x27;),
+                (12, &#x27;PIZZA&#x27;),
+                (13, &#x27;PIZZA&#x27;),
+                (14, &#x27;BURGER&#x27;),
+                (15, &#x27;SUSHI&#x27;)
+            ) AS t(order_id, category)
+        )
+    ),
+    order_ids_details := EXTEND(
+        ZIP(customer_source[order_ids] AS order_id)
+        WITH order_source[category] IN (&#x27;SALAD&#x27;, &#x27;POKE&#x27;, &#x27;SUSHI&#x27;) AS is_healthy
+        VIA order_id BIND TO order_id
+    )
+RETURN
+    customer_id,
+    order_ids_details
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>ORDER_IDS_DETAILS <span class=muted>Q</span></th></tr><tr><td>1</td><td>[{order_id: 10, is_healthy: true}, {order_id: 13, is_healthy: false}]</td></tr><tr><td>2</td><td>[{order_id: 11, is_healthy: true}, {order_id: 14, is_healthy: false}, {order_id: 15, is_healthy: true}]</td></tr><tr><td>3</td><td>[{order_id: 12, is_healthy: false}]</td></tr><tr><td>==== mysql</td></tr><tr><td>ERROR UE/ARRAY-TYPE-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+      _source_2.CATEGORY AS &quot;CATEGORY&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (10, &#x27;SALAD&#x27;),
+        (11, &#x27;POKE&#x27;),
+        (12, &#x27;PIZZA&#x27;),
+        (13, &#x27;PIZZA&#x27;),
+        (14, &#x27;BURGER&#x27;),
+        (15, &#x27;SUSHI&#x27;)) AS t_2(order_id, category)
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_ids&quot; AS &quot;final_row__order_ids&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      _source_1.ORDER_IDS AS &quot;ORDER_IDS&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (1, [10, 13]),
+        (2, [11, 14, 15]),
+        (3, [12])) AS t_1(customer_id, order_ids)
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_236vpxtq__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_2zj1tj__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          ARRAY_LENGTH(CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS BIGINT[]))
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS BIGINT[]), _fm_i)
+        )
+      ) AS STRUCT(&quot;order_id&quot; BIGINT)[])
+    END AS &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+    CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_236vpxtq__w3
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2ZJ1TJ&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_146EBA03,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;
+  FROM step_unnamed_feature_2zj1tj__w0
+), source_external_with_bindings_54qxuzea__w2 AS (
+  SELECT
+    &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;final_row__category&quot; AS &quot;UNNAMED_FEATURE_2QPU2N&quot;, /*  */
+    &quot;source_SQL_OVERWRITE&quot;.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      t2.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+      t2.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+      t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      t2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+    FROM (
+      SELECT
+        UNIQUE_ID_146EBA03,
+        ordinality_num AS ORDINALITY_NUMBER_146EBA03,
+        &quot;CUSTOMER_ID&quot;,
+        LIST_EXTRACT(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;, ordinality_num).&quot;order_id&quot; AS &quot;ORDER_ID&quot;
+      FROM (
+        SELECT
+          *,
+          UNNEST(GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;), 0))) AS ordinality_num
+        FROM base2__w5
+      ) AS base2__w5
+    ) AS t2
+  ) AS &quot;source_SQL_OVERWRITE&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS &quot;source_ORDER_SOURCE_QUERY&quot;
+    ON &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot;
+), step_customer_id__w2 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_146EBA03&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    CAST(&quot;UNIQUE_ID_146EBA03&quot; AS BIGINT) AS &quot;UNIQUE_ID_146EBA03&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2QPU2N&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_2QPU2N&quot;
+  FROM source_external_with_bindings_54qxuzea__w2
+), step_unnamed_feature_agd4p5__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2QPU2N&quot; IN (&#x27;SALAD&#x27;, &#x27;POKE&#x27;, &#x27;SUSHI&#x27;) AS &quot;UNNAMED_FEATURE_AGD4P5&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;UNIQUE_ID_146EBA03&quot;
+  FROM step_customer_id__w2
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_AGD4P5&quot; AS &quot;UNNAMED_FEATURE_AGD4P5&quot;
+  FROM step_unnamed_feature_agd4p5__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot;,
+    ANY_VALUE(&quot;CUSTOMER_ID&quot;) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_146EBA03&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(LIST_TRANSFORM(
+          LIST_SORT(
+            ARRAY_AGG(
+              {&#x27;k0&#x27;: &quot;ORDINALITY_NUMBER_146EBA03&quot;, &#x27;v&#x27;: ROW(&quot;ORDER_ID&quot;, &quot;UNNAMED_FEATURE_AGD4P5&quot;)}
+            ) FILTER(WHERE
+              &quot;ORDINALITY_NUMBER_146EBA03&quot; &gt; 0)
+          ),
+          LAMBDA _fm_e : _fm_e.v
+        ) AS STRUCT(&quot;order_id&quot; BIGINT, &quot;feature_or_field_2jtxvgwg&quot; BOOLEAN)[]),
+        CAST([] AS STRUCT(&quot;order_id&quot; BIGINT, &quot;feature_or_field_2jtxvgwg&quot; BOOLEAN)[])
+      )
+    END AS &quot;EXTEND_3SKQ99G8&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_146EBA03&quot;
+), step_order_ids_details__w0 AS (
+  SELECT
+    CAST(LIST_TRANSFORM(
+      &quot;EXTEND_3SKQ99G8&quot;,
+      LAMBDA _fm_x : ROW(_fm_x.&quot;order_id&quot;, _fm_x.&quot;feature_or_field_2jtxvgwg&quot;)
+    ) AS STRUCT(&quot;order_id&quot; BIGINT, &quot;is_healthy&quot; BOOLEAN)[]) AS &quot;ORDER_IDS_DETAILS&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;ORDER_IDS_DETAILS&quot; AS &quot;ORDER_IDS_DETAILS&quot;
+FROM step_order_ids_details__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;CATEGORY&quot; AS &quot;final_row__category&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+      _source_2.CATEGORY AS &quot;CATEGORY&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (10, &#x27;SALAD&#x27;),
+        (11, &#x27;POKE&#x27;),
+        (12, &#x27;PIZZA&#x27;),
+        (13, &#x27;PIZZA&#x27;),
+        (14, &#x27;BURGER&#x27;),
+        (15, &#x27;SUSHI&#x27;)) AS t_3(order_id, category)
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;ORDER_IDS&quot; AS &quot;final_row__order_ids&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      _source_1.ORDER_IDS AS &quot;ORDER_IDS&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (1, ARRAY[10, 13]),
+        (2, ARRAY[11, 14, 15]),
+        (3, ARRAY[12])) AS t_2(customer_id, order_ids)
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_236vpxtq__w3 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_customer_id__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS BIGINT[]) AS &quot;UNNAMED_FEATURE_21WS66&quot;
+  FROM keys_unnamed_236vpxtq__w3
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), step_unnamed_feature_2zj1tj__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_21WS66&quot; IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, (
+          &quot;UNNAMED_FEATURE_21WS66&quot;
+        )[i])
+      FROM GENERATE_SERIES(1, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_21WS66&quot;, 1), 0)) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM step_customer_id__w0
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2ZJ1TJ&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_146EBA03,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;
+  FROM step_unnamed_feature_2zj1tj__w0
+), source_external_with_bindings_54qxuzea__w2 AS (
+  SELECT
+    &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;final_row__category&quot; AS &quot;UNNAMED_FEATURE_2QPU2N&quot;, /*  */
+    &quot;source_SQL_OVERWRITE&quot;.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      t2.&quot;unique_id_146eba03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+      t2.&quot;ordinality_number_146eba03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+      t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      t2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+    FROM (
+      SELECT
+        UNIQUE_ID_146EBA03,
+        ordinality_num AS ORDINALITY_NUMBER_146EBA03,
+        &quot;CUSTOMER_ID&quot;,
+        CAST((
+          &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;
+        )[ordinality_num] -&gt;&gt; &#x27;order_id&#x27; AS BIGINT) AS &quot;ORDER_ID&quot;
+      FROM base2__w5
+      LEFT JOIN GENERATE_SERIES(0, COALESCE(ARRAY_LENGTH(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;, 1), 0)) AS t(ordinality_num)
+        ON TRUE
+    ) AS t2
+  ) AS &quot;source_SQL_OVERWRITE&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS &quot;source_ORDER_SOURCE_QUERY&quot;
+    ON &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot;
+), step_customer_id__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_146EBA03&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    CAST(&quot;UNIQUE_ID_146EBA03&quot; AS BIGINT) AS &quot;UNIQUE_ID_146EBA03&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2QPU2N&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2QPU2N&quot;
+  FROM source_external_with_bindings_54qxuzea__w2
+), step_unnamed_feature_agd4p5__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2QPU2N&quot; IN (&#x27;SALAD&#x27;, &#x27;POKE&#x27;, &#x27;SUSHI&#x27;) AS &quot;UNNAMED_FEATURE_AGD4P5&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;UNIQUE_ID_146EBA03&quot;
+  FROM step_customer_id__w2
+), CTE_3_base_other_key__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_AGD4P5&quot; AS &quot;UNNAMED_FEATURE_AGD4P5&quot;
+  FROM step_unnamed_feature_agd4p5__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot;,
+    MIN(&quot;CUSTOMER_ID&quot;) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_146EBA03&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(ARRAY_AGG(
+          JSONB_BUILD_OBJECT(&#x27;order_id&#x27;, &quot;ORDER_ID&quot;, &#x27;feature_or_field_2jtxvgwg&#x27;, &quot;UNNAMED_FEATURE_AGD4P5&quot;) ORDER BY &quot;ORDINALITY_NUMBER_146EBA03&quot;
+        ) FILTER(WHERE
+          &quot;ORDINALITY_NUMBER_146EBA03&quot; &gt; 0) AS JSONB[]),
+        CAST(ARRAY[] AS JSONB[])
+      )
+    END AS &quot;EXTEND_3SKQ99G8&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_146EBA03&quot;
+), step_order_ids_details__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CASE
+      WHEN &quot;EXTEND_3SKQ99G8&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;order_id&#x27; AS BIGINT),
+          &#x27;is_healthy&#x27;,
+          CAST(_fm_x -&gt;&gt; &#x27;feature_or_field_2jtxvgwg&#x27; AS BOOLEAN)
+        )
+      FROM UNNEST(&quot;EXTEND_3SKQ99G8&quot;) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+      ORDER BY
+        _fm_o)
+    END AS JSONB[]) AS &quot;ORDER_IDS_DETAILS&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  CASE
+    WHEN &quot;ORDER_IDS_DETAILS&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;order_id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;order_id&#x27;),
+          &#x27;is_healthy&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;is_healthy&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;ORDER_IDS_DETAILS&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;ORDER_IDS_DETAILS&quot;
+FROM step_order_ids_details__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.ORDER_ID AS BIGINT) AS &quot;ORDER_ID&quot;,
+      _source_2.CATEGORY AS &quot;CATEGORY&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (10, &#x27;SALAD&#x27;),
+        (11, &#x27;POKE&#x27;),
+        (12, &#x27;PIZZA&#x27;),
+        (13, &#x27;PIZZA&#x27;),
+        (14, &#x27;BURGER&#x27;),
+        (15, &#x27;SUSHI&#x27;)) AS t_2(order_id, category)
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;order_ids&quot; AS &quot;final_row__order_ids&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.CUSTOMER_ID AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      _source_1.ORDER_IDS AS &quot;ORDER_IDS&quot;
+    FROM (
+      SELECT
+        *
+      FROM (VALUES
+        (1, ARRAY[10, 13]),
+        (2, ARRAY[11, 14, 15]),
+        (3, ARRAY[12])) AS t_1(customer_id, order_ids)
+    ) AS _source_1
+  ) AS _wrapped_1
+), keys_unnamed_236vpxtq__w3 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), step_unnamed_feature_2zj1tj__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS ARRAY(BIGINT)) IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        CARDINALITY(CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS ARRAY(BIGINT))) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            CARDINALITY(CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS ARRAY(BIGINT)))
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(
+              CAST(&quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row__order_ids&quot; AS ARRAY(BIGINT)),
+              _fm_i
+            )
+          )
+        )
+      ) AS ARRAY(ROW(order_id BIGINT)))
+    END AS &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+    CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM keys_unnamed_236vpxtq__w3
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(keys_unnamed_236vpxtq__w3.&quot;CUSTOMER_ID&quot; AS BIGINT)
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2ZJ1TJ&quot; IS NULL THEN -1 ELSE 1 END * ROW_NUMBER() OVER () AS UNIQUE_ID_146EBA03,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;
+  FROM step_unnamed_feature_2zj1tj__w0
+), source_external_with_bindings_54qxuzea__w2 AS (
+  SELECT
+    &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;final_row__category&quot; AS &quot;UNNAMED_FEATURE_2QPU2N&quot;, /*  */
+    &quot;source_SQL_OVERWRITE&quot;.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      t2.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+      t2.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+      t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      t2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+    FROM (
+      SELECT
+        UNIQUE_ID_146EBA03,
+        ordinality_num AS ORDINALITY_NUMBER_146EBA03,
+        &quot;CUSTOMER_ID&quot;,
+        IF(ordinality_num &gt; 0, ELEMENT_AT(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;, ordinality_num), NULL).&quot;order_id&quot; AS &quot;ORDER_ID&quot;
+      FROM base2__w5
+      LEFT JOIN UNNEST(SEQUENCE(0, COALESCE(CARDINALITY(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;), 0))) AS t(ordinality_num)
+        ON TRUE
+    ) AS t2
+  ) AS &quot;source_SQL_OVERWRITE&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS &quot;source_ORDER_SOURCE_QUERY&quot;
+    ON &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot;
+), step_customer_id__w2 AS (
+  SELECT
+    CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+    CAST(&quot;ORDINALITY_NUMBER_146EBA03&quot; AS BIGINT) AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    CAST(&quot;UNIQUE_ID_146EBA03&quot; AS BIGINT) AS &quot;UNIQUE_ID_146EBA03&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2QPU2N&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_2QPU2N&quot;
+  FROM source_external_with_bindings_54qxuzea__w2
+), step_unnamed_feature_agd4p5__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2QPU2N&quot; IN (&#x27;SALAD&#x27;, &#x27;POKE&#x27;, &#x27;SUSHI&#x27;) AS &quot;UNNAMED_FEATURE_AGD4P5&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;UNIQUE_ID_146EBA03&quot;
+  FROM step_customer_id__w2
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_AGD4P5&quot; AS &quot;UNNAMED_FEATURE_AGD4P5&quot;
+  FROM step_unnamed_feature_agd4p5__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot;,
+    ARBITRARY(&quot;CUSTOMER_ID&quot;) AS &quot;CUSTOMER_ID&quot;,
+    IF(
+      &quot;UNIQUE_ID_146EBA03&quot; &lt; 0,
+      NULL,
+      COALESCE(
+        CAST(ARRAY_AGG(ROW(&quot;ORDER_ID&quot;, &quot;UNNAMED_FEATURE_AGD4P5&quot;) ORDER BY &quot;ORDINALITY_NUMBER_146EBA03&quot;) FILTER(WHERE
+          &quot;ORDINALITY_NUMBER_146EBA03&quot; &gt; 0) AS ARRAY(ROW(order_id BIGINT, feature_or_field_2jtxvgwg BOOLEAN))),
+        CAST(ARRAY[] AS ARRAY(ROW(order_id BIGINT, feature_or_field_2jtxvgwg BOOLEAN)))
+      )
+    ) AS &quot;EXTEND_3SKQ99G8&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_146EBA03&quot;
+), step_order_ids_details__w0 AS (
+  SELECT
+    CAST(TRANSFORM(
+      &quot;EXTEND_3SKQ99G8&quot;,
+      _fm_x -&gt; ROW(_fm_x.&quot;order_id&quot;, _fm_x.&quot;feature_or_field_2jtxvgwg&quot;)
+    ) AS ARRAY(ROW(order_id BIGINT, is_healthy BOOLEAN))) AS &quot;ORDER_IDS_DETAILS&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;ORDER_IDS_DETAILS&quot; AS &quot;ORDER_IDS_DETAILS&quot;
+FROM step_order_ids_details__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CATEGORY&quot;) AS &quot;final_row__category&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.order_id AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      _source_2.category AS &quot;CATEGORY&quot;
+    FROM (
+      SELECT
+        *
+      FROM (
+        SELECT
+          10 AS order_id,
+          &#x27;SALAD&#x27; AS category
+        UNION ALL
+        SELECT
+          11,
+          &#x27;POKE&#x27;
+        UNION ALL
+        SELECT
+          12,
+          &#x27;PIZZA&#x27;
+        UNION ALL
+        SELECT
+          13,
+          &#x27;PIZZA&#x27;
+        UNION ALL
+        SELECT
+          14,
+          &#x27;BURGER&#x27;
+        UNION ALL
+        SELECT
+          15,
+          &#x27;SUSHI&#x27;
+      ) AS t_3
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;ORDER_IDS&quot;)
+          THEN CAST(NULL, &#x27;Variant(Array(Nullable(Int64)))&#x27;)
+          ELSE CAST(CAST(&quot;ORDER_IDS&quot;, &#x27;Array(Nullable(Int64))&#x27;), &#x27;Variant(Array(Nullable(Int64)))&#x27;)
+        END
+      ),
+      &#x27;Nullable(Tuple(`order_ids` Variant(Array(Nullable(Int64)))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.customer_id AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      _source_1.order_ids AS &quot;ORDER_IDS&quot;
+    FROM (
+      SELECT
+        *
+      FROM (
+        SELECT
+          1 AS customer_id,
+          [10, 13] AS order_ids
+        UNION ALL
+        SELECT
+          2,
+          [11, 14, 15]
+        UNION ALL
+        SELECT
+          3,
+          [12]
+      ) AS t_2
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_unnamed_feature_2zj1tj__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST((
+            CAST(
+              &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row&quot;,
+              &#x27;Nullable(Tuple(`order_ids` Variant(Array(Nullable(Int64)))))&#x27;
+            )
+          ).&quot;order_ids&quot; AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            LENGTH(
+              CAST((
+                CAST(
+                  &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;final_row&quot;,
+                  &#x27;Nullable(Tuple(`order_ids` Variant(Array(Nullable(Int64)))))&#x27;
+                )
+              ).&quot;order_ids&quot; AS Array(Nullable(Int64)))
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(Nullable(Tuple(Nullable(Int64))))) AS Array(Nullable(Tuple(order_id Nullable(Int64))))) AS &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t_1
+  LEFT JOIN &quot;_fm_isolated_CUSTOMER_SOURCE_QUERY__w1&quot; AS &quot;source_CUSTOMER_SOURCE_QUERY&quot;
+    ON &quot;source_CUSTOMER_SOURCE_QUERY&quot;.&quot;CUSTOMER_ID&quot; = CAST(t_1.&quot;CUSTOMER_ID&quot; AS Nullable(Int64))
+), base2__w5 AS (
+  SELECT
+    CASE WHEN &quot;UNNAMED_FEATURE_2ZJ1TJ&quot; IS NULL THEN -1 ELSE 1 END * CAST(ROW_NUMBER() OVER () AS Nullable(Int64)) AS UNIQUE_ID_146EBA03,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;
+  FROM step_unnamed_feature_2zj1tj__w0
+), source_external_with_bindings_54qxuzea__w2 AS (
+  SELECT
+    &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;final_row__category&quot; AS &quot;UNNAMED_FEATURE_2QPU2N&quot;, /*  */
+    &quot;source_SQL_OVERWRITE&quot;.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      t2.&quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+      t2.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+      t2.&quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+      t2.&quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;
+    FROM (
+      SELECT
+        UNIQUE_ID_146EBA03,
+        ordinality_num AS ORDINALITY_NUMBER_146EBA03,
+        &quot;CUSTOMER_ID&quot;,
+        CASE
+          WHEN isNull(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;)
+          THEN NULL
+          ELSE arrayElementOrNull(
+            CAST(
+              &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            ),
+            ordinality_num
+          )
+        END.&quot;order_id&quot; AS &quot;ORDER_ID&quot;
+      FROM base2__w5
+      LEFT ARRAY JOIN range(
+        0,
+        COALESCE(
+          LENGTH(
+            CAST(
+              &quot;UNNAMED_FEATURE_2ZJ1TJ&quot;,
+              replaceRegexpOne(toTypeName(&quot;UNNAMED_FEATURE_2ZJ1TJ&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+            )
+          ),
+          0
+        ) + 1
+      ) AS ordinality_num
+    ) AS t2
+  ) AS &quot;source_SQL_OVERWRITE&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_SOURCE_QUERY__w4&quot; AS &quot;source_ORDER_SOURCE_QUERY&quot;
+    ON &quot;source_ORDER_SOURCE_QUERY&quot;.&quot;ORDER_ID&quot; = &quot;source_SQL_OVERWRITE&quot;.&quot;ORDER_ID&quot;
+), step_customer_id__w2 AS (
+  SELECT
+    CAST(source_external_with_bindings_54qxuzea__w2.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CAST(source_external_with_bindings_54qxuzea__w2.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+    CAST(source_external_with_bindings_54qxuzea__w2.&quot;ORDINALITY_NUMBER_146EBA03&quot; AS Nullable(Int64)) AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    CAST(source_external_with_bindings_54qxuzea__w2.&quot;UNIQUE_ID_146EBA03&quot; AS Nullable(Int64)) AS &quot;UNIQUE_ID_146EBA03&quot;,
+    CAST(source_external_with_bindings_54qxuzea__w2.&quot;UNNAMED_FEATURE_2QPU2N&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_2QPU2N&quot;
+  FROM source_external_with_bindings_54qxuzea__w2
+), step_unnamed_feature_agd4p5__w2 AS (
+  SELECT
+    CAST((
+      &quot;UNNAMED_FEATURE_2QPU2N&quot; = &#x27;SALAD&#x27; OR &quot;UNNAMED_FEATURE_2QPU2N&quot; = &#x27;POKE&#x27;
+    )
+    OR &quot;UNNAMED_FEATURE_2QPU2N&quot; = &#x27;SUSHI&#x27; AS Nullable(Bool)) AS &quot;UNNAMED_FEATURE_AGD4P5&quot;,
+    &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;UNIQUE_ID_146EBA03&quot;
+  FROM step_customer_id__w2
+), CTE_3_base_other_key__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot; AS &quot;UNIQUE_ID_146EBA03&quot;,
+    &quot;ORDINALITY_NUMBER_146EBA03&quot; AS &quot;ORDINALITY_NUMBER_146EBA03&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+    &quot;ORDER_ID&quot; AS &quot;ORDER_ID&quot;,
+    &quot;UNNAMED_FEATURE_AGD4P5&quot; AS &quot;UNNAMED_FEATURE_AGD4P5&quot;
+  FROM step_unnamed_feature_agd4p5__w2
+), CTE_3__w0 AS (
+  SELECT
+    &quot;UNIQUE_ID_146EBA03&quot;,
+    any(CTE_3_base_other_key__w0.&quot;CUSTOMER_ID&quot;) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN &quot;UNIQUE_ID_146EBA03&quot; &lt; 0
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(arrayMap(
+          _fm_p -&gt; tupleElement(_fm_p, 1),
+          arraySort(
+            _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+            groupArrayIf(
+              tuple(
+                tuple(&quot;ORDER_ID&quot;, &quot;UNNAMED_FEATURE_AGD4P5&quot;),
+                isNull(&quot;ORDINALITY_NUMBER_146EBA03&quot;),
+                &quot;ORDINALITY_NUMBER_146EBA03&quot;
+              ),
+              &quot;ORDINALITY_NUMBER_146EBA03&quot; &gt; 0
+            )
+          )
+        ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Bool))))) AS Array(
+          Nullable(Tuple(order_id Nullable(Int64), feature_or_field_2jtxvgwg Nullable(Bool)))
+        )),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Bool))))) AS Array(
+          Nullable(Tuple(order_id Nullable(Int64), feature_or_field_2jtxvgwg Nullable(Bool)))
+        ))
+      )
+    END AS &quot;EXTEND_3SKQ99G8&quot;
+  FROM CTE_3_base_other_key__w0
+  GROUP BY
+    &quot;UNIQUE_ID_146EBA03&quot;
+), step_order_ids_details__w0 AS (
+  SELECT
+    CASE
+      WHEN isNull(&quot;EXTEND_3SKQ99G8&quot;)
+      THEN NULL
+      ELSE CAST(CAST(arrayMap(
+        _fm_x -&gt; CAST(
+          tuple(_fm_x.&quot;order_id&quot;, _fm_x.&quot;feature_or_field_2jtxvgwg&quot;),
+          concat(
+            &#x27;Tuple(&#x27;,
+            &#x27;`order_id` &#x27;,
+            toTypeName(_fm_x.&quot;order_id&quot;),
+            &#x27;, `feature_or_field_2jtxvgwg` &#x27;,
+            toTypeName(_fm_x.&quot;feature_or_field_2jtxvgwg&quot;),
+            &#x27;)&#x27;
+          )
+        ),
+        CAST(
+          &quot;EXTEND_3SKQ99G8&quot;,
+          replaceRegexpOne(toTypeName(&quot;EXTEND_3SKQ99G8&quot;), &#x27;^Variant\\((.*)\\)$&#x27;, &#x27;\\1&#x27;)
+        )
+      ) AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Bool))))) AS Array(Nullable(Tuple(order_id Nullable(Int64), is_healthy Nullable(Bool)))))
+    END AS &quot;ORDER_IDS_DETAILS&quot;,
+    &quot;CUSTOMER_ID&quot;
+  FROM CTE_3__w0
+)
+SELECT
+  &quot;CUSTOMER_ID&quot; AS &quot;CUSTOMER_ID&quot;,
+  &quot;ORDER_IDS_DETAILS&quot; AS &quot;ORDER_IDS_DETAILS&quot;
+FROM step_order_ids_details__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_order_source_query__w4&quot; as (
+  select
+    *,
+    &quot;category&quot; as &quot;final_row__category&quot;
+  from (
+    select
+      cast(_source_1.order_id as bigint) as &quot;order_id&quot;,
+      _source_1.category as &quot;category&quot;
+    from (
+      select
+        *
+      from (values
+        (10, &#x27;SALAD&#x27;),
+        (11, &#x27;POKE&#x27;),
+        (12, &#x27;PIZZA&#x27;),
+        (13, &#x27;PIZZA&#x27;),
+        (14, &#x27;BURGER&#x27;),
+        (15, &#x27;SUSHI&#x27;)) as t_2(order_id, category)
+    ) as _source_1
+  ) as _wrapped_1
+), &quot;_fm_isolated_customer_source_query__w1&quot; as (
+  select
+    *,
+    &quot;order_ids&quot; as &quot;final_row__order_ids&quot;
+  from (
+    select
+      cast(_source_2.customer_id as bigint) as &quot;customer_id&quot;,
+      _source_2.order_ids as &quot;order_ids&quot;
+    from (
+      select
+        *
+      from (values
+        (1, make_array(10, 13)),
+        (2, make_array(11, 14, 15)),
+        (3, make_array(12))) as t_3(customer_id, order_ids)
+    ) as _source_2
+  ) as _wrapped_2
+), keys_unnamed_236vpxtq__w3 as (
+  select
+    &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;customer_id&quot;
+  ) as t_1
+), step_customer_id__w3 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from keys_unnamed_236vpxtq__w3
+), source_external_with_bindings_mbjcx8j9__w0 as (
+  select
+    &quot;source_unnamed_236vpxtq&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;, /*  */
+    &quot;source_customer_source_query&quot;.&quot;final_row__order_ids&quot; as &quot;unnamed_feature_21ws66&quot;
+  from (
+    select
+      &quot;customer_id&quot; as &quot;customer_id&quot;
+    from step_customer_id__w3
+  ) as &quot;source_unnamed_236vpxtq&quot;
+  left join &quot;_fm_isolated_customer_source_query__w1&quot; as &quot;source_customer_source_query&quot;
+    on &quot;source_customer_source_query&quot;.&quot;customer_id&quot; = &quot;source_unnamed_236vpxtq&quot;.&quot;customer_id&quot;
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;unnamed_feature_21ws66&quot; as array&lt;bigint&gt;) as &quot;unnamed_feature_21ws66&quot;
+  from source_external_with_bindings_mbjcx8j9__w0
+), step_unnamed_feature_2zj1tj__w0 as (
+  select
+    zip_merge(array_to_structs(&quot;unnamed_feature_21ws66&quot;, &#x27;order_id&#x27;)) as &quot;unnamed_feature_2zj1tj&quot;,
+    &quot;customer_id&quot;
+  from step_customer_id__w0
+), base2__w5 as (
+  select
+    case when &quot;unnamed_feature_2zj1tj&quot; is null then -1 else 1 end * row_number() over () as unique_id_146eba03,
+    &quot;customer_id&quot;,
+    &quot;unnamed_feature_2zj1tj&quot;
+  from step_unnamed_feature_2zj1tj__w0
+), source_external_with_bindings_54qxuzea__w2 as (
+  select
+    &quot;source_order_source_query&quot;.&quot;final_row__category&quot; as &quot;unnamed_feature_2qpu2n&quot;, /*  */
+    &quot;source_sql_overwrite&quot;.&quot;unique_id_146eba03&quot; as &quot;unique_id_146eba03&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;ordinality_number_146eba03&quot; as &quot;ordinality_number_146eba03&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;source_sql_overwrite&quot;.&quot;order_id&quot; as &quot;order_id&quot;
+  from (
+    select
+      t2.&quot;unique_id_146eba03&quot; as &quot;unique_id_146eba03&quot;,
+      t2.&quot;ordinality_number_146eba03&quot; as &quot;ordinality_number_146eba03&quot;,
+      t2.&quot;customer_id&quot; as &quot;customer_id&quot;,
+      t2.&quot;order_id&quot; as &quot;order_id&quot;
+    from (
+      select
+        unique_id_146eba03,
+        ordinality_num as ordinality_number_146eba03,
+        &quot;customer_id&quot;,
+        extract_field(_fm_element, named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;)) as &quot;order_id&quot;
+      from (
+        select
+          unique_id_146eba03,
+          &quot;customer_id&quot;,
+          unnest(
+            case
+              when array_length(&quot;unnamed_feature_2zj1tj&quot;, 1) &gt; 0
+              then &quot;unnamed_feature_2zj1tj&quot;
+              else make_array(null)
+            end
+          ) as _fm_element,
+          unnest(
+            case
+              when array_length(&quot;unnamed_feature_2zj1tj&quot;, 1) &gt; 0
+              then generate_series(1, cast(array_length(&quot;unnamed_feature_2zj1tj&quot;, 1) as int))
+              else make_array(0)
+            end
+          ) as ordinality_num
+        from base2__w5
+      ) as _u
+    ) as t2
+  ) as &quot;source_sql_overwrite&quot;
+  left join &quot;_fm_isolated_order_source_query__w4&quot; as &quot;source_order_source_query&quot;
+    on &quot;source_order_source_query&quot;.&quot;order_id&quot; = &quot;source_sql_overwrite&quot;.&quot;order_id&quot;
+), step_customer_id__w2 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+    cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+    cast(&quot;ordinality_number_146eba03&quot; as bigint) as &quot;ordinality_number_146eba03&quot;,
+    cast(&quot;unique_id_146eba03&quot; as bigint) as &quot;unique_id_146eba03&quot;,
+    cast(&quot;unnamed_feature_2qpu2n&quot; as varchar) as &quot;unnamed_feature_2qpu2n&quot;
+  from source_external_with_bindings_54qxuzea__w2
+), step_unnamed_feature_agd4p5__w2 as (
+  select
+    &quot;unnamed_feature_2qpu2n&quot; in (&#x27;SALAD&#x27;, &#x27;POKE&#x27;, &#x27;SUSHI&#x27;) as &quot;unnamed_feature_agd4p5&quot;,
+    &quot;customer_id&quot;,
+    &quot;order_id&quot;,
+    &quot;ordinality_number_146eba03&quot;,
+    &quot;unique_id_146eba03&quot;
+  from step_customer_id__w2
+), cte_3_base_other_key__w0 as (
+  select
+    &quot;unique_id_146eba03&quot; as &quot;unique_id_146eba03&quot;,
+    &quot;ordinality_number_146eba03&quot; as &quot;ordinality_number_146eba03&quot;,
+    &quot;customer_id&quot; as &quot;customer_id&quot;,
+    &quot;order_id&quot; as &quot;order_id&quot;,
+    &quot;unnamed_feature_agd4p5&quot; as &quot;unnamed_feature_agd4p5&quot;
+  from step_unnamed_feature_agd4p5__w2
+), cte_3__w0 as (
+  select
+    &quot;unique_id_146eba03&quot;,
+    first_value(&quot;customer_id&quot;) ignore nulls as &quot;customer_id&quot;,
+    case
+      when &quot;unique_id_146eba03&quot; &lt; 0
+      then null
+      else coalesce(
+        extract_field(
+          array_sort(
+            array_agg(
+              named_struct(
+                &#x27;k0_0&#x27;,
+                &quot;ordinality_number_146eba03&quot;,
+                &#x27;v_0&#x27;,
+                case
+                  when &quot;ordinality_number_146eba03&quot; &gt; 0
+                  then named_struct(&#x27;order_id&#x27;, &quot;order_id&quot;, &#x27;feature_or_field_2jtxvgwg&#x27;, &quot;unnamed_feature_agd4p5&quot;)
+                  else null
+                end
+              )
+            ) filter(where
+              (case
+                when &quot;ordinality_number_146eba03&quot; &gt; 0
+                then named_struct(&#x27;order_id&#x27;, &quot;order_id&quot;, &#x27;feature_or_field_2jtxvgwg&#x27;, &quot;unnamed_feature_agd4p5&quot;)
+                else null
+              end is not null)),
+            &#x27;ASC&#x27;,
+            &#x27;NULLS LAST&#x27;
+          ),
+          named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+        ),
+        array_slice(
+          make_array(
+            named_struct(&#x27;order_id&#x27;, cast(null as bigint), &#x27;feature_or_field_2jtxvgwg&#x27;, cast(null as boolean))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;extend_3skq99g8&quot;
+  from cte_3_base_other_key__w0
+  group by
+    &quot;unique_id_146eba03&quot;
+), step_order_ids_details__w0 as (
+  select
+    extract_field(
+      &quot;extend_3skq99g8&quot;,
+      named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;, &#x27;feature_or_field_2jtxvgwg&#x27;, &#x27;_&#x27;),
+      named_struct(&#x27;order_id&#x27;, &#x27;_&#x27;, &#x27;is_healthy&#x27;, &#x27;_&#x27;)
+    ) as &quot;order_ids_details&quot;,
+    &quot;customer_id&quot;
+  from cte_3__w0
+)
+select
+  &quot;customer_id&quot; as &quot;customer_id&quot;,
+  &quot;order_ids_details&quot; as &quot;order_ids_details&quot;
+from step_order_ids_details__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

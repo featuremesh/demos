@@ -1,0 +1,3 @@
+-- benchmarks/2-performance/1-batch/3-tpc_ds/solutions_duckdb.slt#007.tpcds_dsdgen_q7_store_sales_i_item_id_duckdb
+/* SQL */
+SELECT i_item_id, AVG(ss_quantity) AS avg_quantity, AVG(ss_list_price) AS avg_list_price, AVG(ss_coupon_amt) AS avg_coupon_amt, AVG(ss_sales_price) AS avg_sales_price FROM tpcds.store_sales, tpcds.customer_demographics, tpcds.date_dim, tpcds.item, tpcds.promotion WHERE ss_sold_date_sk = d_date_sk AND ss_item_sk = i_item_sk AND ss_cdemo_sk = cd_demo_sk AND ss_promo_sk = p_promo_sk AND cd_gender = 'M' AND cd_marital_status = 'S' AND cd_education_status = 'College' AND (p_channel_email = 'N' OR p_channel_event = 'N') AND d_year = 2000 GROUP BY i_item_id ORDER BY i_item_id LIMIT 100;

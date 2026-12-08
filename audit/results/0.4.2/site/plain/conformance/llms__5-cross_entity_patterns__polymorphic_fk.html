@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polymorphic fk (llms/5-cross_entity_patterns/polymorphic_fk.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/polymorphic_fk.slt</code></p><h1>Polymorphic fk</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/polymorphic_fk.md">https://docs.featuremesh.com/llms/polymorphic_fk.md</a>. 1 snippets.</p><ul><li><a href="#help_polymorphic_fk">help_polymorphic_fk</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_polymorphic_fk"><h2>help_polymorphic_fk</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/polymorphic_fk.slt#001.help_polymorphic_fk</code>; tags: polymorphic_fk, polymorphic_association, commentable</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    comments := ENTITY(),
+    posts := ENTITY(),
+    photos := ENTITY(),
+    comment_id := INPUT(BIGINT#comments),
+    post_id := INPUT(BIGINT#posts),
+    photo_id := INPUT(BIGINT#photos),
+    comment_data := INLINE_COLUMNS(
+        comment_id BIGINT#comments BIND TO comment_id,
+        commentable_type VARCHAR,
+        commentable_id BIGINT
+        FROM CSV(
+            comment_id,commentable_type,commentable_id
+            100,post,1
+            101,photo,10
+            102,post,2
+            103,photo,11
+        )
+    ),
+    dim_posts := INLINE_COLUMNS(
+        post_id BIGINT#posts BIND TO post_id,
+        post_title VARCHAR
+        FROM CSV(
+            post_id,post_title
+            1,Intro to FeatureQL
+            2,Entity Modeling
+        )
+    ),
+    dim_photos := INLINE_COLUMNS(
+        photo_id BIGINT#photos BIND TO photo_id,
+        photo_caption VARCHAR
+        FROM CSV(
+            photo_id,photo_caption
+            10,Sunset
+            11,Mountains
+        )
+    ),
+    -- split the shared id into one typed FK per target entity
+    post_fk := IF(
+        comment_data[commentable_type] = &#x27;post&#x27;,
+        comment_data[commentable_id],
+        NULL::BIGINT
+    )::BIGINT#posts,
+    photo_fk := IF(
+        comment_data[commentable_type] = &#x27;photo&#x27;,
+        comment_data[commentable_id],
+        NULL::BIGINT
+    )::BIGINT#photos,
+    post_title := post_fk.RELATED(dim_posts[post_title]),
+    photo_caption := photo_fk.RELATED(dim_photos[photo_caption]),
+    target_label := COALESCE(post_title, photo_caption)
+RETURN
+    comment_id,
+    commentable_type := comment_data[commentable_type],
+    post_title,
+    photo_caption,
+    target_label
+FOR
+    comment_id := BIND_VALUES(ARRAY(100, 101, 102, 103))
+ORDER BY comment_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>COMMENT_ID <span class=muted>BIGINT</span></th><th>COMMENTABLE_TYPE <span class=muted>VARCHAR</span></th><th>POST_TITLE <span class=muted>VARCHAR</span></th><th>PHOTO_CAPTION <span class=muted>VARCHAR</span></th><th>TARGET_LABEL <span class=muted>VARCHAR</span></th></tr><tr><td>100</td><td>post</td><td>Intro to FeatureQL</td><td>NULL</td><td>Intro to FeatureQL</td></tr><tr><td>101</td><td>photo</td><td>NULL</td><td>Sunset</td><td>Sunset</td></tr><tr><td>102</td><td>post</td><td>Entity Modeling</td><td>NULL</td><td>Entity Modeling</td></tr><tr><td>103</td><td>photo</td><td>NULL</td><td>Mountains</td><td>Mountains</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;post_title&quot; AS &quot;final_row__post_title&quot;
+  FROM (
+    SELECT
+      CAST(&quot;POST_ID&quot; AS BIGINT) AS &quot;POST_ID&quot;,
+      CAST(&quot;POST_TITLE&quot; AS TEXT) AS &quot;POST_TITLE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Intro to FeatureQL&#x27;),
+      (&#x27;2&#x27;, &#x27;Entity Modeling&#x27;)) AS _source_2(&quot;POST_ID&quot;, &quot;POST_TITLE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;photo_caption&quot; AS &quot;final_row__photo_caption&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PHOTO_ID&quot; AS BIGINT) AS &quot;PHOTO_ID&quot;,
+      CAST(&quot;PHOTO_CAPTION&quot; AS TEXT) AS &quot;PHOTO_CAPTION&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Sunset&#x27;),
+      (&#x27;11&#x27;, &#x27;Mountains&#x27;)) AS _source_3(&quot;PHOTO_ID&quot;, &quot;PHOTO_CAPTION&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;commentable_type&quot; AS &quot;final_row__commentable_type&quot;,
+    &quot;commentable_id&quot; AS &quot;final_row__commentable_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+      CAST(&quot;COMMENTABLE_TYPE&quot; AS TEXT) AS &quot;COMMENTABLE_TYPE&quot;,
+      CAST(&quot;COMMENTABLE_ID&quot; AS BIGINT) AS &quot;COMMENTABLE_ID&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;post&#x27;, &#x27;1&#x27;),
+      (&#x27;101&#x27;, &#x27;photo&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;post&#x27;, &#x27;2&#x27;),
+      (&#x27;103&#x27;, &#x27;photo&#x27;, &#x27;11&#x27;)) AS _source_1(&quot;COMMENT_ID&quot;, &quot;COMMENTABLE_TYPE&quot;, &quot;COMMENTABLE_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_24wuk8cb__w4 AS (
+  SELECT
+    &quot;COMMENT_ID&quot;
+  FROM UNNEST(CAST([
+    CAST(100 AS BIGINT),
+    CAST(101 AS BIGINT),
+    CAST(102 AS BIGINT),
+    CAST(103 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;COMMENT_ID&quot;)
+), step_target_label__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS TEXT),
+      CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS TEXT)
+    ) AS &quot;TARGET_LABEL&quot;,
+    CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS TEXT) AS &quot;COMMENTABLE_TYPE&quot;,
+    CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+    CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS TEXT) AS &quot;PHOTO_CAPTION&quot;,
+    CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS TEXT) AS &quot;POST_TITLE&quot;
+  FROM keys_unnamed_24wuk8cb__w4
+  LEFT JOIN &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS &quot;source_COMMENT_DATA_QUERY&quot;
+    ON &quot;source_COMMENT_DATA_QUERY&quot;.&quot;COMMENT_ID&quot; = CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS &quot;source_DIM_POSTS_QUERY&quot;
+    ON &quot;source_DIM_POSTS_QUERY&quot;.&quot;POST_ID&quot; = CAST(CASE
+      WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS TEXT) = &#x27;post&#x27;
+      THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT)
+      ELSE CAST(NULL AS BIGINT)
+    END AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS &quot;source_DIM_PHOTOS_QUERY&quot;
+    ON &quot;source_DIM_PHOTOS_QUERY&quot;.&quot;PHOTO_ID&quot; = CAST(CASE
+      WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS TEXT) = &#x27;photo&#x27;
+      THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT)
+      ELSE CAST(NULL AS BIGINT)
+    END AS BIGINT)
+)
+SELECT
+  &quot;COMMENT_ID&quot; AS &quot;COMMENT_ID&quot;,
+  &quot;COMMENTABLE_TYPE&quot; AS &quot;COMMENTABLE_TYPE&quot;,
+  &quot;POST_TITLE&quot; AS &quot;POST_TITLE&quot;,
+  &quot;PHOTO_CAPTION&quot; AS &quot;PHOTO_CAPTION&quot;,
+  &quot;TARGET_LABEL&quot; AS &quot;TARGET_LABEL&quot;
+FROM step_target_label__w0
+ORDER BY
+  &quot;COMMENT_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;POST_TITLE&quot; AS &quot;final_row__post_title&quot;
+  FROM (
+    SELECT
+      CAST(&quot;POST_ID&quot; AS BIGINT) AS &quot;POST_ID&quot;,
+      CAST(&quot;POST_TITLE&quot; AS VARCHAR) AS &quot;POST_TITLE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Intro to FeatureQL&#x27;),
+      (&#x27;2&#x27;, &#x27;Entity Modeling&#x27;)) AS _source_2(&quot;POST_ID&quot;, &quot;POST_TITLE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;PHOTO_CAPTION&quot; AS &quot;final_row__photo_caption&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PHOTO_ID&quot; AS BIGINT) AS &quot;PHOTO_ID&quot;,
+      CAST(&quot;PHOTO_CAPTION&quot; AS VARCHAR) AS &quot;PHOTO_CAPTION&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Sunset&#x27;),
+      (&#x27;11&#x27;, &#x27;Mountains&#x27;)) AS _source_3(&quot;PHOTO_ID&quot;, &quot;PHOTO_CAPTION&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;COMMENTABLE_TYPE&quot; AS &quot;final_row__commentable_type&quot;,
+    &quot;COMMENTABLE_ID&quot; AS &quot;final_row__commentable_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+      CAST(&quot;COMMENTABLE_TYPE&quot; AS VARCHAR) AS &quot;COMMENTABLE_TYPE&quot;,
+      CAST(&quot;COMMENTABLE_ID&quot; AS BIGINT) AS &quot;COMMENTABLE_ID&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;post&#x27;, &#x27;1&#x27;),
+      (&#x27;101&#x27;, &#x27;photo&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;post&#x27;, &#x27;2&#x27;),
+      (&#x27;103&#x27;, &#x27;photo&#x27;, &#x27;11&#x27;)) AS _source_1(&quot;COMMENT_ID&quot;, &quot;COMMENTABLE_TYPE&quot;, &quot;COMMENTABLE_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_24wuk8cb__w4 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;
+  FROM (VALUES
+    (CAST(100 AS BIGINT)),
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS &quot;t&quot;(&quot;COMMENT_ID&quot;)
+), step_target_label__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(
+      CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS VARCHAR),
+      CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS VARCHAR)
+    ) AS &quot;TARGET_LABEL&quot;,
+    CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) AS &quot;COMMENTABLE_TYPE&quot;,
+    CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+    CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS VARCHAR) AS &quot;PHOTO_CAPTION&quot;,
+    CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS VARCHAR) AS &quot;POST_TITLE&quot;
+  FROM keys_unnamed_24wuk8cb__w4
+  LEFT JOIN &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS &quot;source_COMMENT_DATA_QUERY&quot;
+    ON &quot;source_COMMENT_DATA_QUERY&quot;.&quot;COMMENT_ID&quot; = CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS &quot;source_DIM_POSTS_QUERY&quot;
+    ON &quot;source_DIM_POSTS_QUERY&quot;.&quot;POST_ID&quot; = CAST(CASE
+      WHEN (
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;post&#x27;
+      ) IS NULL
+      THEN CAST(NULL AS BIGINT)
+      ELSE CASE
+        WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;post&#x27;
+        THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT)
+        ELSE CAST(NULL AS BIGINT)
+      END
+    END AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS &quot;source_DIM_PHOTOS_QUERY&quot;
+    ON &quot;source_DIM_PHOTOS_QUERY&quot;.&quot;PHOTO_ID&quot; = CAST(CASE
+      WHEN (
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;photo&#x27;
+      ) IS NULL
+      THEN CAST(NULL AS BIGINT)
+      ELSE CASE
+        WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;photo&#x27;
+        THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT)
+        ELSE CAST(NULL AS BIGINT)
+      END
+    END AS BIGINT)
+)
+SELECT
+  &quot;COMMENT_ID&quot; AS &quot;COMMENT_ID&quot;,
+  &quot;COMMENTABLE_TYPE&quot; AS &quot;COMMENTABLE_TYPE&quot;,
+  &quot;POST_TITLE&quot; AS &quot;POST_TITLE&quot;,
+  &quot;PHOTO_CAPTION&quot; AS &quot;PHOTO_CAPTION&quot;,
+  &quot;TARGET_LABEL&quot; AS &quot;TARGET_LABEL&quot;
+FROM step_target_label__w0
+ORDER BY
+  &quot;COMMENT_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;post_title&quot; AS &quot;final_row__post_title&quot;
+  FROM (
+    SELECT
+      CAST(&quot;POST_ID&quot; AS BIGINT) AS &quot;POST_ID&quot;,
+      CAST(&quot;POST_TITLE&quot; AS VARCHAR) AS &quot;POST_TITLE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Intro to FeatureQL&#x27;),
+      (&#x27;2&#x27;, &#x27;Entity Modeling&#x27;)) AS _source_2(&quot;POST_ID&quot;, &quot;POST_TITLE&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;photo_caption&quot; AS &quot;final_row__photo_caption&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PHOTO_ID&quot; AS BIGINT) AS &quot;PHOTO_ID&quot;,
+      CAST(&quot;PHOTO_CAPTION&quot; AS VARCHAR) AS &quot;PHOTO_CAPTION&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Sunset&#x27;),
+      (&#x27;11&#x27;, &#x27;Mountains&#x27;)) AS _source_3(&quot;PHOTO_ID&quot;, &quot;PHOTO_CAPTION&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;commentable_type&quot; AS &quot;final_row__commentable_type&quot;,
+    &quot;commentable_id&quot; AS &quot;final_row__commentable_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+      CAST(&quot;COMMENTABLE_TYPE&quot; AS VARCHAR) AS &quot;COMMENTABLE_TYPE&quot;,
+      CAST(&quot;COMMENTABLE_ID&quot; AS BIGINT) AS &quot;COMMENTABLE_ID&quot;
+    FROM (VALUES
+      (&#x27;100&#x27;, &#x27;post&#x27;, &#x27;1&#x27;),
+      (&#x27;101&#x27;, &#x27;photo&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;post&#x27;, &#x27;2&#x27;),
+      (&#x27;103&#x27;, &#x27;photo&#x27;, &#x27;11&#x27;)) AS _source_1(&quot;COMMENT_ID&quot;, &quot;COMMENTABLE_TYPE&quot;, &quot;COMMENTABLE_ID&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_24wuk8cb__w4 AS (
+  SELECT
+    &quot;COMMENT_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(100 AS BIGINT), CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;COMMENT_ID&quot;)
+), step_target_label__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS VARCHAR),
+      CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS VARCHAR)
+    ) AS &quot;TARGET_LABEL&quot;,
+    CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) AS &quot;COMMENTABLE_TYPE&quot;,
+    CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT) AS &quot;COMMENT_ID&quot;,
+    CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS VARCHAR) AS &quot;PHOTO_CAPTION&quot;,
+    CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS VARCHAR) AS &quot;POST_TITLE&quot;
+  FROM keys_unnamed_24wuk8cb__w4
+  LEFT JOIN &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS &quot;source_COMMENT_DATA_QUERY&quot;
+    ON &quot;source_COMMENT_DATA_QUERY&quot;.&quot;COMMENT_ID&quot; = CAST(keys_unnamed_24wuk8cb__w4.&quot;COMMENT_ID&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS &quot;source_DIM_POSTS_QUERY&quot;
+    ON &quot;source_DIM_POSTS_QUERY&quot;.&quot;POST_ID&quot; = CAST(IF(
+      (
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;post&#x27;
+      ) IS NULL,
+      CAST(NULL AS BIGINT),
+      IF(
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;post&#x27;,
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT),
+        CAST(NULL AS BIGINT)
+      )
+    ) AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS &quot;source_DIM_PHOTOS_QUERY&quot;
+    ON &quot;source_DIM_PHOTOS_QUERY&quot;.&quot;PHOTO_ID&quot; = CAST(IF(
+      (
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;photo&#x27;
+      ) IS NULL,
+      CAST(NULL AS BIGINT),
+      IF(
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS VARCHAR) = &#x27;photo&#x27;,
+        CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS BIGINT),
+        CAST(NULL AS BIGINT)
+      )
+    ) AS BIGINT)
+)
+SELECT
+  &quot;COMMENT_ID&quot; AS &quot;COMMENT_ID&quot;,
+  &quot;COMMENTABLE_TYPE&quot; AS &quot;COMMENTABLE_TYPE&quot;,
+  &quot;POST_TITLE&quot; AS &quot;POST_TITLE&quot;,
+  &quot;PHOTO_CAPTION&quot; AS &quot;PHOTO_CAPTION&quot;,
+  &quot;TARGET_LABEL&quot; AS &quot;TARGET_LABEL&quot;
+FROM step_target_label__w0
+ORDER BY
+  &quot;COMMENT_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;POST_TITLE&quot;) AS &quot;final_row__post_title&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;POST_ID&quot; AS Nullable(Int64)) AS &quot;POST_ID&quot;,
+      CAST(_source_2.&quot;POST_TITLE&quot; AS Nullable(String)) AS &quot;POST_TITLE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;POST_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;POST_TITLE&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;Intro to FeatureQL&#x27;), tuple(&#x27;2&#x27;, &#x27;Entity Modeling&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;PHOTO_CAPTION&quot;) AS &quot;final_row__photo_caption&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;PHOTO_ID&quot; AS Nullable(Int64)) AS &quot;PHOTO_ID&quot;,
+      CAST(_source_3.&quot;PHOTO_CAPTION&quot; AS Nullable(String)) AS &quot;PHOTO_CAPTION&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;PHOTO_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PHOTO_CAPTION&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;10&#x27;, &#x27;Sunset&#x27;), tuple(&#x27;11&#x27;, &#x27;Mountains&#x27;)]) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;COMMENTABLE_TYPE&quot;) AS &quot;final_row__commentable_type&quot;,
+    toNullable(&quot;COMMENTABLE_ID&quot;) AS &quot;final_row__commentable_id&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.&quot;COMMENT_ID&quot; AS Nullable(Int64)) AS &quot;COMMENT_ID&quot;,
+      CAST(_source_1.&quot;COMMENTABLE_TYPE&quot; AS Nullable(String)) AS &quot;COMMENTABLE_TYPE&quot;,
+      CAST(_source_1.&quot;COMMENTABLE_ID&quot; AS Nullable(Int64)) AS &quot;COMMENTABLE_ID&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;COMMENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;COMMENTABLE_TYPE&quot;,
+        tupleElement(_fm_t, 3) AS &quot;COMMENTABLE_ID&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;100&#x27;, &#x27;post&#x27;, &#x27;1&#x27;),
+              tuple(&#x27;101&#x27;, &#x27;photo&#x27;, &#x27;10&#x27;),
+              tuple(&#x27;102&#x27;, &#x27;post&#x27;, &#x27;2&#x27;),
+              tuple(&#x27;103&#x27;, &#x27;photo&#x27;, &#x27;11&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), step_target_label__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS Nullable(String)),
+      CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS Nullable(String))
+    ) AS &quot;TARGET_LABEL&quot;,
+    CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS Nullable(String)) AS &quot;COMMENTABLE_TYPE&quot;,
+    CAST(t.&quot;COMMENT_ID&quot; AS Nullable(Int64)) AS &quot;COMMENT_ID&quot;,
+    CAST(&quot;source_DIM_PHOTOS_QUERY&quot;.&quot;final_row__photo_caption&quot; AS Nullable(String)) AS &quot;PHOTO_CAPTION&quot;,
+    CAST(&quot;source_DIM_POSTS_QUERY&quot;.&quot;final_row__post_title&quot; AS Nullable(String)) AS &quot;POST_TITLE&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(100 AS Nullable(Int64)),
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;COMMENT_ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_COMMENT_DATA_QUERY__w1&quot; AS &quot;source_COMMENT_DATA_QUERY&quot;
+    ON &quot;source_COMMENT_DATA_QUERY&quot;.&quot;COMMENT_ID&quot; = CAST(t.&quot;COMMENT_ID&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_DIM_POSTS_QUERY__w5&quot; AS &quot;source_DIM_POSTS_QUERY&quot;
+    ON &quot;source_DIM_POSTS_QUERY&quot;.&quot;POST_ID&quot; = CAST(CASE
+      WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS Nullable(String)) = &#x27;post&#x27;
+      THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS Nullable(Int64))
+      ELSE CAST(NULL AS Nullable(Int64))
+    END AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_DIM_PHOTOS_QUERY__w6&quot; AS &quot;source_DIM_PHOTOS_QUERY&quot;
+    ON &quot;source_DIM_PHOTOS_QUERY&quot;.&quot;PHOTO_ID&quot; = CAST(CASE
+      WHEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_type&quot; AS Nullable(String)) = &#x27;photo&#x27;
+      THEN CAST(&quot;source_COMMENT_DATA_QUERY&quot;.&quot;final_row__commentable_id&quot; AS Nullable(Int64))
+      ELSE CAST(NULL AS Nullable(Int64))
+    END AS Nullable(Int64))
+)
+SELECT
+  &quot;COMMENT_ID&quot; AS &quot;COMMENT_ID&quot;,
+  &quot;COMMENTABLE_TYPE&quot; AS &quot;COMMENTABLE_TYPE&quot;,
+  &quot;POST_TITLE&quot; AS &quot;POST_TITLE&quot;,
+  &quot;PHOTO_CAPTION&quot; AS &quot;PHOTO_CAPTION&quot;,
+  &quot;TARGET_LABEL&quot; AS &quot;TARGET_LABEL&quot;
+FROM step_target_label__w0
+ORDER BY
+  &quot;COMMENT_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_posts_query__w5&quot; as (
+  select
+    *,
+    &quot;post_title&quot; as &quot;final_row__post_title&quot;
+  from (
+    select
+      cast(&quot;post_id&quot; as bigint) as &quot;post_id&quot;,
+      cast(&quot;post_title&quot; as varchar) as &quot;post_title&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;Intro to FeatureQL&#x27;),
+      (&#x27;2&#x27;, &#x27;Entity Modeling&#x27;)) as _source_1(&quot;post_id&quot;, &quot;post_title&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_dim_photos_query__w6&quot; as (
+  select
+    *,
+    &quot;photo_caption&quot; as &quot;final_row__photo_caption&quot;
+  from (
+    select
+      cast(&quot;photo_id&quot; as bigint) as &quot;photo_id&quot;,
+      cast(&quot;photo_caption&quot; as varchar) as &quot;photo_caption&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;Sunset&#x27;),
+      (&#x27;11&#x27;, &#x27;Mountains&#x27;)) as _source_2(&quot;photo_id&quot;, &quot;photo_caption&quot;)
+  ) as _wrapped_2
+), &quot;_fm_isolated_comment_data_query__w1&quot; as (
+  select
+    *,
+    &quot;commentable_type&quot; as &quot;final_row__commentable_type&quot;,
+    &quot;commentable_id&quot; as &quot;final_row__commentable_id&quot;
+  from (
+    select
+      cast(&quot;comment_id&quot; as bigint) as &quot;comment_id&quot;,
+      cast(&quot;commentable_type&quot; as varchar) as &quot;commentable_type&quot;,
+      cast(&quot;commentable_id&quot; as bigint) as &quot;commentable_id&quot;
+    from (values
+      (&#x27;100&#x27;, &#x27;post&#x27;, &#x27;1&#x27;),
+      (&#x27;101&#x27;, &#x27;photo&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;post&#x27;, &#x27;2&#x27;),
+      (&#x27;103&#x27;, &#x27;photo&#x27;, &#x27;11&#x27;)) as _source_3(&quot;comment_id&quot;, &quot;commentable_type&quot;, &quot;commentable_id&quot;)
+  ) as _wrapped_3
+), keys_unnamed_24wuk8cb__w4 as (
+  select
+    &quot;comment_id&quot;
+  from (
+    select
+      unnest(
+        make_array(cast(100 as bigint), cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))
+      ) as &quot;comment_id&quot;
+  ) as t
+), step_comment_id__w4 as (
+  select
+    cast(&quot;comment_id&quot; as bigint) as &quot;comment_id&quot;
+  from keys_unnamed_24wuk8cb__w4
+), source_external_with_bindings_2p7t6rrp__w0 as (
+  select
+    &quot;source_unnamed_24wuk8cb&quot;.&quot;comment_id&quot; as &quot;comment_id&quot;, /*  */
+    &quot;source_comment_data_query&quot;.&quot;final_row__commentable_type&quot; as &quot;unnamed_feature_26s7d4&quot;,
+    &quot;source_comment_data_query&quot;.&quot;final_row__commentable_id&quot; as &quot;unnamed_feature_2qam7g&quot;
+  from (
+    select
+      &quot;comment_id&quot; as &quot;comment_id&quot;
+    from step_comment_id__w4
+  ) as &quot;source_unnamed_24wuk8cb&quot;
+  left join &quot;_fm_isolated_comment_data_query__w1&quot; as &quot;source_comment_data_query&quot;
+    on &quot;source_comment_data_query&quot;.&quot;comment_id&quot; = &quot;source_unnamed_24wuk8cb&quot;.&quot;comment_id&quot;
+), step_comment_id__w0 as (
+  select
+    cast(&quot;comment_id&quot; as bigint) as &quot;comment_id&quot;,
+    cast(&quot;unnamed_feature_26s7d4&quot; as varchar) as &quot;unnamed_feature_26s7d4&quot;,
+    cast(&quot;unnamed_feature_2qam7g&quot; as bigint) as &quot;unnamed_feature_2qam7g&quot;
+  from source_external_with_bindings_2p7t6rrp__w0
+), step_commentable_type__w0 as (
+  select
+    &quot;unnamed_feature_26s7d4&quot; as &quot;commentable_type&quot;,
+    cast(case
+      when &quot;unnamed_feature_26s7d4&quot; = &#x27;photo&#x27;
+      then &quot;unnamed_feature_2qam7g&quot;
+      else cast(null as bigint)
+    end as bigint) as &quot;photo_fk&quot;,
+    cast(case
+      when &quot;unnamed_feature_26s7d4&quot; = &#x27;post&#x27;
+      then &quot;unnamed_feature_2qam7g&quot;
+      else cast(null as bigint)
+    end as bigint) as &quot;post_fk&quot;,
+    &quot;comment_id&quot;
+  from step_comment_id__w0
+), source_external_with_bindings_2a5hyffg__w2 as (
+  select
+    &quot;source_dim_posts_query&quot;.&quot;final_row__post_title&quot; as &quot;unnamed_feature_23e69q&quot;, /*  */
+    source_sql_overwrite_1.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    source_sql_overwrite_1.&quot;comment_id&quot; as &quot;comment_id&quot;,
+    source_sql_overwrite_1.&quot;photo_fk&quot; as &quot;photo_fk&quot;,
+    source_sql_overwrite_1.&quot;post_id&quot; as &quot;post_id&quot;
+  from (
+    select
+      t2_1.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+      t2_1.&quot;comment_id&quot; as &quot;comment_id&quot;,
+      t2_1.&quot;photo_fk&quot; as &quot;photo_fk&quot;,
+      t2_1.&quot;post_id&quot; as &quot;post_id&quot;
+    from (
+      select
+        step_commentable_type__w0.&quot;commentable_type&quot;,
+        step_commentable_type__w0.&quot;comment_id&quot;,
+        step_commentable_type__w0.&quot;photo_fk&quot;,
+        step_commentable_type__w0.&quot;post_fk&quot; as &quot;post_id&quot;
+      from step_commentable_type__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_dim_posts_query__w5&quot; as &quot;source_dim_posts_query&quot;
+    on &quot;source_dim_posts_query&quot;.&quot;post_id&quot; = source_sql_overwrite_1.&quot;post_id&quot;
+), step_commentable_type__w2 as (
+  select
+    cast(&quot;commentable_type&quot; as varchar) as &quot;commentable_type&quot;,
+    cast(&quot;comment_id&quot; as bigint) as &quot;comment_id&quot;,
+    cast(&quot;photo_fk&quot; as bigint) as &quot;photo_fk&quot;,
+    cast(&quot;post_id&quot; as bigint) as &quot;post_id&quot;,
+    cast(&quot;unnamed_feature_23e69q&quot; as varchar) as &quot;unnamed_feature_23e69q&quot;
+  from source_external_with_bindings_2a5hyffg__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    &quot;comment_id&quot; as &quot;comment_id&quot;,
+    &quot;photo_fk&quot; as &quot;photo_fk&quot;,
+    &quot;post_id&quot; as &quot;post_id&quot;,
+    &quot;unnamed_feature_23e69q&quot; as &quot;unnamed_feature_23e69q&quot;
+  from step_commentable_type__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    cte_3_base_related__w0.&quot;comment_id&quot; as &quot;comment_id&quot;,
+    cte_3_base_related__w0.&quot;photo_fk&quot; as &quot;photo_fk&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_23e69q&quot; as &quot;post_title&quot;
+  from cte_3_base_related__w0
+), source_external_with_bindings_2wdajcj6__w3 as (
+  select
+    &quot;source_dim_photos_query&quot;.&quot;final_row__photo_caption&quot; as &quot;unnamed_feature_2uxjmg&quot;, /*  */
+    source_sql_overwrite_2.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    source_sql_overwrite_2.&quot;comment_id&quot; as &quot;comment_id&quot;,
+    source_sql_overwrite_2.&quot;post_title&quot; as &quot;post_title&quot;,
+    source_sql_overwrite_2.&quot;photo_id&quot; as &quot;photo_id&quot;
+  from (
+    select
+      t2_2.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+      t2_2.&quot;comment_id&quot; as &quot;comment_id&quot;,
+      t2_2.&quot;post_title&quot; as &quot;post_title&quot;,
+      t2_2.&quot;photo_id&quot; as &quot;photo_id&quot;
+    from (
+      select
+        cte_3__w0.&quot;commentable_type&quot;,
+        cte_3__w0.&quot;comment_id&quot;,
+        cte_3__w0.&quot;post_title&quot;,
+        cte_3__w0.&quot;photo_fk&quot; as &quot;photo_id&quot;
+      from cte_3__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_dim_photos_query__w6&quot; as &quot;source_dim_photos_query&quot;
+    on &quot;source_dim_photos_query&quot;.&quot;photo_id&quot; = source_sql_overwrite_2.&quot;photo_id&quot;
+), step_commentable_type__w3 as (
+  select
+    cast(&quot;commentable_type&quot; as varchar) as &quot;commentable_type&quot;,
+    cast(&quot;comment_id&quot; as bigint) as &quot;comment_id&quot;,
+    cast(&quot;photo_id&quot; as bigint) as &quot;photo_id&quot;,
+    cast(&quot;post_title&quot; as varchar) as &quot;post_title&quot;,
+    cast(&quot;unnamed_feature_2uxjmg&quot; as varchar) as &quot;unnamed_feature_2uxjmg&quot;
+  from source_external_with_bindings_2wdajcj6__w3
+), cte_4_base_related__w0 as (
+  select
+    &quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    &quot;comment_id&quot; as &quot;comment_id&quot;,
+    &quot;post_title&quot; as &quot;post_title&quot;,
+    &quot;photo_id&quot; as &quot;photo_id&quot;,
+    &quot;unnamed_feature_2uxjmg&quot; as &quot;unnamed_feature_2uxjmg&quot;
+  from step_commentable_type__w3
+), cte_4__w0 as (
+  select
+    cte_4_base_related__w0.&quot;commentable_type&quot; as &quot;commentable_type&quot;,
+    cte_4_base_related__w0.&quot;comment_id&quot; as &quot;comment_id&quot;,
+    cte_4_base_related__w0.&quot;post_title&quot; as &quot;post_title&quot;,
+    cte_4_base_related__w0.&quot;unnamed_feature_2uxjmg&quot; as &quot;photo_caption&quot;
+  from cte_4_base_related__w0
+), step_target_label__w0 as (
+  select
+    coalesce(&quot;post_title&quot;, &quot;photo_caption&quot;) as &quot;target_label&quot;,
+    &quot;commentable_type&quot;,
+    &quot;comment_id&quot;,
+    &quot;photo_caption&quot;,
+    &quot;post_title&quot;
+  from cte_4__w0
+)
+select
+  &quot;comment_id&quot; as &quot;comment_id&quot;,
+  &quot;commentable_type&quot; as &quot;commentable_type&quot;,
+  &quot;post_title&quot; as &quot;post_title&quot;,
+  &quot;photo_caption&quot; as &quot;photo_caption&quot;,
+  &quot;target_label&quot; as &quot;target_label&quot;
+from step_target_label__w0
+order by
+  &quot;comment_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

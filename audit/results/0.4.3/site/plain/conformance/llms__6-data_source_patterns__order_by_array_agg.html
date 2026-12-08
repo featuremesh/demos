@@ -1,0 +1,1208 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order by array agg (llms/6-data_source_patterns/order_by_array_agg.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Data source patterns · <code>llms/6-data_source_patterns/order_by_array_agg.slt</code></p><h1>Order by array agg</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/order_by_array_agg.md">https://docs.featuremesh.com/llms/order_by_array_agg.md</a>. 2 snippets.</p><ul><li><a href="#help_array_agg_sort_wrong_modeling">help_array_agg_sort_wrong_modeling</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_array_agg_sort">help_array_agg_sort</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_array_agg_sort_wrong_modeling"><h2>help_array_agg_sort_wrong_modeling</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/order_by_array_agg.slt#001.help_array_agg_sort_wrong_modeling</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    snaps_keys := ENTITY(),
+    snaps_key := INPUT(BIGINT#snaps_keys),
+    snaps := INLINE_COLUMNS(
+        snaps_key BIGINT#snaps_keys BIND TO snaps_key,
+        customer_id BIGINT,
+        snapshot_date DATE,
+        balance DOUBLE
+        FROM CSV(
+            snaps_key,customer_id,snapshot_date,balance
+            1,1,2024-03-01,100
+            2,1,2024-01-01,50
+            3,1,2024-02-01,75
+        )
+    ),
+    snapshots := customer_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                snaps[snapshot_date] AS snapshot_date,
+                snaps[balance] AS balance
+            )
+            ORDER BY snaps[snapshot_date]
+        )
+        GROUP BY (snaps[customer_id])
+    )
+RETURN
+    snapshots
+FOR
+    customer_id := BIND_VALUE(1),
+    NESTED snaps_key := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>SNAPSHOTS <span class=muted>Q</span></th></tr><tr><td>[{snapshot_date: 2024-01-01, balance: 50.0}, {snapshot_date: 2024-02-01, balance: 75.0}, {snapshot_date: 2024-03-01, balance: 100.0}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;snapshot_date&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE WHEN &quot;balance&quot; - &quot;balance&quot; = 0 THEN &quot;balance&quot; END AS &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SNAPSHOT_DATE&quot; AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE) - CAST(&quot;BALANCE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAPS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_xy7sn739__w3 AS (
+  SELECT
+    &quot;SNAPS_KEY&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;SNAPS_KEY&quot;)
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    COALESCE(
+      LIST_TRANSFORM(
+        LIST_SORT(
+          ARRAY_AGG(
+            {&#x27;k0&#x27;: &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;, &#x27;k1&#x27;: (
+              {&#x27;snapshot_date&#x27;: &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;, &#x27;balance&#x27;: CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE)}
+            ), &#x27;v&#x27;: (
+              {&#x27;snapshot_date&#x27;: &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;, &#x27;balance&#x27;: CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE)}
+            )}
+          )
+        ),
+        LAMBDA _fm_e : _fm_e.v
+      ),
+      CAST([] AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[])
+    ) AS &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;
+    FROM keys_unnamed_xy7sn739__w3
+  ) AS &quot;source_UNNAMED_XY7SN739&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS &quot;SNAPS&quot;
+    ON &quot;SNAPS&quot;.&quot;SNAPS_KEY&quot; = &quot;source_UNNAMED_XY7SN739&quot;.&quot;SNAPS_KEY&quot;
+  GROUP BY
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_ZDDX77&quot; AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[]),
+        CAST([] AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[])
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_HVHUJA&quot;
+)
+SELECT
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;SNAPSHOT_DATE&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE
+      WHEN &quot;BALANCE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;BALANCE&quot;
+    END AS &quot;final_row__balance&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SNAPSHOT_DATE&quot; AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAPS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_xy7sn739__w3 AS (
+  SELECT
+    CAST(t_2.&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_2(&quot;SNAPS_KEY&quot;)
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_snaps_key_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;SNAPS_KEY&quot;
+  FROM keys_unnamed_xy7sn739__w3
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        (
+          JSONB_BUILD_OBJECT(
+            &#x27;snapshot_date&#x27;,
+            &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;,
+            &#x27;balance&#x27;,
+            CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION)
+          )
+        ) ORDER BY &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; ASC, (
+          JSONB_BUILD_OBJECT(
+            &#x27;snapshot_date&#x27;,
+            &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;,
+            &#x27;balance&#x27;,
+            CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION)
+          )
+        ) IS NULL ASC, &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; ASC, CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION) ASC
+      ),
+      CAST(ARRAY[] AS JSONB[])
+    ) AS &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;SNAPS_KEY&quot;
+    FROM step_snaps_key_2__w3 AS step_snaps_key
+  ) AS &quot;source_UNNAMED_XY7SN739&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS &quot;SNAPS&quot;
+    ON &quot;SNAPS&quot;.&quot;SNAPS_KEY&quot; = &quot;source_UNNAMED_XY7SN739&quot;.&quot;SNAPS_KEY&quot;
+  GROUP BY
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    CASE
+      WHEN keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_ZDDX77&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_HVHUJA&quot;
+)
+SELECT
+  CASE
+    WHEN &quot;SNAPSHOTS&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;snapshot_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;snapshot_date&#x27;),
+          &#x27;balance&#x27;,
+          CASE
+            WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;)) = &#x27;number&#x27;
+            AND NOT CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+            THEN CAST(CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+            ELSE JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;)
+          END
+        )
+      END
+    FROM UNNEST(&quot;SNAPSHOTS&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;snapshot_date&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE WHEN IS_NAN(&quot;balance&quot;) OR IS_INFINITE(&quot;balance&quot;) THEN NULL ELSE &quot;balance&quot; END AS &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SNAPSHOT_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;BALANCE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;BALANCE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAPS_KEY&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_xy7sn739__w3 AS (
+  SELECT
+    &quot;SNAPS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;SNAPS_KEY&quot;)
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;, CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE)) AS ROW(snapshot_date DATE, balance DOUBLE)) ORDER BY &quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; ASC, CAST(ROW(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot;, CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE)) AS ROW(snapshot_date DATE, balance DOUBLE)) IS NULL ASC, CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS DATE) ASC, CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS DOUBLE) ASC
+      ),
+      CAST(ARRAY[] AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE)))
+    ) AS &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAPS_KEY&quot; AS BIGINT) AS &quot;SNAPS_KEY&quot;
+    FROM keys_unnamed_xy7sn739__w3
+  ) AS &quot;source_UNNAMED_XY7SN739&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS &quot;SNAPS&quot;
+    ON &quot;SNAPS&quot;.&quot;SNAPS_KEY&quot; = &quot;source_UNNAMED_XY7SN739&quot;.&quot;SNAPS_KEY&quot;
+  GROUP BY
+    &quot;SNAPS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_ZDDX77&quot; AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE))),
+        CAST(ARRAY[] AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE)))
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_HVHUJA&quot;
+)
+SELECT
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SNAPSHOT_DATE&quot;) AS &quot;final_row__snapshot_date&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__balance&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;SNAPS_KEY&quot; AS Nullable(Int64)) AS &quot;SNAPS_KEY&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;SNAPSHOT_DATE&quot; AS Nullable(Date32)) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;BALANCE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;BALANCE&quot; AS Nullable(Float64))
+      END AS &quot;BALANCE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;SNAPS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SNAPSHOT_DATE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;BALANCE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_xy7sn739__w3 AS (
+  SELECT
+    &quot;SNAPS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;SNAPS_KEY&quot;
+  ) AS t
+), keys_unnamed_2teb9zup__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;SNAPS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7),
+            tupleElement(_fm_p, 8),
+            tupleElement(_fm_p, 9)
+          ),
+          groupArray(
+            tuple(
+              (
+                tuple(
+                  CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                  CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                )
+              ),
+              isNull(CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32))),
+              CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)),
+              isNull(
+                (
+                  tuple(
+                    CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                    CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                  )
+                ) IS NULL
+              ),
+              (
+                tuple(
+                  CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                  CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                )
+              ) IS NULL,
+              isNull(CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32))),
+              CAST(&quot;SNAPS&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)),
+              isNull(CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64))),
+              CAST(&quot;SNAPS&quot;.&quot;final_row__balance&quot; AS Nullable(Float64))
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64)))))
+    ) AS &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_xy7sn739__w3.&quot;SNAPS_KEY&quot; AS Nullable(Int64)) AS &quot;SNAPS_KEY&quot;
+    FROM keys_unnamed_xy7sn739__w3
+  ) AS &quot;source_UNNAMED_XY7SN739&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAPS_QUERY__w2&quot; AS &quot;SNAPS&quot;
+    ON &quot;SNAPS&quot;.&quot;SNAPS_KEY&quot; = &quot;source_UNNAMED_XY7SN739&quot;.&quot;SNAPS_KEY&quot;
+  GROUP BY
+    CAST(&quot;SNAPS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_HVHUJA&quot;,
+    &quot;UNNAMED_FEATURE_ZDDX77&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_ZDDX77&quot; AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64)))))
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2teb9zup__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2teb9zup__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_HVHUJA&quot;
+)
+SELECT
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_snaps_query__w2&quot; as (
+  select
+    *,
+    &quot;snapshot_date&quot; as &quot;final_row__snapshot_date&quot;,
+    case
+      when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+      then null
+      else cast(&quot;balance&quot; as double)
+    end as &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;snaps_key&quot; as bigint) as &quot;snaps_key&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;snapshot_date&quot; as date) as &quot;snapshot_date&quot;,
+      case
+        when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+        then null
+        else cast(&quot;balance&quot; as double)
+      end as &quot;balance&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) as _source(&quot;snaps_key&quot;, &quot;customer_id&quot;, &quot;snapshot_date&quot;, &quot;balance&quot;)
+  ) as _wrapped
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_qx7rzhbh__w1 as (
+  select
+    &quot;source_snaps_query&quot;.&quot;final_row__snapshot_date&quot; as &quot;unnamed_feature_2s6hys&quot;,
+    &quot;source_snaps_query&quot;.&quot;final_row__balance&quot; as &quot;unnamed_feature_2kw2tq&quot;,
+    &quot;source_snaps_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_hvhuja&quot;
+  from (
+    select distinct
+      cast(&quot;snaps_key&quot; as bigint) as &quot;snaps_key&quot;
+    from (
+      select
+        unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;snaps_key&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_xy7sn739&quot;
+  left join &quot;_fm_isolated_snaps_query__w2&quot; as &quot;source_snaps_query&quot;
+    on &quot;source_snaps_query&quot;.&quot;snaps_key&quot; = &quot;source_unnamed_xy7sn739&quot;.&quot;snaps_key&quot;
+), step_unnamed_feature_2fecca__w1 as (
+  select
+    named_struct(
+      &#x27;snapshot_date&#x27;,
+      &quot;unnamed_feature_2s6hys&quot;,
+      &#x27;balance&#x27;,
+      cast(&quot;unnamed_feature_2kw2tq&quot; as double)
+    ) as &quot;unnamed_feature_2fecca&quot;,
+    &quot;unnamed_feature_2s6hys&quot;,
+    &quot;unnamed_feature_hvhuja&quot;
+  from source_external_with_bindings_qx7rzhbh__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_hvhuja&quot;,
+    coalesce(
+      array_agg(
+        &quot;unnamed_feature_2fecca&quot; order by &quot;unnamed_feature_2s6hys&quot; asc, &quot;unnamed_feature_2fecca&quot; is null asc, extract_field(&quot;unnamed_feature_2fecca&quot;, named_struct(&#x27;snapshot_date&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_2fecca&quot;, named_struct(&#x27;balance&#x27;, &#x27;_&#x27;)) asc
+      ),
+      array_slice(
+        make_array(
+          named_struct(&#x27;snapshot_date&#x27;, cast(null as date), &#x27;balance&#x27;, cast(null as double))
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_zddx77&quot;
+  from step_unnamed_feature_2fecca__w1
+  group by
+    &quot;unnamed_feature_hvhuja&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_hvhuja&quot;,
+    &quot;unnamed_feature_zddx77&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_zddx77&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;snapshot_date&#x27;, cast(null as date), &#x27;balance&#x27;, cast(null as double))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;snapshots&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_hvhuja&quot;
+)
+select
+  &quot;snapshots&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_array_agg_sort"><h2>help_array_agg_sort</h2>
+<p class=muted>Id <code>llms/6-data_source_patterns/order_by_array_agg.slt#002.help_array_agg_sort</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    snaps := ENTITY(),
+    snap_id := INPUT(BIGINT#snaps),
+    snap_list := INLINE_COLUMNS(
+        snap_id BIGINT#snaps BIND TO snap_id,
+        customer_id BIGINT#customers,
+        snapshot_date DATE,
+        balance DOUBLE
+        FROM CSV(
+            snap_id,customer_id,snapshot_date,balance
+            10,1,2024-03-01,100
+            11,1,2024-01-01,50
+            12,2,2024-02-01,75
+        )
+    ),
+    snapshots := customer_id.RELATED(
+        ARRAY_AGG(
+            ROW(
+                snap_list[snapshot_date] AS snapshot_date,
+                snap_list[balance] AS balance
+            )
+            ORDER BY snap_list[snapshot_date]
+        )
+        GROUP BY (snap_list[customer_id])
+    )
+RETURN
+    customer_id,
+    snapshots
+FOR
+    customer_id := BIND_VALUE(1),
+    snap_id := BIND_VALUES(SEQUENCE(10, 12))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>SNAPSHOTS <span class=muted>Q</span></th></tr><tr><td>1</td><td>[{snapshot_date: 2024-01-01, balance: 50.0}, {snapshot_date: 2024-03-01, balance: 100.0}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;snapshot_date&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE WHEN &quot;balance&quot; - &quot;balance&quot; = 0 THEN &quot;balance&quot; END AS &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SNAPSHOT_DATE&quot; AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE) - CAST(&quot;BALANCE&quot; AS DOUBLE) = 0
+        THEN CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_tqfpa84b__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM GENERATE_SERIES(CAST(10 AS BIGINT), CAST(12 AS BIGINT)) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_2jdufh9y__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    COALESCE(
+      LIST_TRANSFORM(
+        LIST_SORT(
+          ARRAY_AGG(
+            {&#x27;k0&#x27;: &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;, &#x27;k1&#x27;: (
+              {&#x27;snapshot_date&#x27;: &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;, &#x27;balance&#x27;: CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE)}
+            ), &#x27;v&#x27;: (
+              {&#x27;snapshot_date&#x27;: &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;, &#x27;balance&#x27;: CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE)}
+            )}
+          )
+        ),
+        LAMBDA _fm_e : _fm_e.v
+      ),
+      CAST([] AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[])
+    ) AS &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tqfpa84b__w3
+  ) AS &quot;source_UNNAMED_TQFPA84B&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS &quot;SNAP_LIST&quot;
+    ON &quot;SNAP_LIST&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TQFPA84B&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_24XN6U&quot; AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[]),
+        CAST([] AS STRUCT(&quot;snapshot_date&quot; DATE, &quot;balance&quot; DOUBLE)[])
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2jdufh9y__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_GSQ4M4&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;SNAPSHOT_DATE&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE
+      WHEN &quot;BALANCE&quot; IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN NULL
+      ELSE &quot;BALANCE&quot;
+    END AS &quot;final_row__balance&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;SNAPSHOT_DATE&quot; AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION) IN (
+          CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+          CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+        )
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE PRECISION)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_tqfpa84b__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM GENERATE_SERIES(CAST(10 AS BIGINT), CAST(12 AS BIGINT)) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_2jdufh9y__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT))) AS &quot;t&quot;(&quot;CUSTOMER_ID&quot;)
+), step_snap_id_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+  FROM keys_unnamed_tqfpa84b__w3
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        (
+          JSONB_BUILD_OBJECT(
+            &#x27;snapshot_date&#x27;,
+            &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;,
+            &#x27;balance&#x27;,
+            CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION)
+          )
+        ) ORDER BY &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; ASC, (
+          JSONB_BUILD_OBJECT(
+            &#x27;snapshot_date&#x27;,
+            &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;,
+            &#x27;balance&#x27;,
+            CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION)
+          )
+        ) IS NULL ASC, &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; ASC, CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE PRECISION) ASC
+      ),
+      CAST(ARRAY[] AS JSONB[])
+    ) AS &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;SNAP_ID&quot;
+    FROM step_snap_id_2__w3 AS step_snap_id
+  ) AS &quot;source_UNNAMED_TQFPA84B&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS &quot;SNAP_LIST&quot;
+    ON &quot;SNAP_LIST&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TQFPA84B&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(CAST(base_agg.&quot;UNNAMED_FEATURE_24XN6U&quot; AS JSONB[]), CAST(ARRAY[] AS JSONB[]))
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2jdufh9y__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_GSQ4M4&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  CASE
+    WHEN &quot;SNAPSHOTS&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;snapshot_date&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;snapshot_date&#x27;),
+          &#x27;balance&#x27;,
+          CASE
+            WHEN JSONB_TYPEOF(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;)) = &#x27;number&#x27;
+            AND NOT CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;) AS TEXT) ~ &#x27;[.eE]&#x27;
+            THEN CAST(CAST(JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;) AS TEXT) || &#x27;.0&#x27; AS JSONB)
+            ELSE JSONB_EXTRACT_PATH(_fm_j0, &#x27;balance&#x27;)
+          END
+        )
+      END
+    FROM UNNEST(&quot;SNAPSHOTS&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;snapshot_date&quot; AS &quot;final_row__snapshot_date&quot;,
+    CASE WHEN IS_NAN(&quot;balance&quot;) OR IS_INFINITE(&quot;balance&quot;) THEN NULL ELSE &quot;balance&quot; END AS &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(SUBSTR(REPLACE(&quot;SNAPSHOT_DATE&quot;, &#x27;T&#x27;, &#x27; &#x27;), 1, 10) AS DATE) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN IS_NAN(CAST(&quot;BALANCE&quot; AS DOUBLE)) OR IS_INFINITE(CAST(&quot;BALANCE&quot; AS DOUBLE))
+        THEN NULL
+        ELSE CAST(&quot;BALANCE&quot; AS DOUBLE)
+      END AS &quot;BALANCE&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) AS _source(&quot;SNAP_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;SNAPSHOT_DATE&quot;, &quot;BALANCE&quot;)
+  ) AS _wrapped
+), keys_unnamed_tqfpa84b__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM UNNEST(CAST(IF(
+    CAST(10 AS BIGINT) = CAST(12 AS BIGINT),
+    ARRAY[CAST(10 AS BIGINT)],
+    IF(
+      CAST(CEIL((
+        CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+      ) * 1E0 / 1) AS BIGINT) &lt; 1,
+      FILTER(ARRAY[CAST(10 AS BIGINT)], _fm_x -&gt; FALSE),
+      FILTER(
+        TRANSFORM(
+          ARRAY_UNION(
+            FLATTEN(
+              TRANSFORM(
+                SEQUENCE(
+                  0,
+                  CAST(CEIL(
+                    CAST(CEIL((
+                      CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT) / CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    )
+                  ) AS BIGINT) - 1
+                ),
+                _fm_i -&gt; TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_j -&gt; _fm_i * CAST(CEIL(
+                    SQRT(CAST(CEIL((
+                      CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT))
+                  ) AS BIGINT) + _fm_j
+                )
+              )
+            ),
+            ARRAY[CAST(CEIL((
+              CAST(12 AS BIGINT) - CAST(10 AS BIGINT)
+            ) * 1E0 / 1) AS BIGINT)]
+          ),
+          _fm_x -&gt; CAST(10 AS BIGINT) + _fm_x * 1
+        ),
+        _fm_x -&gt; CASE
+          WHEN CAST(12 AS BIGINT) &lt; CAST(10 AS BIGINT)
+          THEN _fm_x &gt;= CAST(12 AS BIGINT) AND _fm_x &lt;= CAST(10 AS BIGINT)
+          ELSE _fm_x &gt;= CAST(10 AS BIGINT) AND _fm_x &lt;= CAST(12 AS BIGINT)
+        END
+      )
+    )
+  ) AS ARRAY(BIGINT))) AS t(&quot;SNAP_ID&quot;)
+), keys_unnamed_2jdufh9y__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot; AS &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    COALESCE(
+      ARRAY_AGG(
+        CAST(ROW(
+          &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;,
+          CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE)
+        ) AS ROW(snapshot_date DATE, balance DOUBLE)) ORDER BY &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; ASC, CAST(ROW(
+          &quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot;,
+          CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE)
+        ) AS ROW(snapshot_date DATE, balance DOUBLE)) IS NULL ASC, CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS DATE) ASC, CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS DOUBLE) ASC
+      ),
+      CAST(ARRAY[] AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE)))
+    ) AS &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;SNAP_ID&quot; AS BIGINT) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tqfpa84b__w3
+  ) AS &quot;source_UNNAMED_TQFPA84B&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS &quot;SNAP_LIST&quot;
+    ON &quot;SNAP_LIST&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TQFPA84B&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    &quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(base_agg.&quot;UNNAMED_FEATURE_24XN6U&quot; AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE))),
+        CAST(ARRAY[] AS ARRAY(ROW(snapshot_date DATE, balance DOUBLE)))
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2jdufh9y__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_GSQ4M4&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;SNAPSHOT_DATE&quot;) AS &quot;final_row__snapshot_date&quot;,
+    CASE
+      WHEN NOT isFinite(CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64)))
+      THEN NULL
+      ELSE CAST(toNullable(&quot;BALANCE&quot;) AS Nullable(Float64))
+    END AS &quot;final_row__balance&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;SNAPSHOT_DATE&quot; AS Nullable(Date32)) AS &quot;SNAPSHOT_DATE&quot;,
+      CASE
+        WHEN NOT isFinite(CAST(_source.&quot;BALANCE&quot; AS Nullable(Float64)))
+        THEN NULL
+        ELSE CAST(_source.&quot;BALANCE&quot; AS Nullable(Float64))
+      END AS &quot;BALANCE&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;SNAP_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;SNAPSHOT_DATE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;BALANCE&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+              tuple(&#x27;12&#x27;, &#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_tqfpa84b__w3 AS (
+  SELECT
+    &quot;SNAP_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST(range(
+          toInt64(ifNull(CAST(10 AS Nullable(Int64)), 0)),
+          assumeNotNull(
+            CASE
+              WHEN CAST(10 AS Nullable(Int64)) IS NULL
+              OR CAST(12 AS Nullable(Int64)) IS NULL
+              OR 1 IS NULL
+              THEN toInt64(ifNull(CAST(10 AS Nullable(Int64)), 0))
+              ELSE toInt64(CAST(12 AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END)
+            END
+          ),
+          toInt64(ifNull(1, 1))
+        ) AS Array(Nullable(Int64)))
+      ) AS &quot;SNAP_ID&quot;
+  ) AS t
+), keys_unnamed_2jdufh9y__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(CAST([CAST(1 AS Nullable(Int64))] AS Array(Nullable(Int64)))) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_3_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    COALESCE(
+      arrayMap(
+        _fm_p -&gt; tupleElement(_fm_p, 1),
+        arraySort(
+          _fm_p -&gt; tuple(
+            tupleElement(_fm_p, 2),
+            tupleElement(_fm_p, 3),
+            tupleElement(_fm_p, 4),
+            tupleElement(_fm_p, 5),
+            tupleElement(_fm_p, 6),
+            tupleElement(_fm_p, 7),
+            tupleElement(_fm_p, 8),
+            tupleElement(_fm_p, 9)
+          ),
+          groupArray(
+            tuple(
+              (
+                tuple(
+                  CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                  CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                )
+              ),
+              isNull(CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32))),
+              CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)),
+              isNull(
+                (
+                  tuple(
+                    CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                    CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                  )
+                ) IS NULL
+              ),
+              (
+                tuple(
+                  CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)) AS &quot;snapshot_date&quot;,
+                  CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS Nullable(Float64)) AS &quot;balance&quot;
+                )
+              ) IS NULL,
+              isNull(CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32))),
+              CAST(&quot;SNAP_LIST&quot;.&quot;final_row__snapshot_date&quot; AS Nullable(Date32)),
+              isNull(CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS Nullable(Float64))),
+              CAST(&quot;SNAP_LIST&quot;.&quot;final_row__balance&quot; AS Nullable(Float64))
+            )
+          )
+        )
+      ),
+      CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64)))))
+    ) AS &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_tqfpa84b__w3.&quot;SNAP_ID&quot; AS Nullable(Int64)) AS &quot;SNAP_ID&quot;
+    FROM keys_unnamed_tqfpa84b__w3
+  ) AS &quot;source_UNNAMED_TQFPA84B&quot;
+  LEFT JOIN &quot;_fm_isolated_SNAP_LIST_QUERY__w2&quot; AS &quot;SNAP_LIST&quot;
+    ON &quot;SNAP_LIST&quot;.&quot;SNAP_ID&quot; = &quot;source_UNNAMED_TQFPA84B&quot;.&quot;SNAP_ID&quot;
+  GROUP BY
+    CAST(&quot;SNAP_LIST&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_GSQ4M4&quot;,
+    &quot;UNNAMED_FEATURE_24XN6U&quot;
+  FROM CTE_3_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    CASE
+      WHEN CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) IS NULL
+      THEN NULL
+      ELSE COALESCE(
+        CAST(CAST(base_agg.&quot;UNNAMED_FEATURE_24XN6U&quot; AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64))))),
+        CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Date32), Nullable(Float64))))) AS Array(Nullable(Tuple(snapshot_date Nullable(Date32), balance Nullable(Float64)))))
+      )
+    END AS &quot;SNAPSHOTS&quot;
+  FROM keys_unnamed_2jdufh9y__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2jdufh9y__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_GSQ4M4&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;SNAPSHOTS&quot;
+FROM CTE_2__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_snap_list_query__w2&quot; as (
+  select
+    *,
+    &quot;snapshot_date&quot; as &quot;final_row__snapshot_date&quot;,
+    case
+      when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+      then null
+      else cast(&quot;balance&quot; as double)
+    end as &quot;final_row__balance&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;snapshot_date&quot; as date) as &quot;snapshot_date&quot;,
+      case
+        when isnan(cast(&quot;balance&quot; as double)) or isinf(cast(&quot;balance&quot; as double))
+        then null
+        else cast(&quot;balance&quot; as double)
+      end as &quot;balance&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;1&#x27;, &#x27;2024-03-01&#x27;, &#x27;100&#x27;),
+      (&#x27;11&#x27;, &#x27;1&#x27;, &#x27;2024-01-01&#x27;, &#x27;50&#x27;),
+      (&#x27;12&#x27;, &#x27;2&#x27;, &#x27;2024-02-01&#x27;, &#x27;75&#x27;)) as _source(&quot;snap_id&quot;, &quot;customer_id&quot;, &quot;snapshot_date&quot;, &quot;balance&quot;)
+  ) as _wrapped
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_9zm2yz5w__w1 as (
+  select
+    &quot;source_snap_list_query&quot;.&quot;final_row__snapshot_date&quot; as &quot;unnamed_feature_2p62p1&quot;,
+    &quot;source_snap_list_query&quot;.&quot;final_row__balance&quot; as &quot;unnamed_feature_25zr76&quot;,
+    &quot;source_snap_list_query&quot;.&quot;final_row__customer_id&quot; as &quot;unnamed_feature_gsq4m4&quot;
+  from (
+    select distinct
+      cast(&quot;snap_id&quot; as bigint) as &quot;snap_id&quot;
+    from (
+      select
+        unnest(cast(generate_series(cast(10 as bigint), cast(12 as bigint)) as array&lt;bigint&gt;)) as &quot;snap_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_tqfpa84b&quot;
+  left join &quot;_fm_isolated_snap_list_query__w2&quot; as &quot;source_snap_list_query&quot;
+    on &quot;source_snap_list_query&quot;.&quot;snap_id&quot; = &quot;source_unnamed_tqfpa84b&quot;.&quot;snap_id&quot;
+), step_unnamed_feature_2fecca__w1 as (
+  select
+    named_struct(
+      &#x27;snapshot_date&#x27;,
+      &quot;unnamed_feature_2p62p1&quot;,
+      &#x27;balance&#x27;,
+      cast(&quot;unnamed_feature_25zr76&quot; as double)
+    ) as &quot;unnamed_feature_2fecca&quot;,
+    &quot;unnamed_feature_2p62p1&quot;,
+    &quot;unnamed_feature_gsq4m4&quot;
+  from source_external_with_bindings_9zm2yz5w__w1
+), cte_3_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_gsq4m4&quot;,
+    coalesce(
+      array_agg(
+        &quot;unnamed_feature_2fecca&quot; order by &quot;unnamed_feature_2p62p1&quot; asc, &quot;unnamed_feature_2fecca&quot; is null asc, extract_field(&quot;unnamed_feature_2fecca&quot;, named_struct(&#x27;snapshot_date&#x27;, &#x27;_&#x27;)) asc, extract_field(&quot;unnamed_feature_2fecca&quot;, named_struct(&#x27;balance&#x27;, &#x27;_&#x27;)) asc
+      ),
+      array_slice(
+        make_array(
+          named_struct(&#x27;snapshot_date&#x27;, cast(null as date), &#x27;balance&#x27;, cast(null as double))
+        ),
+        1,
+        0
+      )
+    ) as &quot;unnamed_feature_24xn6u&quot;
+  from step_unnamed_feature_2fecca__w1
+  group by
+    &quot;unnamed_feature_gsq4m4&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_gsq4m4&quot;,
+    &quot;unnamed_feature_24xn6u&quot;
+  from cte_3_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    case
+      when prev.&quot;customer_id&quot; is null
+      then null
+      else coalesce(
+        base_agg.&quot;unnamed_feature_24xn6u&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;snapshot_date&#x27;, cast(null as date), &#x27;balance&#x27;, cast(null as double))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;snapshots&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;unnamed_feature_gsq4m4&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;snapshots&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composability (docs/3-featureql/5-semantic_modeling/5-composability.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Featureql · <code>docs/3-featureql/5-semantic_modeling/5-composability.slt</code></p><h1>Composability</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/featureql/semantic_modeling/composability">https://docs.featuremesh.com/docs/featureql/semantic_modeling/composability</a>. 2 snippets.</p><ul><li><a href="#semantic_composability_fixed_grain">semantic_composability_fixed_grain</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#semantic_composability_related">semantic_composability_related</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="semantic_composability_fixed_grain"><h2>semantic_composability_fixed_grain</h2>
+<p class=muted>Id <code>docs/3-featureql/5-semantic_modeling/5-composability.slt#001.semantic_composability_fixed_grain</code>; tags: semantic_modeling, composability, projection_grain</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    k := INPUT(BIGINT),
+    src := INLINE_COLUMNS(
+        k BIGINT BIND TO k,
+        region VARCHAR,
+        store VARCHAR,
+        amount BIGINT
+        FROM JSON([
+            {&quot;k&quot;: 1, &quot;region&quot;: &quot;north&quot;, &quot;store&quot;: &quot;s1&quot;, &quot;amount&quot;: 100},
+            {&quot;k&quot;: 2, &quot;region&quot;: &quot;north&quot;, &quot;store&quot;: &quot;s2&quot;, &quot;amount&quot;: 200},
+            {&quot;k&quot;: 3, &quot;region&quot;: &quot;south&quot;, &quot;store&quot;: &quot;s3&quot;, &quot;amount&quot;: 50}
+        ])
+    ),
+    region := src[region],
+    region_label := UPPER(region),
+    total := SUM(src[amount]) GROUP BY (region)
+RETURN
+    region,
+    region_label,
+    total
+FOR
+    k := BIND_VALUES(ARRAY(1, 2, 3))
+ORDER BY region
+;</pre>
+<h3>Expected result</h3><table><tr><th>REGION <span class=muted>VARCHAR</span></th><th>REGION_LABEL <span class=muted>VARCHAR</span></th><th>TOTAL <span class=muted>BIGINT</span></th></tr><tr><td>north</td><td>NORTH</td><td>300</td></tr><tr><td>south</td><td>SOUTH</td><td>50</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;K&quot; AS BIGINT) AS &quot;K&quot;,
+      CAST(&quot;REGION&quot; AS TEXT) AS &quot;REGION&quot;,
+      CAST(&quot;STORE&quot; AS TEXT) AS &quot;STORE&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;, &#x27;s1&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;, &#x27;s2&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;south&#x27;, &#x27;s3&#x27;, &#x27;50&#x27;)) AS _source(&quot;K&quot;, &quot;REGION&quot;, &quot;STORE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_9rn1rsux__w2 AS (
+  SELECT
+    &quot;K&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;K&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__region&quot; AS &quot;REGION&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;TOTAL&quot;
+  FROM keys_unnamed_9rn1rsux__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;K&quot; = CAST(keys_unnamed_9rn1rsux__w2.&quot;K&quot; AS BIGINT)
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__region&quot;
+)
+SELECT
+  &quot;REGION&quot;,
+  TRANSLATE(UPPER(TRANSLATE(&quot;REGION&quot;, &#x27;ß&#x27;, &#x27;󰀀&#x27;)), &#x27;󰀀&#x27;, &#x27;ß&#x27;) AS &quot;REGION_LABEL&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2_aggregation__w0
+ORDER BY
+  &quot;REGION&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;REGION&quot; AS &quot;final_row__region&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;K&quot; AS BIGINT) AS &quot;K&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STORE&quot; AS VARCHAR) AS &quot;STORE&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;, &#x27;s1&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;, &#x27;s2&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;south&#x27;, &#x27;s3&#x27;, &#x27;50&#x27;)) AS _source(&quot;K&quot;, &quot;REGION&quot;, &quot;STORE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_9rn1rsux__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;K&quot; AS BIGINT) AS &quot;K&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;K&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__region&quot; AS &quot;REGION&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;SRC&quot;.&quot;final_row__amount&quot;)
+      END AS BIGINT)
+    END AS &quot;TOTAL&quot;
+  FROM keys_unnamed_9rn1rsux__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;K&quot; = keys_unnamed_9rn1rsux__w2.&quot;K&quot;
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__region&quot;
+)
+SELECT
+  &quot;REGION&quot;,
+  TRANSLATE(
+    UPPER(
+      TRANSLATE(&quot;REGION&quot;, &#x27;ƛɤᲊꟍꟛ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;, &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚&#x27;)
+    ),
+    &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚&#x27;,
+    &#x27;ƛɤᲊꟍꟛ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;
+  ) AS &quot;REGION_LABEL&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2_aggregation__w0
+ORDER BY
+  &quot;REGION&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;region&quot; AS &quot;final_row__region&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;K&quot; AS BIGINT) AS &quot;K&quot;,
+      CAST(&quot;REGION&quot; AS VARCHAR) AS &quot;REGION&quot;,
+      CAST(&quot;STORE&quot; AS VARCHAR) AS &quot;STORE&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;north&#x27;, &#x27;s1&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;, &#x27;s2&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;south&#x27;, &#x27;s3&#x27;, &#x27;50&#x27;)) AS _source(&quot;K&quot;, &quot;REGION&quot;, &quot;STORE&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_9rn1rsux__w2 AS (
+  SELECT
+    &quot;K&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;K&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__region&quot; AS &quot;REGION&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;TOTAL&quot;
+  FROM keys_unnamed_9rn1rsux__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;K&quot; = CAST(keys_unnamed_9rn1rsux__w2.&quot;K&quot; AS BIGINT)
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__region&quot;
+)
+SELECT
+  &quot;REGION&quot;,
+  TRANSLATE(
+    UPPER(
+      TRANSLATE(&quot;REGION&quot;, &#x27;ƛɤᲊꟍꟛ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;, &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚&#x27;)
+    ),
+    &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚&#x27;,
+    &#x27;ƛɤᲊꟍꟛ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;
+  ) AS &quot;REGION_LABEL&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2_aggregation__w0
+ORDER BY
+  &quot;REGION&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;REGION&quot;) AS &quot;final_row__region&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;K&quot; AS Nullable(Int64)) AS &quot;K&quot;,
+      CAST(_source.&quot;REGION&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+      CAST(_source.&quot;STORE&quot; AS Nullable(String)) AS &quot;STORE&quot;,
+      CAST(_source.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;K&quot;,
+        tupleElement(_fm_t, 2) AS &quot;REGION&quot;,
+        tupleElement(_fm_t, 3) AS &quot;STORE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;north&#x27;, &#x27;s1&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;north&#x27;, &#x27;s2&#x27;, &#x27;200&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;south&#x27;, &#x27;s3&#x27;, &#x27;50&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;SRC&quot;.&quot;final_row__region&quot; AS Nullable(String)) AS &quot;REGION&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;TOTAL&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;K&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;K&quot; = CAST(t.&quot;K&quot; AS Nullable(Int64))
+  GROUP BY
+    CAST(&quot;SRC&quot;.&quot;final_row__region&quot; AS Nullable(String))
+)
+SELECT
+  &quot;REGION&quot;,
+  translateUTF8(
+    upperUTF8(
+      translateUTF8(
+        &quot;REGION&quot;,
+        &#x27;ßŉƛǰɤΐΰևᲊẖẗẘẙẚὐὒὔὖᾀᾁᾂᾃᾄᾅᾆᾇᾈᾉᾊᾋᾌᾍᾎᾏᾐᾑᾒᾓᾔᾕᾖᾗᾘᾙᾚᾛᾜᾝᾞᾟᾠᾡᾢᾣᾤᾥᾦᾧᾨᾩᾪᾫᾬᾭᾮᾯᾲᾳᾴᾶᾷᾼῂῃῄῆῇῌῒΐῖῗῢΰῤῦῧῲῳῴῶῷῼꟍꟛﬀﬁﬂﬃﬄﬅﬆﬓﬔﬕﬖﬗ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;,
+        &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚󰀛󰀜󰀝󰀞󰀟󰀠󰀡󰀢󰀣󰀤󰀥󰀦󰀧󰀨󰀩󰀪󰀫󰀬󰀭󰀮󰀯󰀰󰀱󰀲󰀳󰀴󰀵󰀶󰀷󰀸󰀹󰀺󰀻󰀼󰀽󰀾󰀿󰁀󰁁󰁂󰁃󰁄󰁅󰁆󰁇󰁈󰁉󰁊󰁋󰁌󰁍󰁎󰁏󰁐󰁑󰁒󰁓󰁔󰁕󰁖󰁗󰁘󰁙󰁚󰁛󰁜󰁝󰁞󰁟󰁠󰁡󰁢󰁣󰁤󰁥󰁦󰁧󰁨󰁩󰁪󰁫󰁬󰁭󰁮󰁯󰁰󰁱󰁲󰁳󰁴󰁵󰁶󰁷󰁸󰁹󰁺󰁻󰁼󰁽󰁾󰁿󰂀&#x27;
+      )
+    ),
+    &#x27;󰀀󰀁󰀂󰀃󰀄󰀅󰀆󰀇󰀈󰀉󰀊󰀋󰀌󰀍󰀎󰀏󰀐󰀑󰀒󰀓󰀔󰀕󰀖󰀗󰀘󰀙󰀚󰀛󰀜󰀝󰀞󰀟󰀠󰀡󰀢󰀣󰀤󰀥󰀦󰀧󰀨󰀩󰀪󰀫󰀬󰀭󰀮󰀯󰀰󰀱󰀲󰀳󰀴󰀵󰀶󰀷󰀸󰀹󰀺󰀻󰀼󰀽󰀾󰀿󰁀󰁁󰁂󰁃󰁄󰁅󰁆󰁇󰁈󰁉󰁊󰁋󰁌󰁍󰁎󰁏󰁐󰁑󰁒󰁓󰁔󰁕󰁖󰁗󰁘󰁙󰁚󰁛󰁜󰁝󰁞󰁟󰁠󰁡󰁢󰁣󰁤󰁥󰁦󰁧󰁨󰁩󰁪󰁫󰁬󰁭󰁮󰁯󰁰󰁱󰁲󰁳󰁴󰁵󰁶󰁷󰁸󰁹󰁺󰁻󰁼󰁽󰁾󰁿󰂀&#x27;,
+    &#x27;ßŉƛǰɤΐΰևᲊẖẗẘẙẚὐὒὔὖᾈᾉᾊᾋᾌᾍᾎᾏᾈᾉᾊᾋᾌᾍᾎᾏᾘᾙᾚᾛᾜᾝᾞᾟᾘᾙᾚᾛᾜᾝᾞᾟᾨᾩᾪᾫᾬᾭᾮᾯᾨᾩᾪᾫᾬᾭᾮᾯᾲᾼᾴᾶᾷᾼῂῌῄῆῇῌῒΐῖῗῢΰῤῦῧῲῼῴῶῷῼꟍꟛﬀﬁﬂﬃﬄﬅﬆﬓﬔﬕﬖﬗ𐵰𐵱𐵲𐵳𐵴𐵵𐵶𐵷𐵸𐵹𐵺𐵻𐵼𐵽𐵾𐵿𐶀𐶁𐶂𐶃𐶄𐶅&#x27;
+  ) AS &quot;REGION_LABEL&quot;,
+  &quot;TOTAL&quot;
+FROM CTE_2_aggregation__w0
+ORDER BY
+  &quot;REGION&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_src_query__w1&quot; as (
+  select
+    *,
+    &quot;region&quot; as &quot;final_row__region&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;k&quot; as bigint) as &quot;k&quot;,
+      cast(&quot;region&quot; as varchar) as &quot;region&quot;,
+      cast(&quot;store&quot; as varchar) as &quot;store&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;north&#x27;, &#x27;s1&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;north&#x27;, &#x27;s2&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;south&#x27;, &#x27;s3&#x27;, &#x27;50&#x27;)) as _source(&quot;k&quot;, &quot;region&quot;, &quot;store&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), source_external_with_bindings_thk45ase__w0 as (
+  select
+    &quot;source_src_query&quot;.&quot;final_row__region&quot; as &quot;region&quot;,
+    &quot;source_src_query&quot;.&quot;final_row__amount&quot; as &quot;unnamed_feature_2nkre6&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;k&quot;
+  ) as t
+  left join &quot;_fm_isolated_src_query__w1&quot; as &quot;source_src_query&quot;
+    on &quot;source_src_query&quot;.&quot;k&quot; = cast(t.&quot;k&quot; as bigint)
+), cte_2_aggregation__w0 as (
+  select
+    &quot;region&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_2nkre6&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_2nkre6&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_2nkre6&quot; as decimal(38, 0))) as bigint)
+    end as &quot;total&quot;
+  from source_external_with_bindings_thk45ase__w0
+  group by
+    &quot;region&quot;
+)
+select
+  &quot;region&quot;,
+  upper(&quot;region&quot;) as &quot;region_label&quot;,
+  &quot;total&quot;
+from cte_2_aggregation__w0
+order by
+  &quot;region&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="semantic_composability_related"><h2>semantic_composability_related</h2>
+<p class=muted>Id <code>docs/3-featureql/5-semantic_modeling/5-composability.slt#002.semantic_composability_related</code>; tags: semantic_modeling, composability, related</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    customers := ENTITY(),
+    orders := ENTITY(),
+    customer_id := INPUT(BIGINT#customers),
+    order_id := INPUT(BIGINT#orders),
+    order_facts := INLINE_COLUMNS(
+        order_id BIGINT#orders BIND TO order_id,
+        customer_id BIGINT#customers,
+        amount BIGINT
+        FROM JSON([
+            {&quot;order_id&quot;: 101, &quot;customer_id&quot;: 1, &quot;amount&quot;: 10},
+            {&quot;order_id&quot;: 102, &quot;customer_id&quot;: 1, &quot;amount&quot;: 20},
+            {&quot;order_id&quot;: 103, &quot;customer_id&quot;: 2, &quot;amount&quot;: 40}
+        ])
+    ),
+    order_amount := order_facts[amount],
+    order_customer := order_facts[customer_id],
+    lifetime := RELATED(
+        SUM(order_amount) GROUP BY (order_customer) VIA customer_id
+    )
+RETURN
+    customer_id,
+    lifetime
+FOR
+    customer_id := BIND_VALUES(ARRAY(1, 2)),
+    NESTED order_id := BIND_VALUES(ARRAY(101, 102, 103))
+ORDER BY customer_id
+;</pre>
+<h3>Expected result</h3><table><tr><th>CUSTOMER_ID <span class=muted>BIGINT</span></th><th>LIFETIME <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>30</td></tr><tr><td>2</td><td>40</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;40&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_qg1dwrpv__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST([CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS BIGINT[])) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2d1hypub__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[])) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot; AS &quot;ORDER_CUSTOMER&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(ORDER_AMOUNT) GROUP BY (ORDER_CUSTOMER). Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_qg1dwrpv__w3
+  ) AS &quot;source_UNNAMED_QG1DWRPV&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS &quot;ORDER_FACTS&quot;
+    ON &quot;ORDER_FACTS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_QG1DWRPV&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_CUSTOMER&quot;,
+    &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_T7G41M&quot; AS &quot;LIFETIME&quot;
+  FROM keys_unnamed_2d1hypub__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;ORDER_CUSTOMER&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;LIFETIME&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;,
+    &quot;CUSTOMER_ID&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;40&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_qg1dwrpv__w3 AS (
+  SELECT
+    CAST(t_2.&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+  FROM (VALUES
+    (CAST(101 AS BIGINT)),
+    (CAST(102 AS BIGINT)),
+    (CAST(103 AS BIGINT))) AS t_2(&quot;ORDER_ID&quot;)
+), keys_unnamed_2d1hypub__w0 AS (
+  SELECT
+    CAST(t_1.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT))) AS t_1(&quot;CUSTOMER_ID&quot;)
+), step_order_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM keys_unnamed_qg1dwrpv__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot; AS &quot;ORDER_CUSTOMER&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(ORDER_AMOUNT) GROUP BY (ORDER_CUSTOMER). Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot;)
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;ORDER_ID&quot;
+    FROM step_order_id__w3
+  ) AS &quot;source_UNNAMED_QG1DWRPV&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS &quot;ORDER_FACTS&quot;
+    ON &quot;ORDER_FACTS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_QG1DWRPV&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ORDER_CUSTOMER&quot;,
+    &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS NOT MATERIALIZED (
+  SELECT
+    keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_T7G41M&quot; AS &quot;LIFETIME&quot;
+  FROM keys_unnamed_2d1hypub__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; = base_agg.&quot;ORDER_CUSTOMER&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;LIFETIME&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;,
+      CAST(&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;40&#x27;)) AS _source(&quot;ORDER_ID&quot;, &quot;CUSTOMER_ID&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_qg1dwrpv__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(101 AS BIGINT), CAST(102 AS BIGINT), CAST(103 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ORDER_ID&quot;)
+), keys_unnamed_2d1hypub__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;CUSTOMER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot; AS &quot;ORDER_CUSTOMER&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+        AND SUM(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(ORDER_AMOUNT) GROUP BY (ORDER_CUSTOMER). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS DECIMAL(38, 0)))
+      END AS BIGINT)
+    END AS &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;ORDER_ID&quot; AS BIGINT) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_qg1dwrpv__w3
+  ) AS &quot;source_UNNAMED_QG1DWRPV&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS &quot;ORDER_FACTS&quot;
+    ON &quot;ORDER_FACTS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_QG1DWRPV&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    &quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot;
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_CUSTOMER&quot;,
+    &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_T7G41M&quot; AS &quot;LIFETIME&quot;
+  FROM keys_unnamed_2d1hypub__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS BIGINT) = base_agg.&quot;ORDER_CUSTOMER&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;LIFETIME&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;,
+    toNullable(&quot;CUSTOMER_ID&quot;) AS &quot;final_row__customer_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;,
+      CAST(_source.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+      CAST(_source.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ORDER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CUSTOMER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;101&#x27;, &#x27;1&#x27;, &#x27;10&#x27;), tuple(&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20&#x27;), tuple(&#x27;103&#x27;, &#x27;2&#x27;, &#x27;40&#x27;)]) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_qg1dwrpv__w3 AS (
+  SELECT
+    &quot;ORDER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(101 AS Nullable(Int64)),
+          CAST(102 AS Nullable(Int64)),
+          CAST(103 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ORDER_ID&quot;
+  ) AS t
+), keys_unnamed_2d1hypub__w0 AS (
+  SELECT
+    &quot;CUSTOMER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([CAST(1 AS Nullable(Int64)), CAST(2 AS Nullable(Int64))] AS Array(Nullable(Int64)))
+      ) AS &quot;CUSTOMER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64)) AS &quot;ORDER_CUSTOMER&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(ORDER_AMOUNT) GROUP BY (ORDER_CUSTOMER). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_qg1dwrpv__w3.&quot;ORDER_ID&quot; AS Nullable(Int64)) AS &quot;ORDER_ID&quot;
+    FROM keys_unnamed_qg1dwrpv__w3
+  ) AS &quot;source_UNNAMED_QG1DWRPV&quot;
+  LEFT JOIN &quot;_fm_isolated_ORDER_FACTS_QUERY__w2&quot; AS &quot;ORDER_FACTS&quot;
+    ON &quot;ORDER_FACTS&quot;.&quot;ORDER_ID&quot; = &quot;source_UNNAMED_QG1DWRPV&quot;.&quot;ORDER_ID&quot;
+  GROUP BY
+    CAST(&quot;ORDER_FACTS&quot;.&quot;final_row__customer_id&quot; AS Nullable(Int64))
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;ORDER_CUSTOMER&quot;,
+    &quot;UNNAMED_FEATURE_T7G41M&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2__w0 AS (
+  SELECT
+    CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) AS &quot;CUSTOMER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_T7G41M&quot; AS &quot;LIFETIME&quot;
+  FROM keys_unnamed_2d1hypub__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2d1hypub__w0.&quot;CUSTOMER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;ORDER_CUSTOMER&quot;
+)
+SELECT
+  &quot;CUSTOMER_ID&quot;,
+  &quot;LIFETIME&quot;
+FROM CTE_2__w0
+ORDER BY
+  &quot;CUSTOMER_ID&quot; ASC
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_order_facts_query__w2&quot; as (
+  select
+    *,
+    &quot;amount&quot; as &quot;final_row__amount&quot;,
+    &quot;customer_id&quot; as &quot;final_row__customer_id&quot;
+  from (
+    select
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;,
+      cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;
+    from (values
+      (&#x27;101&#x27;, &#x27;1&#x27;, &#x27;10&#x27;),
+      (&#x27;102&#x27;, &#x27;1&#x27;, &#x27;20&#x27;),
+      (&#x27;103&#x27;, &#x27;2&#x27;, &#x27;40&#x27;)) as _source(&quot;order_id&quot;, &quot;customer_id&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), step_customer_id__w0 as (
+  select
+    cast(&quot;customer_id&quot; as bigint) as &quot;customer_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint))) as &quot;customer_id&quot;
+  ) as t_2
+), source_external_with_bindings_6khwprjz__w1 as (
+  select
+    &quot;source_order_facts_query&quot;.&quot;final_row__amount&quot; as &quot;order_amount&quot;,
+    &quot;source_order_facts_query&quot;.&quot;final_row__customer_id&quot; as &quot;order_customer&quot;
+  from (
+    select distinct
+      cast(&quot;order_id&quot; as bigint) as &quot;order_id&quot;
+    from (
+      select
+        unnest(make_array(cast(101 as bigint), cast(102 as bigint), cast(103 as bigint))) as &quot;order_id&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_qg1dwrpv&quot;
+  left join &quot;_fm_isolated_order_facts_query__w2&quot; as &quot;source_order_facts_query&quot;
+    on &quot;source_order_facts_query&quot;.&quot;order_id&quot; = &quot;source_unnamed_qg1dwrpv&quot;.&quot;order_id&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;order_customer&quot;,
+    case
+      when not (
+        sum(cast(&quot;order_amount&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;order_amount&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the unnamed feature defined with SUM(ORDER_AMOUNT) GROUP BY (ORDER_CUSTOMER). Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;order_amount&quot; as decimal(38, 0))) as bigint)
+    end as &quot;unnamed_feature_t7g41m&quot;
+  from source_external_with_bindings_6khwprjz__w1
+  group by
+    &quot;order_customer&quot;
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;order_customer&quot;,
+    &quot;unnamed_feature_t7g41m&quot;
+  from cte_2_aggregation__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;customer_id&quot; as &quot;customer_id&quot;,
+    base_agg.&quot;unnamed_feature_t7g41m&quot; as &quot;lifetime&quot;
+  from step_customer_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;customer_id&quot; = base_agg.&quot;order_customer&quot;
+)
+select
+  &quot;customer_id&quot;,
+  &quot;lifetime&quot;
+from cte_2__w0
+order by
+  &quot;customer_id&quot; asc
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

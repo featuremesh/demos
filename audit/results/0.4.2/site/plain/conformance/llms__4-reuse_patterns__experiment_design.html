@@ -1,0 +1,2296 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Experiment design (llms/4-reuse_patterns/experiment_design.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Reuse patterns · <code>llms/4-reuse_patterns/experiment_design.slt</code></p><h1>Experiment design</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/experiment_design.md">https://docs.featuremesh.com/llms/experiment_design.md</a>. 4 snippets.</p><ul><li><a href="#help_experiment_setup">help_experiment_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_experiment_activation">help_experiment_activation</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving impossible by design</li><li><a href="#help_experiment_conversion">help_experiment_conversion</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving impossible by design</li><li><a href="#help_experiment_teardown">help_experiment_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_experiment_setup"><h2>help_experiment_setup</h2>
+<p class=muted>Id <code>llms/4-reuse_patterns/experiment_design.slt#001.help_experiment_setup</code></p>
+<h3>FeatureQL</h3><pre>{{ create_schema(&#x27;help_exp_bench&#x27;) }}
+DROP TABLE IF EXISTS help_exp_bench.events;
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+CREATE TABLE help_exp_bench.assignments AS
+SELECT user_id, experiment_id, variant, assigned_at
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, CAST(1 AS BIGINT) AS experiment_id, &#x27;control&#x27; AS variant, DATE &#x27;2024-02-01&#x27; AS assigned_at
+    UNION ALL SELECT CAST(1002 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(1 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-02-03&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-03&#x27;
+    -- experiment 2 (conversion + contamination test)
+    UNION ALL SELECT CAST(1001 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(2 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-10&#x27;
+) AS t;
+CREATE TABLE help_exp_bench.events AS
+SELECT CAST(ROW_NUMBER() OVER (ORDER BY user_id, ts, event_type) AS BIGINT) AS event_id, user_id, event_type, ts
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, &#x27;activate&#x27; AS event_type, TIMESTAMP &#x27;2024-02-01 10:45:00&#x27; AS ts
+    UNION ALL SELECT CAST(1002 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-01 11:20:00&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-04 15:00:00&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-03 10:30:00&#x27;
+    -- purchase events for experiment 2 conversion
+    UNION ALL SELECT CAST(1001 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-08 09:00:00&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-12 11:00:00&#x27;
+) AS t;
+SELECT 1 AS ok</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>CREATE SCHEMA IF NOT EXISTS help_exp_bench;
+
+DROP TABLE IF EXISTS help_exp_bench.events;
+
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+
+CREATE TABLE help_exp_bench.assignments AS
+SELECT user_id, experiment_id, variant, assigned_at
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, CAST(1 AS BIGINT) AS experiment_id, &#x27;control&#x27; AS variant, DATE &#x27;2024-02-01&#x27; AS assigned_at
+    UNION ALL SELECT CAST(1002 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(1 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-02-03&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-03&#x27;
+    -- experiment 2 (conversion + contamination test)
+    UNION ALL SELECT CAST(1001 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(2 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-10&#x27;
+) AS t;
+
+CREATE TABLE help_exp_bench.events AS
+SELECT CAST(ROW_NUMBER() OVER (ORDER BY user_id, ts, event_type) AS BIGINT) AS event_id, user_id, event_type, ts
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, &#x27;activate&#x27; AS event_type, TIMESTAMP &#x27;2024-02-01 10:45:00&#x27; AS ts
+    UNION ALL SELECT CAST(1002 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-01 11:20:00&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-04 15:00:00&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-03 10:30:00&#x27;
+    -- purchase events for experiment 2 conversion
+    UNION ALL SELECT CAST(1001 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-08 09:00:00&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-12 11:00:00&#x27;
+) AS t;
+
+SELECT 1 AS ok;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>CREATE DATABASE IF NOT EXISTS help_exp_bench;
+
+DROP TABLE IF EXISTS help_exp_bench.events;
+
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+
+CREATE TABLE help_exp_bench.assignments AS
+SELECT user_id, experiment_id, variant, assigned_at
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, CAST(1 AS BIGINT) AS experiment_id, &#x27;control&#x27; AS variant, DATE &#x27;2024-02-01&#x27; AS assigned_at
+    UNION ALL SELECT CAST(1002 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(1 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-02-03&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), CAST(1 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-02-03&#x27;
+    -- experiment 2 (conversion + contamination test)
+    UNION ALL SELECT CAST(1001 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), CAST(2 AS BIGINT), &#x27;treatment&#x27;, DATE &#x27;2024-03-01&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), CAST(2 AS BIGINT), &#x27;control&#x27;, DATE &#x27;2024-03-10&#x27;
+) AS t;
+
+CREATE TABLE help_exp_bench.events AS
+SELECT CAST(ROW_NUMBER() OVER (ORDER BY user_id, ts, event_type) AS BIGINT) AS event_id, user_id, event_type, ts
+FROM (
+    SELECT CAST(1001 AS BIGINT) AS user_id, &#x27;activate&#x27; AS event_type, TIMESTAMP &#x27;2024-02-01 10:45:00&#x27; AS ts
+    UNION ALL SELECT CAST(1002 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-01 11:20:00&#x27;
+    UNION ALL SELECT CAST(1003 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-04 15:00:00&#x27;
+    UNION ALL SELECT CAST(1004 AS BIGINT), &#x27;activate&#x27;, TIMESTAMP &#x27;2024-02-03 10:30:00&#x27;
+    -- purchase events for experiment 2 conversion
+    UNION ALL SELECT CAST(1001 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-08 09:00:00&#x27;
+    UNION ALL SELECT CAST(1009 AS BIGINT), &#x27;purchase&#x27;, TIMESTAMP &#x27;2024-03-12 11:00:00&#x27;
+) AS t;
+
+SELECT 1 AS ok;</pre>
+<p>Serving:</p><pre>create schema if not exists help_exp_bench;
+
+drop table if exists help_exp_bench.events;
+
+drop table if exists help_exp_bench.assignments;
+
+create table help_exp_bench.assignments as
+select user_id, experiment_id, variant, assigned_at
+from (
+    select cast(1001 as bigint) as user_id, cast(1 as bigint) as experiment_id, &#x27;control&#x27; as variant, date &#x27;2024-02-01&#x27; as assigned_at
+    union all select cast(1002 as bigint), cast(1 as bigint), &#x27;treatment&#x27;, date &#x27;2024-02-01&#x27;
+    union all select cast(1003 as bigint), cast(1 as bigint), &#x27;control&#x27;, date &#x27;2024-02-03&#x27;
+    union all select cast(1004 as bigint), cast(1 as bigint), &#x27;treatment&#x27;, date &#x27;2024-02-03&#x27;
+    -- experiment 2 (conversion + contamination test)
+    union all select cast(1001 as bigint), cast(2 as bigint), &#x27;control&#x27;, date &#x27;2024-03-01&#x27;
+    union all select cast(1003 as bigint), cast(2 as bigint), &#x27;treatment&#x27;, date &#x27;2024-03-01&#x27;
+    union all select cast(1009 as bigint), cast(2 as bigint), &#x27;control&#x27;, date &#x27;2024-03-10&#x27;
+) as t;
+
+create table help_exp_bench.events as
+select cast(row_number() over (order by user_id, ts, event_type) as bigint) as event_id, user_id, event_type, ts
+from (
+    select cast(1001 as bigint) as user_id, &#x27;activate&#x27; as event_type, timestamp &#x27;2024-02-01 10:45:00&#x27; as ts
+    union all select cast(1002 as bigint), &#x27;activate&#x27;, timestamp &#x27;2024-02-01 11:20:00&#x27;
+    union all select cast(1003 as bigint), &#x27;activate&#x27;, timestamp &#x27;2024-02-04 15:00:00&#x27;
+    union all select cast(1004 as bigint), &#x27;activate&#x27;, timestamp &#x27;2024-02-03 10:30:00&#x27;
+    -- purchase events for experiment 2 conversion
+    union all select cast(1001 as bigint), &#x27;purchase&#x27;, timestamp &#x27;2024-03-08 09:00:00&#x27;
+    union all select cast(1009 as bigint), &#x27;purchase&#x27;, timestamp &#x27;2024-03-12 11:00:00&#x27;
+) as t;
+
+select 1 as ok;</pre>
+</section>
+<section class=snippet id="help_experiment_activation"><h2>help_experiment_activation</h2>
+<p class=muted>Id <code>llms/4-reuse_patterns/experiment_design.slt#002.help_experiment_activation</code>; depends on help_experiment_setup</p>
+<p>Gates:</p><pre>skipif snowflake AND exclude-timeout: over the 10 s statement timeout on snowflake (tiny data; bad plan)
+skipif serving AND exclude-sqlg-incompatibility: FROM SQL names no source, and serving reads tables through a source (UE/SERVING-SQL-WITHOUT-SOURCE, by design)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    exp_users := ENTITY(),
+    user_id := INPUT(BIGINT#exp_users),
+    exp_events := ENTITY(),
+    event_id := INPUT(BIGINT#exp_events),
+    assign_source := EXTERNAL_COLUMNS(
+        user_id BIGINT#exp_users BIND TO user_id,
+        variant VARCHAR
+        FROM SQL(SELECT user_id, variant FROM help_exp_bench.assignments WHERE experiment_id = 1)
+    ),
+    event_source := EXTERNAL_COLUMNS(
+        event_id BIGINT#exp_events BIND TO event_id,
+        user_id BIGINT#exp_users,
+        event_type VARCHAR
+        FROM TABLE(help_exp_bench.events)
+    ),
+    variant := assign_source[variant],
+    did_activate := user_id.RELATED(
+        COUNT_IF(event_source[event_type] = &#x27;activate&#x27;)
+        GROUP BY (event_source[user_id])
+    )
+    &gt; 0,
+    assigned := COUNT() GROUP BY (variant),
+    activated := COUNT_IF(did_activate) GROUP BY (variant),
+    p := activated::DOUBLE / assigned::DOUBLE,
+    se := SQRT(p * (1e0 - p) / assigned::DOUBLE),
+    activation_rate := ROUND(p, 4),
+    ci_low := ROUND(GREATEST(0e0, p - 1.96e0 * se), 4),
+    ci_high := ROUND(LEAST(1e0, p + 1.96e0 * se), 4)
+RETURN
+    variant,
+    assigned,
+    activated,
+    activation_rate,
+    ci_low,
+    ci_high
+FOR
+    user_id := BIND_COLUMNS(
+        user_id
+        FROM SQL(
+        SELECT user_id FROM help_exp_bench.assignments WHERE experiment_id = 1
+    )
+    ),
+    NESTED event_id := BIND_COLUMNS(
+        event_id
+        FROM TABLE(help_exp_bench.events)
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>VARIANT <span class=muted>VARCHAR</span></th><th>ASSIGNED <span class=muted>BIGINT</span></th><th>ACTIVATED <span class=muted>BIGINT</span></th><th>ACTIVATION_RATE <span class=muted>DATE</span></th><th>CI_LOW <span class=muted>DATE</span></th><th>CI_HIGH <span class=muted>DATE</span></th></tr><tr><td>control</td><td>2</td><td>2</td><td>1</td><td>1</td><td>1</td></tr><tr><td>treatment</td><td>2</td><td>2</td><td>1</td><td>1</td><td>1</td></tr><tr><td>==== serving</td></tr><tr><td>ERROR UE/SERVING-SQL-WITHOUT-SOURCE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>impossible by design</td><td>skipif serving AND exclude-sqlg-incompatibility: FROM SQL names no source, and serving reads tables through a source (UE/SERVING-SQL-WITHOUT-SOURCE, by design)</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;variant&quot; AS &quot;final_row__variant&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;VARIANT&quot; AS &quot;VARIANT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_1
+  ) AS _wrapped_1
+), source_external_with_bindings_2mryhmwm__w2 AS (
+  SELECT
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__event_type&quot; AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;, /*  */
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+  FROM (
+    SELECT
+      &quot;EVENT_ID&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__user_id&quot;
+    FROM (
+      SELECT
+        *,
+        &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+        &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+      FROM (
+        SELECT
+          CAST(EVENT_ID AS BIGINT) AS &quot;EVENT_ID&quot;,
+          USER_ID,
+          EVENT_TYPE
+        FROM help_exp_bench.events
+      ) AS _wrapped_2
+    ) AS _bind_columns_own_table
+  ) AS &quot;source_EVENT_SOURCE_QUERY&quot;
+), keys_unnamed_2x83yrhk__w3 AS (
+  SELECT
+    _source_2.&quot;user_id&quot; AS &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 1
+  ) AS _source_2
+), step_event_id__w2 AS (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2SGXSN&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    CAST(&quot;UNNAMED_FEATURE_RQS3DQ&quot; AS TEXT) AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;
+  FROM source_external_with_bindings_2mryhmwm__w2
+), step_user_id__w3 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2x83yrhk__w3
+), step_unnamed_feature_n9w413__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_RQS3DQ&quot; = &#x27;activate&#x27; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+    &quot;UNNAMED_FEATURE_2SGXSN&quot;
+  FROM step_event_id__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; AS _fm_fa_p0,
+        COALESCE(CAST(COUNT_IF(&quot;UNNAMED_FEATURE_N9W413&quot;) AS BIGINT), 0) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_N9W413&quot; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+          &quot;UNNAMED_FEATURE_2SGXSN&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;
+        FROM step_unnamed_feature_n9w413__w2
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w3
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS TEXT) AS &quot;VARIANT&quot;,
+    {&#x27;feature_or_field_64ks9zbk&#x27;: COALESCE(
+      CAST(COUNT_IF(
+        (
+          CASE
+            WHEN CAST(assignments.user_id AS BIGINT) IS NULL
+            THEN NULL
+            ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;, 0)
+          END
+        ) &gt; CAST(0 AS BIGINT)
+      ) AS BIGINT),
+      0
+    ), &#x27;feature_or_field_zf677mk1&#x27;: CAST(COUNT(*) AS BIGINT)} AS &quot;AGGREGATE_43MGJTP4&quot;
+  FROM help_exp_bench.assignments
+  LEFT JOIN &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS &quot;source_ASSIGN_SOURCE_QUERY&quot;
+    ON &quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = assignments.user_id
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(assignments.user_id AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  WHERE
+    assignments.experiment_id = 1
+  GROUP BY
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS TEXT)
+), CTE_3__w0 AS (
+  SELECT
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3_aggregation__w0
+), step_activated__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_64ks9zbk&quot; AS BIGINT) AS &quot;ACTIVATED&quot;,
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_zf677mk1&quot; AS BIGINT) AS &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3__w0
+), step_p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_3&quot;)
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_3&quot;
+    END AS &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL OR CAST(&quot;ACTIVATED&quot; AS DOUBLE) IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE) &lt;&gt; 0 AND NOT ISNAN(CAST(&quot;ASSIGNED&quot; AS DOUBLE))
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CASE
+          WHEN CAST(&quot;ACTIVATED&quot; AS DOUBLE) IS NULL OR CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) = 0.0
+          THEN ERROR(
+            &#x27;Division by zero at runtime when computing the feature P. Please check your data or adapt the definition to consider / 0 values.&#x27;
+          )
+          ELSE CAST((
+            CAST(&quot;ACTIVATED&quot; AS DOUBLE)
+          ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE) AS DOUBLE)
+        END
+      END AS &quot;_FM_SHARED_3&quot;
+    FROM step_activated__w0
+  ) AS step_activated__w0
+), step_activation_rate__w0 AS (
+  SELECT
+    CAST(ROUND(&quot;P&quot;, CAST(CAST(4 AS BIGINT) AS INT)) AS DOUBLE) AS &quot;ACTIVATION_RATE&quot;,
+    CAST((
+      CAST(&#x27;1.0&#x27; AS DOUBLE)
+    ) - (
+      &quot;P&quot;
+    ) AS DOUBLE) AS &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_p__w0
+), step_unnamed_feature_2zbfeh__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS DOUBLE))
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_activation_rate__w0
+), step_unnamed_feature_yff59p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_2&quot;)
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL OR &quot;UNNAMED_FEATURE_2ZBFEH&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE) &lt;&gt; 0 AND NOT ISNAN(CAST(&quot;ASSIGNED&quot; AS DOUBLE))
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_2ZBFEH&quot; IS NULL OR CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL
+          THEN CAST(NULL AS DOUBLE)
+          WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) = 0.0
+          THEN ERROR(
+            &#x27;Division by zero at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition to consider / 0 values.&#x27;
+          )
+          ELSE CAST((
+            CAST(&quot;UNNAMED_FEATURE_2ZBFEH&quot; AS DOUBLE)
+          ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE) AS DOUBLE)
+        END
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM step_unnamed_feature_2zbfeh__w0
+  ) AS step_unnamed_feature_2zbfeh__w0
+), step_se__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(&quot;_FM_SHARED_1&quot;)
+      THEN ERROR(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END AS &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_YFF59P&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT &quot;UNNAMED_FEATURE_YFF59P&quot; &gt;= 0 AND NOT ISNAN(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+        THEN ERROR(
+          &#x27;ARGUMENT-MUST-BE-NON-NEGATIVE: SQRT() requires a non-negative argument (&gt;= 0) at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE SQRT(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_yff59p__w0
+  ) AS step_unnamed_feature_yff59p__w0
+), step_unnamed_feature_2mcbsg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      CAST((
+        CAST(&#x27;1.96&#x27; AS DOUBLE)
+      ) * (
+        &quot;SE&quot;
+      ) AS DOUBLE) AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+      &quot;SE&quot;,
+      &quot;UNNAMED_FEATURE_YFF59P&quot;,
+      &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+      &quot;ACTIVATION_RATE&quot;,
+      &quot;UNNAMED_FEATURE_3A24YE&quot;,
+      &quot;P&quot;,
+      &quot;ACTIVATED&quot;,
+      &quot;ASSIGNED&quot;,
+      &quot;VARIANT&quot;,
+      &quot;AGGREGATE_43MGJTP4&quot;
+    FROM step_se__w0
+  ) AS _shared
+), step_ci_high__w0 AS (
+  SELECT
+    CAST(ROUND(
+      CASE
+        WHEN CAST(&#x27;1.0&#x27; AS DOUBLE) IS NULL
+        OR CASE
+          WHEN NOT ISFINITE(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE))
+          THEN ERROR(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE)
+        END IS NULL
+        THEN NULL
+        ELSE LEAST(
+          CAST(&#x27;1.0&#x27; AS DOUBLE),
+          CASE
+            WHEN NOT ISFINITE(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE)
+          END
+        )
+      END,
+      CAST(CAST(4 AS BIGINT) AS INT)
+    ) AS DOUBLE) AS &quot;CI_HIGH&quot;,
+    CAST(ROUND(
+      CASE
+        WHEN CAST(&#x27;0.0&#x27; AS DOUBLE) IS NULL
+        OR CASE
+          WHEN NOT ISFINITE(CAST((
+            &quot;P&quot;
+          ) - (
+            &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+          ) AS DOUBLE))
+          THEN ERROR(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST((
+            &quot;P&quot;
+          ) - (
+            &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+          ) AS DOUBLE)
+        END IS NULL
+        THEN NULL
+        ELSE GREATEST(
+          CAST(&#x27;0.0&#x27; AS DOUBLE),
+          CASE
+            WHEN NOT ISFINITE(CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS DOUBLE))
+            THEN ERROR(
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS DOUBLE)
+          END
+        )
+      END,
+      CAST(CAST(4 AS BIGINT) AS INT)
+    ) AS DOUBLE) AS &quot;CI_LOW&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_unnamed_feature_2mcbsg__w0
+)
+SELECT
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED&quot; AS &quot;ASSIGNED&quot;,
+  &quot;ACTIVATED&quot; AS &quot;ACTIVATED&quot;,
+  &quot;ACTIVATION_RATE&quot; AS &quot;ACTIVATION_RATE&quot;,
+  &quot;CI_LOW&quot; AS &quot;CI_LOW&quot;,
+  &quot;CI_HIGH&quot; AS &quot;CI_HIGH&quot;
+FROM step_ci_high__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;VARIANT&quot; AS &quot;final_row__variant&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;variant&quot; AS &quot;VARIANT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_1
+  ) AS _wrapped_1
+), source_external_with_bindings_2mryhmwm__w2 AS (
+  SELECT
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__event_type&quot; AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;, /*  */
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+  FROM (
+    SELECT
+      &quot;EVENT_ID&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__user_id&quot;
+    FROM (
+      SELECT
+        *,
+        &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+        &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+      FROM (
+        SELECT
+          CAST(EVENT_ID AS BIGINT) AS &quot;EVENT_ID&quot;,
+          USER_ID,
+          EVENT_TYPE
+        FROM help_exp_bench.events
+      ) AS _wrapped_2
+    ) AS _bind_columns_own_table
+  ) AS &quot;source_EVENT_SOURCE_QUERY&quot;
+), keys_unnamed_2x83yrhk__w3 AS NOT MATERIALIZED (
+  SELECT
+    _source_2.&quot;user_id&quot; AS &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 1
+  ) AS _source_2
+), step_event_id__w2 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2SGXSN&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    CAST(&quot;UNNAMED_FEATURE_RQS3DQ&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;
+  FROM source_external_with_bindings_2mryhmwm__w2
+), step_user_id__w3 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2x83yrhk__w3
+), step_unnamed_feature_n9w413__w2 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_RQS3DQ&quot; = &#x27;activate&#x27; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+    &quot;UNNAMED_FEATURE_2SGXSN&quot;
+  FROM step_event_id__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; AS _fm_fa_p0,
+        COALESCE(CAST(SUM(CASE WHEN &quot;UNNAMED_FEATURE_N9W413&quot; THEN 1 ELSE 0 END) AS BIGINT), 0) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_N9W413&quot; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+          &quot;UNNAMED_FEATURE_2SGXSN&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;
+        FROM step_unnamed_feature_n9w413__w2
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w3
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR) AS &quot;VARIANT&quot;,
+    JSONB_BUILD_OBJECT(
+      &#x27;feature_or_field_64ks9zbk&#x27;,
+      COALESCE(
+        CAST(SUM(
+          CASE
+            WHEN (
+              CASE
+                WHEN CAST(assignments.user_id AS BIGINT) IS NULL
+                THEN NULL
+                ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;, 0)
+              END
+            ) &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        ) AS BIGINT),
+        0
+      ),
+      &#x27;feature_or_field_zf677mk1&#x27;,
+      CAST(COUNT(*) AS BIGINT)
+    ) AS &quot;AGGREGATE_43MGJTP4&quot;
+  FROM help_exp_bench.assignments
+  LEFT JOIN &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS &quot;source_ASSIGN_SOURCE_QUERY&quot;
+    ON &quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = assignments.user_id
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(assignments.user_id AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  WHERE
+    assignments.experiment_id = 1
+  GROUP BY
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR)
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3_aggregation__w0
+), step_activated__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_43MGJTP4&quot; -&gt;&gt; &#x27;feature_or_field_64ks9zbk&#x27; AS BIGINT) AS &quot;ACTIVATED&quot;,
+    CAST(&quot;AGGREGATE_43MGJTP4&quot; -&gt;&gt; &#x27;feature_or_field_zf677mk1&#x27; AS BIGINT) AS &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3__w0
+), step_p__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(&quot;ACTIVATED&quot; AS DOUBLE PRECISION)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_2&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(&quot;ACTIVATED&quot; AS DOUBLE PRECISION)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END
+    END AS &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) IS NULL
+      OR CAST(&quot;ACTIVATED&quot; AS DOUBLE PRECISION) IS NULL AS &quot;_FM_SHARED_2&quot;
+    FROM step_activated__w0
+  ) AS step_activated__w0
+), step_activation_rate__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(ROUND(CAST(&quot;P&quot; AS DECIMAL), CAST(CAST(4 AS BIGINT) AS INT)) AS DOUBLE PRECISION) AS &quot;ACTIVATION_RATE&quot;,
+    CAST((
+      CAST(&#x27;1.0&#x27; AS DOUBLE PRECISION)
+    ) - (
+      &quot;P&quot;
+    ) AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_p__w0
+), step_unnamed_feature_2zbfeh__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST((
+      &quot;P&quot;
+    ) * (
+      (
+        &quot;UNNAMED_FEATURE_3A24YE&quot;
+      )
+    ) AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_activation_rate__w0
+), step_unnamed_feature_yff59p__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN &quot;_FM_SHARED_1&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(&quot;UNNAMED_FEATURE_2ZBFEH&quot; AS DOUBLE PRECISION)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;_FM_SHARED_1&quot;
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) &lt;&gt; 0
+        AND NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE CAST((
+          CAST(&quot;UNNAMED_FEATURE_2ZBFEH&quot; AS DOUBLE PRECISION)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) AS DOUBLE PRECISION)
+      END
+    END AS &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(&quot;ASSIGNED&quot; AS DOUBLE PRECISION) IS NULL OR &quot;UNNAMED_FEATURE_2ZBFEH&quot; IS NULL AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_2zbfeh__w0
+  ) AS step_unnamed_feature_2zbfeh__w0
+), step_se__w0 AS (
+  SELECT
+    CASE
+      WHEN CASE
+        WHEN &quot;UNNAMED_FEATURE_YFF59P&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT &quot;UNNAMED_FEATURE_YFF59P&quot; &gt;= 0
+        AND NOT &quot;UNNAMED_FEATURE_YFF59P&quot; = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-NEGATIVE: SQRT() requires a non-negative argument (&gt;= 0) at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE SQRT(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+      END IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CASE
+        WHEN &quot;UNNAMED_FEATURE_YFF59P&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE PRECISION)
+        WHEN NOT &quot;UNNAMED_FEATURE_YFF59P&quot; &gt;= 0
+        AND NOT &quot;UNNAMED_FEATURE_YFF59P&quot; = CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION)
+        THEN CAST(CAST(CAST(NULLIF(
+          &#x27;ARGUMENT-MUST-BE-NON-NEGATIVE: SQRT() requires a non-negative argument (&gt;= 0) at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;,
+          CAST(RANDOM() AS TEXT)
+        ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+        ELSE SQRT(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+      END
+    END AS &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_unnamed_feature_yff59p__w0
+), step_unnamed_feature_2mcbsg__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      CAST((
+        CAST(&#x27;1.96&#x27; AS DOUBLE PRECISION)
+      ) * (
+        &quot;SE&quot;
+      ) AS DOUBLE PRECISION) AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+      &quot;SE&quot;,
+      &quot;UNNAMED_FEATURE_YFF59P&quot;,
+      &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+      &quot;ACTIVATION_RATE&quot;,
+      &quot;UNNAMED_FEATURE_3A24YE&quot;,
+      &quot;P&quot;,
+      &quot;ACTIVATED&quot;,
+      &quot;ASSIGNED&quot;,
+      &quot;VARIANT&quot;,
+      &quot;AGGREGATE_43MGJTP4&quot;
+    FROM step_se__w0
+  ) AS _shared
+), step_ci_high__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(ROUND(
+      CAST(CASE
+        WHEN CAST(&#x27;1.0&#x27; AS DOUBLE PRECISION) IS NULL
+        OR CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE PRECISION) IS NULL
+        THEN NULL
+        ELSE LEAST(
+          CAST(&#x27;1.0&#x27; AS DOUBLE PRECISION),
+          CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE PRECISION)
+        )
+      END AS DECIMAL),
+      CAST(CAST(4 AS BIGINT) AS INT)
+    ) AS DOUBLE PRECISION) AS &quot;CI_HIGH&quot;,
+    CAST(ROUND(
+      CAST(CASE
+        WHEN CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION) IS NULL
+        OR CAST((
+          &quot;P&quot;
+        ) - (
+          &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+        ) AS DOUBLE PRECISION) IS NULL
+        THEN NULL
+        ELSE GREATEST(
+          CAST(&#x27;0.0&#x27; AS DOUBLE PRECISION),
+          CAST((
+            &quot;P&quot;
+          ) - (
+            &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+          ) AS DOUBLE PRECISION)
+        )
+      END AS DECIMAL),
+      CAST(CAST(4 AS BIGINT) AS INT)
+    ) AS DOUBLE PRECISION) AS &quot;CI_LOW&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_unnamed_feature_2mcbsg__w0
+)
+SELECT
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED&quot; AS &quot;ASSIGNED&quot;,
+  &quot;ACTIVATED&quot; AS &quot;ACTIVATED&quot;,
+  &quot;ACTIVATION_RATE&quot; AS &quot;ACTIVATION_RATE&quot;,
+  &quot;CI_LOW&quot; AS &quot;CI_LOW&quot;,
+  &quot;CI_HIGH&quot; AS &quot;CI_HIGH&quot;
+FROM step_ci_high__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;variant&quot; AS &quot;final_row__variant&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;VARIANT&quot; AS &quot;VARIANT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_1
+  ) AS _wrapped_1
+), source_external_with_bindings_2mryhmwm__w2 AS (
+  SELECT
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__event_type&quot; AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;, /*  */
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    &quot;source_EVENT_SOURCE_QUERY&quot;.&quot;EVENT_ID&quot; AS &quot;EVENT_ID&quot;
+  FROM (
+    SELECT
+      &quot;EVENT_ID&quot;,
+      &quot;final_row__event_type&quot;,
+      &quot;final_row__user_id&quot;
+    FROM (
+      SELECT
+        *,
+        &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+        &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+      FROM (
+        SELECT
+          CAST(EVENT_ID AS BIGINT) AS &quot;EVENT_ID&quot;,
+          USER_ID,
+          EVENT_TYPE
+        FROM help_exp_bench.events
+      ) AS _wrapped_2
+    ) AS _bind_columns_own_table
+  ) AS &quot;source_EVENT_SOURCE_QUERY&quot;
+), keys_unnamed_2x83yrhk__w3 AS (
+  SELECT
+    _source_2.&quot;user_id&quot; AS &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 1
+  ) AS _source_2
+), step_event_id__w2 AS (
+  SELECT
+    CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    CAST(&quot;UNNAMED_FEATURE_2SGXSN&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_2SGXSN&quot;,
+    CAST(&quot;UNNAMED_FEATURE_RQS3DQ&quot; AS VARCHAR) AS &quot;UNNAMED_FEATURE_RQS3DQ&quot;
+  FROM source_external_with_bindings_2mryhmwm__w2
+), step_user_id__w3 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2x83yrhk__w3
+), step_unnamed_feature_n9w413__w2 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_RQS3DQ&quot; = &#x27;activate&#x27; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+    &quot;UNNAMED_FEATURE_2SGXSN&quot;
+  FROM step_event_id__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+  FROM (
+    SELECT
+      _fm_fa_g._fm_fa_p0 AS &quot;USER_ID&quot;,
+      CAST(_fm_fa_g.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS BIGINT) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+    FROM (
+      SELECT
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; AS _fm_fa_p0,
+        COALESCE(CAST(COUNT_IF(&quot;UNNAMED_FEATURE_N9W413&quot;) AS BIGINT), 0) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+      FROM (
+        SELECT
+          &quot;UNNAMED_FEATURE_N9W413&quot; AS &quot;UNNAMED_FEATURE_N9W413&quot;,
+          &quot;UNNAMED_FEATURE_2SGXSN&quot; AS &quot;UNNAMED_FEATURE_2SGXSN&quot;
+        FROM step_unnamed_feature_n9w413__w2
+      ) AS _fm_fa_h
+      INNER JOIN (
+        SELECT DISTINCT
+          _fm_fa_q1.&quot;USER_ID&quot; AS _fm_fa_p0
+        FROM (
+          SELECT
+            &quot;USER_ID&quot; AS &quot;USER_ID&quot;
+          FROM step_user_id__w3
+        ) AS _fm_fa_q1
+      ) AS _fm_fa_k
+        ON _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot; = _fm_fa_k._fm_fa_p0
+      GROUP BY
+        _fm_fa_h.&quot;UNNAMED_FEATURE_2SGXSN&quot;
+    ) AS _fm_fa_g
+  ) AS _fm_fa_v
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR) AS &quot;VARIANT&quot;,
+    CAST(ROW(
+      COALESCE(
+        CAST(COUNT_IF(
+          (
+            CASE
+              WHEN CAST(assignments.user_id AS BIGINT) IS NULL
+              THEN NULL
+              ELSE COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;, 0)
+            END
+          ) &gt; CAST(0 AS BIGINT)
+        ) AS BIGINT),
+        0
+      ),
+      CAST(COUNT(*) AS BIGINT)
+    ) AS ROW(feature_or_field_64ks9zbk BIGINT, feature_or_field_zf677mk1 BIGINT)) AS &quot;AGGREGATE_43MGJTP4&quot;
+  FROM help_exp_bench.assignments
+  LEFT JOIN &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS &quot;source_ASSIGN_SOURCE_QUERY&quot;
+    ON &quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = assignments.user_id
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(assignments.user_id AS BIGINT) = base_agg.&quot;USER_ID&quot;
+  WHERE
+    assignments.experiment_id = 1
+  GROUP BY
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR)
+), CTE_3__w0 AS (
+  SELECT
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3_aggregation__w0
+), step_activated__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_64ks9zbk&quot; AS BIGINT) AS &quot;ACTIVATED&quot;,
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_zf677mk1&quot; AS BIGINT) AS &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3__w0
+), step_p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_3&quot;)
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_3&quot;
+    END AS &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL OR CAST(&quot;ACTIVATED&quot; AS DOUBLE) IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE) &lt;&gt; 0 AND NOT IS_NAN(CAST(&quot;ASSIGNED&quot; AS DOUBLE))
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST((
+          CAST(&quot;ACTIVATED&quot; AS DOUBLE)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE) AS DOUBLE)
+      END AS &quot;_FM_SHARED_3&quot;
+    FROM step_activated__w0
+  ) AS step_activated__w0
+), step_activation_rate__w0 AS (
+  SELECT
+    CAST(ROUND(&quot;P&quot;, CAST(CAST(4 AS BIGINT) AS INTEGER)) AS DOUBLE) AS &quot;ACTIVATION_RATE&quot;,
+    CAST((
+      CAST(&#x27;1.0&#x27; AS DOUBLE)
+    ) - (
+      &quot;P&quot;
+    ) AS DOUBLE) AS &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_p__w0
+), step_unnamed_feature_2zbfeh__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS DOUBLE))
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P). Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS DOUBLE)
+    END AS &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_activation_rate__w0
+), step_unnamed_feature_yff59p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_2&quot;)
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_2&quot;
+    END AS &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS DOUBLE) IS NULL OR &quot;UNNAMED_FEATURE_2ZBFEH&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS DOUBLE) &lt;&gt; 0 AND NOT IS_NAN(CAST(&quot;ASSIGNED&quot; AS DOUBLE))
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST((
+          CAST(&quot;UNNAMED_FEATURE_2ZBFEH&quot; AS DOUBLE)
+        ) / CAST(&quot;ASSIGNED&quot; AS DOUBLE) AS DOUBLE)
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM step_unnamed_feature_2zbfeh__w0
+  ) AS step_unnamed_feature_2zbfeh__w0
+), step_se__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT IS_FINITE(&quot;_FM_SHARED_1&quot;)
+      THEN FAIL(
+        &#x27;NON-FINITE-RESULT at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE &quot;_FM_SHARED_1&quot;
+    END AS &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_YFF59P&quot; IS NULL
+        THEN CAST(NULL AS DOUBLE)
+        WHEN NOT &quot;UNNAMED_FEATURE_YFF59P&quot; &gt;= 0 AND NOT IS_NAN(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+        THEN FAIL(
+          &#x27;ARGUMENT-MUST-BE-NON-NEGATIVE: SQRT() requires a non-negative argument (&gt;= 0) at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE SQRT(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_unnamed_feature_yff59p__w0
+  ) AS step_unnamed_feature_yff59p__w0
+), step_unnamed_feature_2mcbsg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      CAST((
+        CAST(&#x27;1.96&#x27; AS DOUBLE)
+      ) * (
+        &quot;SE&quot;
+      ) AS DOUBLE) AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+      &quot;SE&quot;,
+      &quot;UNNAMED_FEATURE_YFF59P&quot;,
+      &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+      &quot;ACTIVATION_RATE&quot;,
+      &quot;UNNAMED_FEATURE_3A24YE&quot;,
+      &quot;P&quot;,
+      &quot;ACTIVATED&quot;,
+      &quot;ASSIGNED&quot;,
+      &quot;VARIANT&quot;,
+      &quot;AGGREGATE_43MGJTP4&quot;
+    FROM step_se__w0
+  ) AS _shared
+), step_ci_high__w0 AS (
+  SELECT
+    CAST(ROUND(
+      CASE
+        WHEN CAST(&#x27;1.0&#x27; AS DOUBLE) IS NULL
+        OR CASE
+          WHEN NOT IS_FINITE(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE))
+          THEN FAIL(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE)
+        END IS NULL
+        THEN NULL
+        ELSE LEAST(
+          CAST(&#x27;1.0&#x27; AS DOUBLE),
+          CASE
+            WHEN NOT IS_FINITE(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE))
+            THEN FAIL(
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS DOUBLE)
+          END
+        )
+      END,
+      CAST(CAST(4 AS BIGINT) AS INTEGER)
+    ) AS DOUBLE) AS &quot;CI_HIGH&quot;,
+    CAST(ROUND(
+      CASE
+        WHEN CAST(&#x27;0.0&#x27; AS DOUBLE) IS NULL
+        OR CASE
+          WHEN NOT IS_FINITE(CAST((
+            &quot;P&quot;
+          ) - (
+            &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+          ) AS DOUBLE))
+          THEN FAIL(
+            &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+          )
+          ELSE CAST((
+            &quot;P&quot;
+          ) - (
+            &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+          ) AS DOUBLE)
+        END IS NULL
+        THEN NULL
+        ELSE GREATEST(
+          CAST(&#x27;0.0&#x27; AS DOUBLE),
+          CASE
+            WHEN NOT IS_FINITE(CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS DOUBLE))
+            THEN FAIL(
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+            )
+            ELSE CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS DOUBLE)
+          END
+        )
+      END,
+      CAST(CAST(4 AS BIGINT) AS INTEGER)
+    ) AS DOUBLE) AS &quot;CI_LOW&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_unnamed_feature_2mcbsg__w0
+)
+SELECT
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED&quot; AS &quot;ASSIGNED&quot;,
+  &quot;ACTIVATED&quot; AS &quot;ACTIVATED&quot;,
+  &quot;ACTIVATION_RATE&quot; AS &quot;ACTIVATION_RATE&quot;,
+  &quot;CI_LOW&quot; AS &quot;CI_LOW&quot;,
+  &quot;CI_HIGH&quot; AS &quot;CI_HIGH&quot;
+FROM step_ci_high__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;VARIANT&quot;) AS &quot;final_row__variant&quot;
+  FROM (
+    SELECT
+      CAST(_source.user_id AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      _source.&quot;variant&quot; AS &quot;VARIANT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source
+  ) AS _wrapped_1
+), CTE_3_aggregation__w2 AS (
+  SELECT
+    CAST(source_UNNAMED_2X83YRHK_2.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+    COUNT(*) AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+  FROM help_exp_bench.events
+  CROSS JOIN (
+    SELECT DISTINCT
+      *
+    FROM (
+      SELECT
+        t2_2.&quot;user_id&quot; AS &quot;USER_ID&quot;
+      FROM (
+        SELECT
+          user_id
+        FROM help_exp_bench.assignments
+        WHERE
+          experiment_id = 1
+      ) AS t2_2
+    ) AS _distinct_keys
+  ) AS source_UNNAMED_2X83YRHK_2
+  WHERE
+    CAST((
+      toNullable(events.user_id)
+    ) AS Nullable(Int64)) = CAST(source_UNNAMED_2X83YRHK_2.&quot;USER_ID&quot; AS Nullable(Int64))
+    AND CAST((
+      toNullable(events.event_type)
+    ) AS Nullable(String)) = &#x27;activate&#x27;
+    AND CAST(source_UNNAMED_2X83YRHK_2.&quot;USER_ID&quot; AS Nullable(Int64)) IN (
+      SELECT
+        CAST(assignments.user_id AS Nullable(Int64))
+      FROM help_exp_bench.assignments
+      LEFT JOIN &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS &quot;source_ASSIGN_SOURCE_QUERY&quot;
+        ON &quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = assignments.user_id
+      WHERE
+        assignments.experiment_id = 1
+    )
+  GROUP BY
+    CAST(source_UNNAMED_2X83YRHK_2.&quot;USER_ID&quot; AS Nullable(Int64))
+), CTE_3__w2 AS (
+  SELECT
+    &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;
+  FROM CTE_3_aggregation__w2
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot; AS &quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;,
+    TRUE AS &quot;__fm_matched&quot;
+  FROM CTE_3__w2
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS Nullable(String)) AS &quot;VARIANT&quot;,
+    tuple(
+      COALESCE(
+        CAST(countIf(
+          (
+            CASE
+              WHEN CAST(assignments.user_id AS Nullable(Int64)) IS NULL
+              THEN NULL
+              ELSE CASE
+                WHEN base_agg.&quot;__fm_matched&quot;
+                THEN COALESCE(base_agg.&quot;UNNAMED_FEATURE_RGBON_A_Z83N98XX&quot;, 0)
+                ELSE 0
+              END
+            END
+          ) &gt; CAST(0 AS Nullable(Int64))
+        ) AS Nullable(Int64)),
+        0
+      ) AS &quot;feature_or_field_64ks9zbk&quot;,
+      CAST(COUNT(*) AS Nullable(Int64)) AS &quot;feature_or_field_zf677mk1&quot;
+    ) AS &quot;AGGREGATE_43MGJTP4&quot;
+  FROM help_exp_bench.assignments
+  LEFT JOIN &quot;_fm_isolated_ASSIGN_SOURCE_QUERY__w1&quot; AS &quot;source_ASSIGN_SOURCE_QUERY&quot;
+    ON &quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = assignments.user_id
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(assignments.user_id AS Nullable(Int64)) = base_agg.&quot;USER_ID&quot;
+  WHERE
+    assignments.experiment_id = 1
+  GROUP BY
+    CAST(&quot;source_ASSIGN_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS Nullable(String))
+), CTE_3__w0 AS (
+  SELECT
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3_aggregation__w0
+), step_activated__w0 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_64ks9zbk&quot; AS Nullable(Int64)) AS &quot;ACTIVATED&quot;,
+    CAST(&quot;AGGREGATE_43MGJTP4&quot;.&quot;feature_or_field_zf677mk1&quot; AS Nullable(Int64)) AS &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM CTE_3__w0
+), step_p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_5&quot;)
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_5&quot;
+    END AS &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) IS NULL
+        OR CAST(&quot;ACTIVATED&quot; AS Nullable(Float64)) IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) &lt;&gt; 0
+        AND NOT isNaN(CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)))
+        THEN CASE
+          WHEN throwIf(
+            5,
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the feature P. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST((
+          CAST(&quot;ACTIVATED&quot; AS Nullable(Float64))
+        ) / CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) AS Nullable(Float64))
+      END AS &quot;_FM_SHARED_5&quot;
+    FROM step_activated__w0
+  ) AS step_activated__w0
+), step_activation_rate__w0 AS (
+  SELECT
+    CAST(SIGN(&quot;P&quot;) * FLOOR(ABS(&quot;P&quot;) * POWER(10, CAST(4 AS Nullable(Int64))) + 0.5) / POWER(10, CAST(4 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;ACTIVATION_RATE&quot;,
+    CAST((
+      CAST(&#x27;1.0&#x27; AS Nullable(Float64))
+    ) - (
+      &quot;P&quot;
+    ) AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_p__w0
+), step_unnamed_feature_2zbfeh__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P). Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST((
+        &quot;P&quot;
+      ) * (
+        (
+          &quot;UNNAMED_FEATURE_3A24YE&quot;
+        )
+      ) AS Nullable(Float64))
+    END AS &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM step_activation_rate__w0
+), step_unnamed_feature_yff59p__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_4&quot;)
+      THEN CASE
+        WHEN throwIf(
+          3,
+          &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_4&quot;
+    END AS &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) IS NULL OR &quot;UNNAMED_FEATURE_2ZBFEH&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) &lt;&gt; 0
+        AND NOT isNaN(CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)))
+        THEN CASE
+          WHEN throwIf(
+            6,
+            &#x27;ARGUMENT-MUST-BE-NON-ZERO: Division by zero is not allowed; DIVIDE() requires a non-zero divisor at runtime when computing the unnamed feature defined with P * (1e0 - P) / ASSIGNED::DOUBLE. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE CAST((
+          CAST(&quot;UNNAMED_FEATURE_2ZBFEH&quot; AS Nullable(Float64))
+        ) / CAST(&quot;ASSIGNED&quot; AS Nullable(Float64)) AS Nullable(Float64))
+      END AS &quot;_FM_SHARED_4&quot;
+    FROM step_unnamed_feature_2zbfeh__w0
+  ) AS step_unnamed_feature_2zbfeh__w0
+), step_se__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(&quot;_FM_SHARED_3&quot;)
+      THEN CASE
+        WHEN throwIf(
+          4,
+          &#x27;NON-FINITE-RESULT at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE &quot;_FM_SHARED_3&quot;
+    END AS &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN &quot;UNNAMED_FEATURE_YFF59P&quot; IS NULL
+        THEN CAST(NULL AS Nullable(Float64))
+        WHEN NOT &quot;UNNAMED_FEATURE_YFF59P&quot; &gt;= 0 AND NOT isNaN(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+        THEN CASE
+          WHEN throwIf(
+            7,
+            &#x27;ARGUMENT-MUST-BE-NON-NEGATIVE: SQRT() requires a non-negative argument (&gt;= 0) at runtime when computing the feature SE. Please check your data or adapt the definition.&#x27;
+          ) = 0
+          THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+          ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+        END
+        ELSE SQRT(&quot;UNNAMED_FEATURE_YFF59P&quot;)
+      END AS &quot;_FM_SHARED_3&quot;
+    FROM step_unnamed_feature_yff59p__w0
+  ) AS step_unnamed_feature_yff59p__w0
+), step_unnamed_feature_2mcbsg__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot; AS &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      CAST((
+        CAST(&#x27;1.96&#x27; AS Nullable(Float64))
+      ) * (
+        &quot;SE&quot;
+      ) AS Nullable(Float64)) AS &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+      &quot;SE&quot;,
+      &quot;UNNAMED_FEATURE_YFF59P&quot;,
+      &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+      &quot;ACTIVATION_RATE&quot;,
+      &quot;UNNAMED_FEATURE_3A24YE&quot;,
+      &quot;P&quot;,
+      &quot;ACTIVATED&quot;,
+      &quot;ASSIGNED&quot;,
+      &quot;VARIANT&quot;,
+      &quot;AGGREGATE_43MGJTP4&quot;
+    FROM step_se__w0
+  ) AS _shared
+), step_ci_high__w0 AS (
+  SELECT
+    CAST(SIGN(&quot;_FM_SHARED_2&quot;) * FLOOR(ABS(&quot;_FM_SHARED_2&quot;) * POWER(10, CAST(4 AS Nullable(Int64))) + 0.5) / POWER(10, CAST(4 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;CI_HIGH&quot;,
+    CAST(SIGN(&quot;_FM_SHARED_1&quot;) * FLOOR(ABS(&quot;_FM_SHARED_1&quot;) * POWER(10, CAST(4 AS Nullable(Int64))) + 0.5) / POWER(10, CAST(4 AS Nullable(Int64))) AS Nullable(Float64)) AS &quot;CI_LOW&quot;,
+    &quot;UNNAMED_FEATURE_2MCBSG&quot;,
+    &quot;UNNAMED_FEATURE_R8XUPQ&quot;,
+    &quot;SE&quot;,
+    &quot;UNNAMED_FEATURE_YFF59P&quot;,
+    &quot;UNNAMED_FEATURE_2ZBFEH&quot;,
+    &quot;ACTIVATION_RATE&quot;,
+    &quot;UNNAMED_FEATURE_3A24YE&quot;,
+    &quot;P&quot;,
+    &quot;ACTIVATED&quot;,
+    &quot;ASSIGNED&quot;,
+    &quot;VARIANT&quot;,
+    &quot;AGGREGATE_43MGJTP4&quot;
+  FROM (
+    SELECT
+      *,
+      CASE
+        WHEN CAST(&#x27;1.0&#x27; AS Nullable(Float64)) IS NULL
+        OR CASE
+          WHEN NOT isFinite(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS Nullable(Float64)))
+          THEN CASE
+            WHEN throwIf(
+              9,
+              &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+          END
+          ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS Nullable(Float64))
+        END IS NULL
+        THEN NULL
+        ELSE LEAST(
+          CAST(&#x27;1.0&#x27; AS Nullable(Float64)),
+          CASE
+            WHEN NOT isFinite(CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS Nullable(Float64)))
+            THEN CASE
+              WHEN throwIf(
+                8,
+                &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P + 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST(&quot;P&quot; + &quot;UNNAMED_FEATURE_2MCBSG&quot; AS Nullable(Float64))
+          END
+        )
+      END AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CASE
+          WHEN CAST(&#x27;0.0&#x27; AS Nullable(Float64)) IS NULL
+          OR CASE
+            WHEN NOT isFinite(CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS Nullable(Float64)))
+            THEN CASE
+              WHEN throwIf(
+                11,
+                &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+              ) = 0
+              THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+              ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+            END
+            ELSE CAST((
+              &quot;P&quot;
+            ) - (
+              &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+            ) AS Nullable(Float64))
+          END IS NULL
+          THEN NULL
+          ELSE GREATEST(
+            CAST(&#x27;0.0&#x27; AS Nullable(Float64)),
+            CASE
+              WHEN NOT isFinite(CAST((
+                &quot;P&quot;
+              ) - (
+                &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+              ) AS Nullable(Float64)))
+              THEN CASE
+                WHEN throwIf(
+                  10,
+                  &#x27;NON-FINITE-RESULT at runtime when computing the unnamed feature defined with P - 1.96e0 * SE. Please check your data or adapt the definition.&#x27;
+                ) = 0
+                THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+                ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+              END
+              ELSE CAST((
+                &quot;P&quot;
+              ) - (
+                &quot;UNNAMED_FEATURE_R8XUPQ&quot;
+              ) AS Nullable(Float64))
+            END
+          )
+        END AS &quot;_FM_SHARED_1&quot;
+      FROM step_unnamed_feature_2mcbsg__w0
+    ) AS step_unnamed_feature_2mcbsg__w0
+  ) AS step_unnamed_feature_2mcbsg__w0
+)
+SELECT
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED&quot; AS &quot;ASSIGNED&quot;,
+  &quot;ACTIVATED&quot; AS &quot;ACTIVATED&quot;,
+  &quot;ACTIVATION_RATE&quot; AS &quot;ACTIVATION_RATE&quot;,
+  &quot;CI_LOW&quot; AS &quot;CI_LOW&quot;,
+  &quot;CI_HIGH&quot; AS &quot;CI_HIGH&quot;
+FROM step_ci_high__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+</section>
+<section class=snippet id="help_experiment_conversion"><h2>help_experiment_conversion</h2>
+<p class=muted>Id <code>llms/4-reuse_patterns/experiment_design.slt#003.help_experiment_conversion</code>; depends on help_experiment_setup</p>
+<p>Gates:</p><pre>skipif serving AND exclude-sqlg-incompatibility: FROM SQL names no source, and serving reads tables through a source (UE/SERVING-SQL-WITHOUT-SOURCE, by design)</pre>
+<h3>FeatureQL</h3><pre>DEFINE
+    exp_users := ENTITY(),
+    user_id := INPUT(BIGINT#exp_users),
+    exp2_source := EXTERNAL_COLUMNS(
+        user_id BIGINT#exp_users BIND TO user_id,
+        variant VARCHAR,
+        assigned_at DATE
+        FROM SQL(SELECT user_id, variant, assigned_at FROM help_exp_bench.assignments WHERE experiment_id = 2)
+    ),
+    variant := exp2_source[variant],
+    assigned_at := exp2_source[assigned_at],
+    purchase_source := EXTERNAL_COLUMNS(
+        user_id BIGINT#exp_users BIND TO user_id,
+        first_purchase_date DATE
+        FROM SQL(
+            SELECT user_id, MIN(ts::DATE) AS first_purchase_date
+            FROM help_exp_bench.events WHERE event_type = &#x27;purchase&#x27;
+            GROUP BY (user_id)
+        )
+    ),
+    first_purchase := purchase_source[first_purchase_date],
+    converted := first_purchase IS NOT NULL
+    AND first_purchase &lt;= DATE_ADD(assigned_at::TIMESTAMP, 14, &#x27;day&#x27;)::DATE,
+    exp1_source := EXTERNAL_COLUMNS(
+        user_id BIGINT#exp_users BIND TO user_id,
+        in_exp1 BOOLEAN
+        FROM SQL(SELECT DISTINCT user_id, TRUE AS in_exp1 FROM help_exp_bench.assignments WHERE experiment_id = 1)
+    ),
+    contaminated := COALESCE(exp1_source[in_exp1], FALSE)
+RETURN
+    user_id,
+    variant,
+    assigned_at,
+    converted,
+    contaminated
+FOR
+    user_id := BIND_COLUMNS(
+        user_id
+        FROM SQL(
+        SELECT user_id FROM help_exp_bench.assignments WHERE experiment_id = 2 ORDER BY user_id
+    )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>VARIANT <span class=muted>VARCHAR</span></th><th>ASSIGNED_AT <span class=muted>TIMESTAMP</span></th><th>CONVERTED <span class=muted>BOOLEAN</span></th><th>CONTAMINATED <span class=muted>BOOLEAN</span></th></tr><tr><td>1001</td><td>control</td><td>2024-03-01T00:00:00</td><td>TRUE</td><td>TRUE</td></tr><tr><td>1003</td><td>treatment</td><td>2024-03-01T00:00:00</td><td>FALSE</td><td>TRUE</td></tr><tr><td>1009</td><td>control</td><td>2024-03-10T00:00:00</td><td>TRUE</td><td>FALSE</td></tr><tr><td>==== serving</td></tr><tr><td>ERROR UE/SERVING-SQL-WITHOUT-SOURCE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>impossible by design</td><td>skipif serving AND exclude-sqlg-incompatibility: FROM SQL names no source, and serving reads tables through a source (UE/SERVING-SQL-WITHOUT-SOURCE, by design)</td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;variant&quot; AS &quot;final_row__variant&quot;,
+    &quot;assigned_at&quot; AS &quot;final_row__assigned_at&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+      _source_1.ASSIGNED_AT AS &quot;ASSIGNED_AT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant,
+        assigned_at
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 2
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;first_purchase_date&quot; AS &quot;final_row__first_purchase_date&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_2.FIRST_PURCHASE_DATE AS &quot;FIRST_PURCHASE_DATE&quot;
+    FROM (
+      SELECT
+        user_id,
+        MIN(CAST(ts AS DATE)) AS first_purchase_date
+      FROM help_exp_bench.events
+      WHERE
+        event_type = &#x27;purchase&#x27;
+      GROUP BY
+        (
+          user_id
+        )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;in_exp1&quot; AS &quot;final_row__in_exp1&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_3.IN_EXP1 AS &quot;IN_EXP1&quot;
+    FROM (
+      SELECT DISTINCT
+        user_id,
+        TRUE AS in_exp1
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_3
+  ) AS _wrapped_3
+), step_contaminated__w0 AS (
+  SELECT
+    COALESCE(CAST(&quot;source_EXP1_SOURCE_QUERY&quot;.&quot;final_row__in_exp1&quot; AS BOOLEAN), FALSE) AS &quot;CONTAMINATED&quot;,
+    (
+      (CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) IS NOT NULL)
+      AND CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) &lt;= CAST(CAST(CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS TIMESTAMP(3)) + INTERVAL (CAST(CAST(14 AS BIGINT) AS TEXT) || &#x27; day&#x27;) AS DATE)
+    ) AS &quot;CONVERTED&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS &quot;ASSIGNED_AT&quot;,
+    CAST(t2.&quot;user_id&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS TEXT) AS &quot;VARIANT&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 2
+    ORDER BY
+      user_id
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS &quot;source_EXP2_SOURCE_QUERY&quot;
+    ON &quot;source_EXP2_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS &quot;source_PURCHASE_SOURCE_QUERY&quot;
+    ON &quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS &quot;source_EXP1_SOURCE_QUERY&quot;
+    ON &quot;source_EXP1_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED_AT&quot; AS &quot;ASSIGNED_AT&quot;,
+  &quot;CONVERTED&quot; AS &quot;CONVERTED&quot;,
+  &quot;CONTAMINATED&quot; AS &quot;CONTAMINATED&quot;
+FROM step_contaminated__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;VARIANT&quot; AS &quot;final_row__variant&quot;,
+    &quot;ASSIGNED_AT&quot; AS &quot;final_row__assigned_at&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;variant&quot; AS &quot;VARIANT&quot;,
+      _source_1.ASSIGNED_AT AS &quot;ASSIGNED_AT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant,
+        assigned_at
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 2
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;FIRST_PURCHASE_DATE&quot; AS &quot;final_row__first_purchase_date&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_2.FIRST_PURCHASE_DATE AS &quot;FIRST_PURCHASE_DATE&quot;
+    FROM (
+      SELECT
+        user_id,
+        MIN(CAST(ts AS DATE)) AS first_purchase_date
+      FROM help_exp_bench.events
+      WHERE
+        event_type = &#x27;purchase&#x27;
+      GROUP BY
+        (
+          user_id
+        )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;IN_EXP1&quot; AS &quot;final_row__in_exp1&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_3.IN_EXP1 AS &quot;IN_EXP1&quot;
+    FROM (
+      SELECT DISTINCT
+        user_id,
+        TRUE AS in_exp1
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_3
+  ) AS _wrapped_3
+), step_contaminated__w0 AS (
+  SELECT
+    COALESCE(CAST(&quot;source_EXP1_SOURCE_QUERY&quot;.&quot;final_row__in_exp1&quot; AS BOOLEAN), FALSE) AS &quot;CONTAMINATED&quot;,
+    (
+      (CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) IS NOT NULL)
+      AND CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) &lt;= CAST(CAST(CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS TIMESTAMP(3)) + (
+        CAST(14 AS BIGINT) * CAST(&#x27;1 day&#x27; AS INTERVAL)
+      ) AS DATE)
+    ) AS &quot;CONVERTED&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS &quot;ASSIGNED_AT&quot;,
+    CAST(t2.&quot;user_id&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR) AS &quot;VARIANT&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 2
+    ORDER BY
+      user_id
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS &quot;source_EXP2_SOURCE_QUERY&quot;
+    ON &quot;source_EXP2_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS &quot;source_PURCHASE_SOURCE_QUERY&quot;
+    ON &quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS &quot;source_EXP1_SOURCE_QUERY&quot;
+    ON &quot;source_EXP1_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED_AT&quot; AS &quot;ASSIGNED_AT&quot;,
+  &quot;CONVERTED&quot; AS &quot;CONVERTED&quot;,
+  &quot;CONTAMINATED&quot; AS &quot;CONTAMINATED&quot;
+FROM step_contaminated__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;variant&quot; AS &quot;final_row__variant&quot;,
+    &quot;assigned_at&quot; AS &quot;final_row__assigned_at&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_1.&quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+      _source_1.ASSIGNED_AT AS &quot;ASSIGNED_AT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant,
+        assigned_at
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 2
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;first_purchase_date&quot; AS &quot;final_row__first_purchase_date&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_2.FIRST_PURCHASE_DATE AS &quot;FIRST_PURCHASE_DATE&quot;
+    FROM (
+      SELECT
+        user_id,
+        MIN(CAST(ts AS DATE)) AS first_purchase_date
+      FROM help_exp_bench.events
+      WHERE
+        event_type = &#x27;purchase&#x27;
+      GROUP BY
+        (
+          user_id
+        )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;in_exp1&quot; AS &quot;final_row__in_exp1&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.USER_ID AS BIGINT) AS &quot;USER_ID&quot;,
+      _source_3.IN_EXP1 AS &quot;IN_EXP1&quot;
+    FROM (
+      SELECT DISTINCT
+        user_id,
+        TRUE AS in_exp1
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_3
+  ) AS _wrapped_3
+), step_contaminated__w0 AS (
+  SELECT
+    COALESCE(CAST(&quot;source_EXP1_SOURCE_QUERY&quot;.&quot;final_row__in_exp1&quot; AS BOOLEAN), FALSE) AS &quot;CONTAMINATED&quot;,
+    (
+      (CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) IS NOT NULL)
+      AND CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS DATE) &lt;= CAST(DATE_ADD(
+        &#x27;DAY&#x27;,
+        CAST(14 AS BIGINT),
+        CAST(CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS TIMESTAMP(3))
+      ) AS DATE)
+    ) AS &quot;CONVERTED&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS DATE) AS &quot;ASSIGNED_AT&quot;,
+    CAST(t2.&quot;user_id&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS VARCHAR) AS &quot;VARIANT&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 2
+    ORDER BY
+      user_id
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS &quot;source_EXP2_SOURCE_QUERY&quot;
+    ON &quot;source_EXP2_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS &quot;source_PURCHASE_SOURCE_QUERY&quot;
+    ON &quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS &quot;source_EXP1_SOURCE_QUERY&quot;
+    ON &quot;source_EXP1_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED_AT&quot; AS &quot;ASSIGNED_AT&quot;,
+  &quot;CONVERTED&quot; AS &quot;CONVERTED&quot;,
+  &quot;CONTAMINATED&quot; AS &quot;CONTAMINATED&quot;
+FROM step_contaminated__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;VARIANT&quot;) AS &quot;final_row__variant&quot;,
+    toNullable(&quot;ASSIGNED_AT&quot;) AS &quot;final_row__assigned_at&quot;
+  FROM (
+    SELECT
+      CAST(_source_1.user_id AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      _source_1.&quot;variant&quot; AS &quot;VARIANT&quot;,
+      _source_1.assigned_at AS &quot;ASSIGNED_AT&quot;
+    FROM (
+      SELECT
+        user_id,
+        variant,
+        assigned_at
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 2
+    ) AS _source_1
+  ) AS _wrapped_1
+), &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;FIRST_PURCHASE_DATE&quot;) AS &quot;final_row__first_purchase_date&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.user_id AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      _source_2.first_purchase_date AS &quot;FIRST_PURCHASE_DATE&quot;
+    FROM (
+      SELECT
+        user_id,
+        MIN(CAST(ts AS Nullable(DATE))) AS first_purchase_date
+      FROM help_exp_bench.events
+      WHERE
+        event_type = &#x27;purchase&#x27;
+      GROUP BY
+        (
+          user_id
+        )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;IN_EXP1&quot;) AS &quot;final_row__in_exp1&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.user_id AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      _source_3.in_exp1 AS &quot;IN_EXP1&quot;
+    FROM (
+      SELECT DISTINCT
+        user_id,
+        TRUE AS in_exp1
+      FROM help_exp_bench.assignments
+      WHERE
+        experiment_id = 1
+    ) AS _source_3
+  ) AS _wrapped_3
+), step_contaminated__w0 AS (
+  SELECT
+    COALESCE(CAST(&quot;source_EXP1_SOURCE_QUERY&quot;.&quot;final_row__in_exp1&quot; AS Nullable(Bool)), FALSE) AS &quot;CONTAMINATED&quot;,
+    CAST((
+      (CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS Nullable(Date32)) IS NOT NULL)
+      AND CAST(&quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;final_row__first_purchase_date&quot; AS Nullable(Date32)) &lt;= CAST(dateAdd(
+        DAY,
+        CAST(14 AS Nullable(Int64)),
+        CAST(CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS Nullable(Date32)) AS Nullable(DateTime64(3)))
+      ) AS Nullable(Date32))
+    ) AS Nullable(Bool)) AS &quot;CONVERTED&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__assigned_at&quot; AS Nullable(Date32)) AS &quot;ASSIGNED_AT&quot;,
+    CAST(t2.&quot;user_id&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+    CAST(&quot;source_EXP2_SOURCE_QUERY&quot;.&quot;final_row__variant&quot; AS Nullable(String)) AS &quot;VARIANT&quot;
+  FROM (
+    SELECT
+      user_id
+    FROM help_exp_bench.assignments
+    WHERE
+      experiment_id = 2
+    ORDER BY
+      user_id
+  ) AS t2
+  LEFT JOIN &quot;_fm_isolated_EXP2_SOURCE_QUERY__w1&quot; AS &quot;source_EXP2_SOURCE_QUERY&quot;
+    ON &quot;source_EXP2_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_PURCHASE_SOURCE_QUERY__w1&quot; AS &quot;source_PURCHASE_SOURCE_QUERY&quot;
+    ON &quot;source_PURCHASE_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+  LEFT JOIN &quot;_fm_isolated_EXP1_SOURCE_QUERY__w1&quot; AS &quot;source_EXP1_SOURCE_QUERY&quot;
+    ON &quot;source_EXP1_SOURCE_QUERY&quot;.&quot;USER_ID&quot; = t2.&quot;user_id&quot;
+)
+SELECT
+  &quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+  &quot;VARIANT&quot; AS &quot;VARIANT&quot;,
+  &quot;ASSIGNED_AT&quot; AS &quot;ASSIGNED_AT&quot;,
+  &quot;CONVERTED&quot; AS &quot;CONVERTED&quot;,
+  &quot;CONTAMINATED&quot; AS &quot;CONTAMINATED&quot;
+FROM step_contaminated__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+</section>
+<section class=snippet id="help_experiment_teardown"><h2>help_experiment_teardown</h2>
+<p class=muted>Id <code>llms/4-reuse_patterns/experiment_design.slt#004.help_experiment_teardown</code></p>
+<h3>FeatureQL</h3><pre>DROP TABLE IF EXISTS help_exp_bench.events;
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+{{ drop_schema(&#x27;help_exp_bench&#x27;) }}</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>DROP TABLE IF EXISTS help_exp_bench.events;
+
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+
+DROP SCHEMA IF EXISTS help_exp_bench CASCADE;</pre>
+<p>PostgreSQL: same SQL as DuckDB.</p>
+<p>Trino: same SQL as DuckDB.</p>
+<p>ClickHouse:</p><pre>DROP TABLE IF EXISTS help_exp_bench.events;
+
+DROP TABLE IF EXISTS help_exp_bench.assignments;
+
+DROP DATABASE IF EXISTS help_exp_bench;</pre>
+<p>Serving:</p><pre>drop table if exists help_exp_bench.events;
+
+drop table if exists help_exp_bench.assignments;
+
+drop schema if exists help_exp_bench cascade;
+
+select 1;</pre>
+</section>
+</body>
+</html>

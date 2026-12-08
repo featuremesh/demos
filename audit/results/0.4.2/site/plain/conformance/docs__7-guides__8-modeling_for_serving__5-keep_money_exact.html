@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keep money exact (docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt</code></p><h1>Keep money exact</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/modeling_for_serving/keep_money_exact">https://docs.featuremesh.com/docs/guides/modeling_for_serving/keep_money_exact</a>. 5 snippets.</p><ul><li><a href="#money_sum_types">money_sum_types</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#money_setup">money_setup</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#money_minute_total">money_minute_total</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#money_narrowing_refused">money_narrowing_refused</a>: DuckDB expected error, PostgreSQL expected error, Trino expected error, ClickHouse expected error, Serving expected error</li><li><a href="#money_teardown">money_teardown</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="money_sum_types"><h2>money_sum_types</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt#001.money_sum_types</code></p>
+<h3>FeatureQL</h3><pre>DEFINE
+    pays := ARRAY(
+        ROW(10.10::DECIMAL(12,2) AS amount),
+        ROW(0.20::DECIMAL(12,2) AS amount)
+    )
+RETURN
+    transform_sum := TYPEOF(
+        pays.TRANSFORM(RETURN total := SUM(amount)).UNWRAP_ONE()
+    ),
+    array_sum := TYPEOF(ARRAY_SUM(pays[amount])),
+    divided := TYPEOF(ARRAY_SUM(pays[amount]) / 2),
+    rounded_up := 0.005::DECIMAL(12,3)::DECIMAL(12,2) = 0.01::DECIMAL(12,2)
+;</pre>
+<h3>Expected result</h3><table><tr><th>transform_sum <span class=muted>VARCHAR</span></th><th>array_sum <span class=muted>VARCHAR</span></th><th>divided <span class=muted>VARCHAR</span></th><th>rounded_up <span class=muted>BOOLEAN</span></th></tr><tr><td>DECIMAL(38,2)</td><td>DECIMAL(38,2)</td><td>DOUBLE</td><td>TRUE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_pays__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;amount&#x27;: CAST(CAST(&#x27;10.10&#x27; AS DECIMAL(4, 2)) AS DECIMAL(12, 2))},
+      {&#x27;amount&#x27;: CAST(CAST(&#x27;0.20&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2))}
+    ) AS &quot;PAYS&quot;,
+    CAST(ROUND(CAST(CAST(&#x27;0.005&#x27; AS DECIMAL(4, 3)) AS DECIMAL(12, 3)), 2) AS DECIMAL(12, 2)) = CAST(CAST(&#x27;0.01&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2)) AS &quot;ROUNDED_UP&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;PAYS&quot;,
+    s.&quot;ROUNDED_UP&quot;,
+    CASE
+      WHEN &quot;PAYS&quot; IS NULL
+      THEN NULL
+      ELSE [
+        {&#x27;total&#x27;: CAST(CAST(LIST_SUM(LIST_TRANSFORM(&quot;PAYS&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;amount&quot; AS DECIMAL(12, 2)))) AS DECIMAL(38, 2)) AS DECIMAL(38, 2))}
+      ]
+    END AS &quot;UNNAMED_FEATURE_5RACKB&quot;
+  FROM step_pays__w0 AS s
+), step_array_sum__w0 AS (
+  SELECT
+    &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+    &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+    &quot;ARRAY_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+    &quot;ROUNDED_UP&quot;
+  FROM (
+    SELECT
+      &#x27;DECIMAL(38,2)&#x27; AS &quot;ARRAY_SUM&quot;,
+      &#x27;DOUBLE&#x27; AS &quot;DIVIDED&quot;,
+      &quot;ROUNDED_UP&quot;
+    FROM CTE_1__w0
+  ) AS _shared
+)
+SELECT
+  &quot;TRANSFORM_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+  &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+  &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+  &quot;ROUNDED_UP&quot; AS &quot;ROUNDED_UP&quot;
+FROM step_array_sum__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_pays__w0 AS (
+  SELECT
+    CAST(ARRAY[
+      JSONB_BUILD_OBJECT(&#x27;amount&#x27;, CAST(CAST(&#x27;10.10&#x27; AS DECIMAL(4, 2)) AS DECIMAL(12, 2))),
+      JSONB_BUILD_OBJECT(&#x27;amount&#x27;, CAST(CAST(&#x27;0.20&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2)))
+    ] AS JSONB[]) AS &quot;PAYS&quot;,
+    CAST(ROUND(CAST(CAST(&#x27;0.005&#x27; AS DECIMAL(4, 3)) AS DECIMAL(12, 3)), CAST(2 AS INT)) AS DECIMAL(12, 2)) = CAST(CAST(&#x27;0.01&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2)) AS &quot;ROUNDED_UP&quot;
+), CTE_1__w0 AS MATERIALIZED (
+  SELECT
+    s.&quot;PAYS&quot;,
+    s.&quot;ROUNDED_UP&quot;,
+    CASE
+      WHEN &quot;PAYS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY[
+        JSONB_BUILD_OBJECT(
+          &#x27;total&#x27;,
+          (
+            SELECT
+              CAST(CAST(SUM(CAST(CAST(_fm_t -&gt;&gt; &#x27;amount&#x27; AS DECIMAL(12, 2)) AS DECIMAL(12, 2))) AS DECIMAL(38, 2)) AS DECIMAL(38, 2))
+            FROM UNNEST(&quot;PAYS&quot;) AS _t0(_fm_t)
+          )
+        )
+      ]
+    END AS &quot;UNNAMED_FEATURE_5RACKB&quot;
+  FROM step_pays__w0 AS s
+), step_array_sum__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+    &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+    &quot;ARRAY_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+    &quot;ROUNDED_UP&quot;
+  FROM (
+    SELECT
+      CAST(&#x27;DECIMAL(38,2)&#x27; AS VARCHAR) AS &quot;ARRAY_SUM&quot;,
+      CAST(&#x27;DOUBLE&#x27; AS VARCHAR) AS &quot;DIVIDED&quot;,
+      &quot;ROUNDED_UP&quot;
+    FROM CTE_1__w0
+  ) AS _shared
+)
+SELECT
+  &quot;TRANSFORM_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+  &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+  &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+  &quot;ROUNDED_UP&quot; AS &quot;ROUNDED_UP&quot;
+FROM step_array_sum__w0</pre>
+<p>Trino:</p><pre>WITH step_pays__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(CAST(CAST(&#x27;10.10&#x27; AS DECIMAL(4, 2)) AS DECIMAL(12, 2))) AS ROW(amount DECIMAL(12, 2))), CAST(ROW(CAST(CAST(&#x27;0.20&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2))) AS ROW(amount DECIMAL(12, 2)))] AS ARRAY(ROW(amount DECIMAL(12, 2)))) AS &quot;PAYS&quot;,
+    CAST(ROUND(CAST(CAST(&#x27;0.005&#x27; AS DECIMAL(4, 3)) AS DECIMAL(12, 3)), 2) AS DECIMAL(12, 2)) = CAST(CAST(&#x27;0.01&#x27; AS DECIMAL(3, 2)) AS DECIMAL(12, 2)) AS &quot;ROUNDED_UP&quot;
+), CTE_1__w0 AS (
+  SELECT
+    s.&quot;PAYS&quot;,
+    s.&quot;ROUNDED_UP&quot;,
+    CASE
+      WHEN &quot;PAYS&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY[CAST(ROW(CAST(CAST(&quot;_fm_r0&quot; AS DECIMAL(38, 2)) AS DECIMAL(38, 2))) AS ROW(total DECIMAL(38, 2)))]
+    END AS &quot;UNNAMED_FEATURE_5RACKB&quot;
+  FROM (
+    SELECT
+      *,
+      REDUCE(
+        TRANSFORM(&quot;PAYS&quot;, _fm_t -&gt; CAST(_fm_t.amount AS DECIMAL(12, 2))),
+        CAST(ROW(NULL, 0) AS ROW(s DECIMAL(38, 2), n INTEGER)),
+        (_fm_s, _fm_v) -&gt; IF(
+          _fm_v IS NULL,
+          _fm_s,
+          CAST(ROW(COALESCE(_fm_s.s, 0) + _fm_v, _fm_s.n + 1) AS ROW(s DECIMAL(38, 2), n INTEGER))
+        ),
+        _fm_s -&gt; IF(_fm_s.n = 0, NULL, _fm_s.s)
+      ) AS &quot;_fm_r0&quot;
+    FROM step_pays__w0
+  ) AS s
+), step_array_sum__w0 AS (
+  SELECT
+    &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+    &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+    &quot;ARRAY_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+    &quot;ROUNDED_UP&quot;
+  FROM (
+    SELECT
+      &#x27;DECIMAL(38,2)&#x27; AS &quot;ARRAY_SUM&quot;,
+      &#x27;DOUBLE&#x27; AS &quot;DIVIDED&quot;,
+      &quot;ROUNDED_UP&quot;
+    FROM CTE_1__w0
+  ) AS _shared
+)
+SELECT
+  &quot;TRANSFORM_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+  &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+  &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+  &quot;ROUNDED_UP&quot; AS &quot;ROUNDED_UP&quot;
+FROM step_array_sum__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_pays__w0 AS (
+  SELECT
+    CAST(CAST([
+      arrayElement(
+        arrayMap(
+          _fm_tuple_0 -&gt; tuple(_fm_tuple_0 AS &quot;amount&quot;),
+          [CAST(CAST(&#x27;10.10&#x27; AS Nullable(Decimal(4, 2))) AS Nullable(Decimal(12, 2)))]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          _fm_tuple_0 -&gt; tuple(_fm_tuple_0 AS &quot;amount&quot;),
+          [CAST(CAST(&#x27;0.20&#x27; AS Nullable(Decimal(3, 2))) AS Nullable(Decimal(12, 2)))]
+        ),
+        1
+      )
+    ] AS Array(Nullable(Tuple(Nullable(Decimal(12, 2)))))) AS Array(Nullable(Tuple(amount Nullable(Decimal(12, 2)))))) AS &quot;PAYS&quot;,
+    CAST(CAST(ROUND(CAST(CAST(&#x27;0.005&#x27; AS Nullable(Decimal(4, 3))) AS Nullable(Decimal(12, 3))), 2) AS Nullable(Decimal(12, 2))) = CAST(CAST(&#x27;0.01&#x27; AS Nullable(Decimal(3, 2))) AS Nullable(Decimal(12, 2))) AS Nullable(Bool)) AS &quot;ROUNDED_UP&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_5RACKB__w0 AS (
+  SELECT
+    st.&quot;amount&quot; AS &quot;amount&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_pays__w0.&quot;PAYS&quot;) AS &quot;PAYS&quot;
+    FROM step_pays__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;PAYS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Decimal(12, 2)))))) AS Array(Nullable(Tuple(amount Nullable(Decimal(12, 2))))))
+    ELSE CAST(CAST(_source_keys.&quot;PAYS&quot; AS Array(Nullable(Tuple(Nullable(Decimal(12, 2)))))) AS Array(Nullable(Tuple(amount Nullable(Decimal(12, 2))))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;PAYS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Decimal(12, 2)))))) AS Array(Nullable(Tuple(amount Nullable(Decimal(12, 2))))))
+        ELSE CAST(CAST(_source_keys.&quot;PAYS&quot; AS Array(Nullable(Tuple(Nullable(Decimal(12, 2)))))) AS Array(Nullable(Tuple(amount Nullable(Decimal(12, 2))))))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;AMOUNT&quot; AS &quot;AMOUNT&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;amount&quot; AS &quot;AMOUNT&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_5RACKB__w0
+  ) AS t2
+), step_amount__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;AMOUNT&quot; AS Nullable(Decimal(12, 2))) AS &quot;AMOUNT&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(SUM(toNullable(&quot;AMOUNT&quot;)) AS Nullable(Decimal(38, 2))) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot;
+  FROM step_amount__w1
+), CTE_2__w1 AS (
+  SELECT
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w1
+), step_total__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot; AS Nullable(Decimal(38, 2))) AS &quot;TOTAL&quot;,
+    CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2bt9hc57&quot;,
+    &quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;TOTAL&quot; AS &quot;TOTAL&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_total__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(tuple(tuple(&quot;TOTAL&quot; AS &quot;total&quot;), isNull(&quot;XORD_FIRST&quot;), &quot;XORD_FIRST&quot;))
+      )
+    ) AS &quot;UNNAMED_FEATURE_5RACKB&quot;
+  FROM CTE_1_transformation__w0
+), step_array_sum__w0 AS (
+  SELECT
+    &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+    &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+    &quot;ARRAY_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+    &quot;ROUNDED_UP&quot;
+  FROM (
+    SELECT
+      &#x27;DECIMAL(38,2)&#x27; AS &quot;ARRAY_SUM&quot;,
+      &#x27;DOUBLE&#x27; AS &quot;DIVIDED&quot;,
+      s.&quot;ROUNDED_UP&quot; AS &quot;ROUNDED_UP&quot;
+    FROM step_pays__w0 AS s
+    LEFT JOIN CTE_1_packing__w0 AS p
+      ON ifNull(cityHash64(toString(s.&quot;PAYS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_5RACKB&quot;)), 0) * 0
+      AND TRUE
+  ) AS _shared
+)
+SELECT
+  &quot;TRANSFORM_SUM&quot; AS &quot;TRANSFORM_SUM&quot;,
+  &quot;ARRAY_SUM&quot; AS &quot;ARRAY_SUM&quot;,
+  &quot;DIVIDED&quot; AS &quot;DIVIDED&quot;,
+  &quot;ROUNDED_UP&quot; AS &quot;ROUNDED_UP&quot;
+FROM step_array_sum__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_pays__w0 as (
+  select
+    make_array(
+      named_struct(&#x27;amount&#x27;, cast(cast(&#x27;10.10&#x27; as decimal(4, 2)) as decimal(12, 2))),
+      named_struct(&#x27;amount&#x27;, cast(cast(&#x27;0.20&#x27; as decimal(3, 2)) as decimal(12, 2)))
+    ) as &quot;pays&quot;,
+    cast(round(cast(cast(&#x27;0.005&#x27; as decimal(4, 3)) as decimal(12, 3)), 2) as decimal(12, 2)) = cast(cast(&#x27;0.01&#x27; as decimal(3, 2)) as decimal(12, 2)) as &quot;rounded_up&quot;
+), cte_1__w0 as (
+  select
+    s.&quot;pays&quot;,
+    s.&quot;rounded_up&quot;,
+    case
+      when &quot;pays&quot; is null
+      then null
+      else make_array(
+        named_struct(
+          &#x27;total&#x27;,
+          named_struct(
+            &#x27;feature_or_field_2bt9hc57&#x27;,
+            cast(&quot;_fm_r0&quot; as decimal(38, 2)),
+            &#x27;feature_or_field_tydupd1e&#x27;,
+            cast(null as bigint)
+          )[&#x27;feature_or_field_2bt9hc57&#x27;]
+        )
+      )
+    end as &quot;unnamed_feature_5rackb&quot;
+  from (
+    select
+      *,
+      array_sum(array_transform(&quot;pays&quot;, (_fm_t) -&gt; cast(_fm_t[&#x27;amount&#x27;] as decimal(12, 2)))) as &quot;_fm_r0&quot;
+    from step_pays__w0
+  ) as s
+), step_array_sum__w0 as (
+  select
+    &quot;array_sum&quot; as &quot;array_sum&quot;,
+    &quot;divided&quot; as &quot;divided&quot;,
+    &quot;array_sum&quot; as &quot;transform_sum&quot;,
+    &quot;rounded_up&quot;
+  from (
+    select
+      &#x27;DECIMAL(38,2)&#x27; as &quot;array_sum&quot;,
+      &#x27;DOUBLE&#x27; as &quot;divided&quot;,
+      &quot;rounded_up&quot;
+    from cte_1__w0
+  ) as _shared
+)
+select
+  &quot;transform_sum&quot; as &quot;transform_sum&quot;,
+  &quot;array_sum&quot; as &quot;array_sum&quot;,
+  &quot;divided&quot; as &quot;divided&quot;,
+  &quot;rounded_up&quot; as &quot;rounded_up&quot;
+from step_array_sum__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="money_setup"><h2>money_setup</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt#002.money_setup</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.MONEY UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="money_minute_total"><h2>money_minute_total</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt#003.money_minute_total</code>; tags: backend_agnostic; depends on money_setup</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.MONEY AS
+PERSIST
+    minute_pays := INPUT(ARRAY&lt;ROW&lt;payment_id BIGINT, amount DECIMAL(12,2)&gt;&gt;),
+    minute_total := ROW(
+        ARRAY_COUNT(minute_pays) AS n,
+        COALESCE(ARRAY_SUM(minute_pays[amount]), 0::DECIMAL(38,2)) AS total
+    ),
+    minute_total_ps := PREPARED_STATEMENT(minute_total USING minute_pays)
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.MONEY.MINUTE_PAYS</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.MONEY.MINUTE_TOTAL</td><td>CREATED</td><td>Feature created as not exists</td></tr><tr><td>FM.TUTORIALS.MONEY.MINUTE_TOTAL_PS</td><td>CREATED</td><td>Feature created as not exists</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+<section class=snippet id="money_narrowing_refused"><h2>money_narrowing_refused</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt#004.money_narrowing_refused</code>; depends on money_minute_total</p>
+<h3>Statement</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.MONEY AS
+PERSIST
+    minute_total_24 := ARRAY_SUM(minute_pays[amount])::DECIMAL(24,2),
+    minute_total_24_ps := PREPARED_STATEMENT(minute_total_24 USING minute_pays)
+;</pre>
+<h3>Expected error</h3><pre>ERROR UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>expected error</td><td>UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</td></tr><tr><td>PostgreSQL</td><td>expected error</td><td>UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</td></tr><tr><td>Trino</td><td>expected error</td><td>UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</td></tr><tr><td>ClickHouse</td><td>expected error</td><td>UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</td></tr><tr><td>Serving</td><td>expected error</td><td>UE/PREPARED-STATEMENT-UNHANDLED-RUNTIME-ERROR</td></tr></table>
+</section>
+<section class=snippet id="money_teardown"><h2>money_teardown</h2>
+<p class=muted>Id <code>docs/7-guides/8-modeling_for_serving/5-keep_money_exact.slt#005.money_teardown</code>; tags: backend_agnostic</p>
+<h3>FeatureQL</h3><pre>DROP FEATURES IF EXISTS IN FM.TUTORIALS.MONEY UP TO LEVEL 9;</pre>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+</section>
+</body>
+</html>

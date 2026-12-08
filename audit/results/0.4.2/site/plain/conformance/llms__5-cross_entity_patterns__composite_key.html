@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composite key (llms/5-cross_entity_patterns/composite_key.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Cross entity patterns · <code>llms/5-cross_entity_patterns/composite_key.slt</code></p><h1>Composite key</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/composite_key.md">https://docs.featuremesh.com/llms/composite_key.md</a>. 1 snippets.</p><ul><li><a href="#help_composite_key_row">help_composite_key_row</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_composite_key_row"><h2>help_composite_key_row</h2>
+<p class=muted>Id <code>llms/5-cross_entity_patterns/composite_key.slt#001.help_composite_key_row</code>; tags: composite_key, row_key, multi_column_key, dimension_join</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    products := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    product_id := INPUT(BIGINT#products),
+    key := INPUT(ROW&lt;user_id BIGINT#users, product_id BIGINT#products&gt;),
+    dim_users := INLINE_COLUMNS(
+        user_id BIGINT#users BIND TO user_id,
+        user_name VARCHAR
+        FROM CSV(
+            user_id,user_name
+            1,Alice
+            2,Bob
+        )
+    ),
+    dim_products := INLINE_COLUMNS(
+        product_id BIGINT#products BIND TO product_id,
+        product_name VARCHAR
+        FROM CSV(
+            product_id,product_name
+            10,Widget
+            20,Gadget
+        )
+    ),
+    fct_clicks := INLINE_COLUMNS(
+        key ROW(user_id BIGINT#users, product_id BIGINT#products) BIND TO key,
+        click_times ARRAY&lt;TIMESTAMP&gt;
+        FROM JSON([
+            {&quot;key&quot;:{&quot;user_id&quot;:1,&quot;product_id&quot;:10},&quot;click_times&quot;:[&quot;2024-01-01T10:00:00&quot;]},
+            {&quot;key&quot;:{&quot;user_id&quot;:1,&quot;product_id&quot;:20},&quot;click_times&quot;:[&quot;2024-01-03T12:00:00&quot;]},
+            {&quot;key&quot;:{&quot;user_id&quot;:2,&quot;product_id&quot;:10},&quot;click_times&quot;:[&quot;2024-01-04T13:00:00&quot;]}
+        ])
+    )
+RETURN
+    key,
+    user_name := key[user_id].RELATED(dim_users[user_name]),
+    product_name := key[product_id].RELATED(dim_products[product_name]),
+    click_times := fct_clicks[click_times]
+FOR
+    key := BIND_VALUES(ARRAY(ROW(1, 10), ROW(1, 20), ROW(2, 10), ROW(2, 20)))
+;</pre>
+<h3>Expected result</h3><table><tr><th>KEY <span class=muted>DOUBLE</span></th><th>USER_NAME <span class=muted>VARCHAR</span></th><th>PRODUCT_NAME <span class=muted>VARCHAR</span></th><th>CLICK_TIMES <span class=muted>ARRAY</span></th></tr><tr><td>{user_id: 1, product_id: 10}</td><td>Alice</td><td>Widget</td><td>[2024-01-01T10:00:00]</td></tr><tr><td>{user_id: 1, product_id: 20}</td><td>Alice</td><td>Gadget</td><td>[2024-01-03T12:00:00]</td></tr><tr><td>{user_id: 2, product_id: 10}</td><td>Bob</td><td>Widget</td><td>[2024-01-04T13:00:00]</td></tr><tr><td>{user_id: 2, product_id: 20}</td><td>Bob</td><td>Gadget</td><td>NULL</td></tr><tr><td>==== bigquery</td></tr><tr><td>ERROR UE/ARRAY-NULL-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;user_name&quot; AS &quot;final_row__user_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;USER_NAME&quot; AS TEXT) AS &quot;USER_NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;),
+      (&#x27;2&#x27;, &#x27;Bob&#x27;)) AS _source_2(&quot;USER_ID&quot;, &quot;USER_NAME&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;product_name&quot; AS &quot;final_row__product_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;PRODUCT_NAME&quot; AS TEXT) AS &quot;PRODUCT_NAME&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Widget&#x27;),
+      (&#x27;20&#x27;, &#x27;Gadget&#x27;)) AS _source_3(&quot;PRODUCT_ID&quot;, &quot;PRODUCT_NAME&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;click_times&quot; AS &quot;final_row__click_times&quot;
+  FROM (
+    SELECT
+      CAST(&quot;KEY&quot; AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)) AS &quot;KEY&quot;,
+      CAST(&quot;CLICK_TIMES&quot; AS TIMESTAMP(3)[]) AS &quot;CLICK_TIMES&quot;
+    FROM (VALUES
+      (&#x27;{&quot;user_id&quot;: 1, &quot;product_id&quot;: 10}&#x27;, &#x27;[&quot;2024-01-01T10:00:00&quot;]&#x27;),
+      (&#x27;{&quot;user_id&quot;: 1, &quot;product_id&quot;: 20}&#x27;, &#x27;[&quot;2024-01-03T12:00:00&quot;]&#x27;),
+      (&#x27;{&quot;user_id&quot;: 2, &quot;product_id&quot;: 10}&#x27;, &#x27;[&quot;2024-01-04T13:00:00&quot;]&#x27;)) AS _source_1(&quot;KEY&quot;, &quot;CLICK_TIMES&quot;)
+  ) AS _wrapped_1
+), CTE_4__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row__click_times&quot; AS TIMESTAMP(3)[]) AS &quot;CLICK_TIMES&quot;,
+    CAST((
+      {&#x27;user_id&#x27;: _bind.&quot;t&quot;[&#x27;field_1&#x27;], &#x27;product_id&#x27;: _bind.&quot;t&quot;[&#x27;field_2&#x27;]}
+    ) AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)) AS &quot;KEY&quot;,
+    CAST(&quot;source_DIM_USERS_QUERY&quot;.&quot;final_row__user_name&quot; AS TEXT) AS &quot;USER_NAME&quot;,
+    CAST(&quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;final_row__product_name&quot; AS TEXT) AS &quot;PRODUCT_NAME&quot;
+  FROM (
+    SELECT
+      UNNEST(
+        [
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(10 AS BIGINT)},
+          {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(20 AS BIGINT)},
+          {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(10 AS BIGINT)},
+          {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(20 AS BIGINT)}
+        ]
+      ) AS &quot;t&quot;
+  ) AS _bind
+  LEFT JOIN &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS &quot;source_FCT_CLICKS_QUERY&quot;
+    ON CASE
+      WHEN CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)) IS NULL
+      OR CAST((
+        {&#x27;user_id&#x27;: _bind.&quot;t&quot;[&#x27;field_1&#x27;], &#x27;product_id&#x27;: _bind.&quot;t&quot;[&#x27;field_2&#x27;]}
+      ) AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)).&quot;user_id&quot; IS NULL
+        OR CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)).&quot;product_id&quot; IS NULL
+      )
+      OR (
+        CAST(_bind.&quot;t&quot;[&#x27;field_1&#x27;] AS BIGINT) IS NULL
+        OR CAST(_bind.&quot;t&quot;[&#x27;field_2&#x27;] AS BIGINT) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT)) = CAST((
+        {&#x27;user_id&#x27;: _bind.&quot;t&quot;[&#x27;field_1&#x27;], &#x27;product_id&#x27;: _bind.&quot;t&quot;[&#x27;field_2&#x27;]}
+      ) AS STRUCT(&quot;user_id&quot; BIGINT, &quot;product_id&quot; BIGINT))
+    END
+  LEFT JOIN &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS &quot;source_DIM_USERS_QUERY&quot;
+    ON &quot;source_DIM_USERS_QUERY&quot;.&quot;USER_ID&quot; = CAST(_bind.&quot;t&quot;[&#x27;field_1&#x27;] AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS &quot;source_DIM_PRODUCTS_QUERY&quot;
+    ON &quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;PRODUCT_ID&quot; = CAST(_bind.&quot;t&quot;[&#x27;field_2&#x27;] AS BIGINT)
+)
+SELECT
+  &quot;KEY&quot; AS &quot;KEY&quot;,
+  &quot;USER_NAME&quot; AS &quot;USER_NAME&quot;,
+  &quot;PRODUCT_NAME&quot; AS &quot;PRODUCT_NAME&quot;,
+  &quot;CLICK_TIMES&quot; AS &quot;CLICK_TIMES&quot;
+FROM CTE_4__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;USER_NAME&quot; AS &quot;final_row__user_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;USER_NAME&quot; AS VARCHAR) AS &quot;USER_NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;),
+      (&#x27;2&#x27;, &#x27;Bob&#x27;)) AS _source_2(&quot;USER_ID&quot;, &quot;USER_NAME&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;PRODUCT_NAME&quot; AS &quot;final_row__product_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;PRODUCT_NAME&quot; AS VARCHAR) AS &quot;PRODUCT_NAME&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Widget&#x27;),
+      (&#x27;20&#x27;, &#x27;Gadget&#x27;)) AS _source_3(&quot;PRODUCT_ID&quot;, &quot;PRODUCT_NAME&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CLICK_TIMES&quot; AS &quot;final_row__click_times&quot;
+  FROM (
+    SELECT
+      CAST(&quot;KEY&quot; AS JSONB) AS &quot;KEY&quot;,
+      CAST(&quot;CLICK_TIMES&quot; AS TIMESTAMP(3)[]) AS &quot;CLICK_TIMES&quot;
+    FROM (VALUES
+      (
+        JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(&#x27;1&#x27; AS BIGINT), &#x27;product_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT)),
+        CAST(ARRAY[CAST(&#x27;2024-01-01T10:00:00&#x27; AS TIMESTAMP(3))] AS TIMESTAMP(3)[])
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(&#x27;1&#x27; AS BIGINT), &#x27;product_id&#x27;, CAST(&#x27;20&#x27; AS BIGINT)),
+        CAST(ARRAY[CAST(&#x27;2024-01-03T12:00:00&#x27; AS TIMESTAMP(3))] AS TIMESTAMP(3)[])
+      ),
+      (
+        JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(&#x27;2&#x27; AS BIGINT), &#x27;product_id&#x27;, CAST(&#x27;10&#x27; AS BIGINT)),
+        CAST(ARRAY[CAST(&#x27;2024-01-04T13:00:00&#x27; AS TIMESTAMP(3))] AS TIMESTAMP(3)[])
+      )) AS _source_1(&quot;KEY&quot;, &quot;CLICK_TIMES&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2xpjqmb6__w4 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;KEY&quot; AS JSONB) AS &quot;KEY&quot;
+  FROM (VALUES
+    (
+      JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(1 AS BIGINT), &#x27;product_id&#x27;, CAST(10 AS BIGINT))
+    ),
+    (
+      JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(1 AS BIGINT), &#x27;product_id&#x27;, CAST(20 AS BIGINT))
+    ),
+    (
+      JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(2 AS BIGINT), &#x27;product_id&#x27;, CAST(10 AS BIGINT))
+    ),
+    (
+      JSONB_BUILD_OBJECT(&#x27;user_id&#x27;, CAST(2 AS BIGINT), &#x27;product_id&#x27;, CAST(20 AS BIGINT))
+    )) AS &quot;t&quot;(&quot;KEY&quot;)
+), CTE_4__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row__click_times&quot; AS TIMESTAMP(3)[]) AS &quot;CLICK_TIMES&quot;,
+    CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB) AS &quot;KEY&quot;,
+    CAST(&quot;source_DIM_USERS_QUERY&quot;.&quot;final_row__user_name&quot; AS VARCHAR) AS &quot;USER_NAME&quot;,
+    CAST(&quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;final_row__product_name&quot; AS VARCHAR) AS &quot;PRODUCT_NAME&quot;
+  FROM keys_unnamed_2xpjqmb6__w4
+  LEFT JOIN &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS &quot;source_FCT_CLICKS_QUERY&quot;
+    ON CASE
+      WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; IS NULL
+      OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; -&gt;&gt; &#x27;user_id&#x27; IS NULL
+        OR &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; -&gt;&gt; &#x27;product_id&#x27; IS NULL
+      )
+      OR (
+        CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB) -&gt;&gt; &#x27;user_id&#x27; IS NULL
+        OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB) -&gt;&gt; &#x27;product_id&#x27; IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; = CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB)
+    END
+  LEFT JOIN &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS &quot;source_DIM_USERS_QUERY&quot;
+    ON &quot;source_DIM_USERS_QUERY&quot;.&quot;USER_ID&quot; = CAST((
+      CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB)
+    ) -&gt;&gt; &#x27;user_id&#x27; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS &quot;source_DIM_PRODUCTS_QUERY&quot;
+    ON &quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;PRODUCT_ID&quot; = CAST((
+      CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS JSONB)
+    ) -&gt;&gt; &#x27;product_id&#x27; AS BIGINT)
+)
+SELECT
+  CASE
+    WHEN &quot;KEY&quot; IS NULL OR JSONB_TYPEOF(&quot;KEY&quot;) = &#x27;null&#x27;
+    THEN NULL
+    ELSE JSON_BUILD_OBJECT(
+      &#x27;user_id&#x27;,
+      JSONB_EXTRACT_PATH(&quot;KEY&quot;, &#x27;user_id&#x27;),
+      &#x27;product_id&#x27;,
+      JSONB_EXTRACT_PATH(&quot;KEY&quot;, &#x27;product_id&#x27;)
+    )
+  END AS &quot;KEY&quot;,
+  &quot;USER_NAME&quot; AS &quot;USER_NAME&quot;,
+  &quot;PRODUCT_NAME&quot; AS &quot;PRODUCT_NAME&quot;,
+  &quot;CLICK_TIMES&quot; AS &quot;CLICK_TIMES&quot;
+FROM CTE_4__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    &quot;user_name&quot; AS &quot;final_row__user_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;USER_NAME&quot; AS VARCHAR) AS &quot;USER_NAME&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;Alice&#x27;),
+      (&#x27;2&#x27;, &#x27;Bob&#x27;)) AS _source_2(&quot;USER_ID&quot;, &quot;USER_NAME&quot;)
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    &quot;product_name&quot; AS &quot;final_row__product_name&quot;
+  FROM (
+    SELECT
+      CAST(&quot;PRODUCT_ID&quot; AS BIGINT) AS &quot;PRODUCT_ID&quot;,
+      CAST(&quot;PRODUCT_NAME&quot; AS VARCHAR) AS &quot;PRODUCT_NAME&quot;
+    FROM (VALUES
+      (&#x27;10&#x27;, &#x27;Widget&#x27;),
+      (&#x27;20&#x27;, &#x27;Gadget&#x27;)) AS _source_3(&quot;PRODUCT_ID&quot;, &quot;PRODUCT_NAME&quot;)
+  ) AS _wrapped_3
+), &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;click_times&quot; AS &quot;final_row__click_times&quot;
+  FROM (
+    SELECT
+      CAST(JSON_PARSE(&quot;KEY&quot;) AS ROW(user_id BIGINT, product_id BIGINT)) AS &quot;KEY&quot;,
+      TRANSFORM(
+        CAST(JSON_PARSE(&quot;CLICK_TIMES&quot;) AS ARRAY(VARCHAR)),
+        _fm_x -&gt; CAST(REPLACE(_fm_x, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3))
+      ) AS &quot;CLICK_TIMES&quot;
+    FROM (VALUES
+      (&#x27;{&quot;user_id&quot;: 1, &quot;product_id&quot;: 10}&#x27;, &#x27;[&quot;2024-01-01T10:00:00&quot;]&#x27;),
+      (&#x27;{&quot;user_id&quot;: 1, &quot;product_id&quot;: 20}&#x27;, &#x27;[&quot;2024-01-03T12:00:00&quot;]&#x27;),
+      (&#x27;{&quot;user_id&quot;: 2, &quot;product_id&quot;: 10}&#x27;, &#x27;[&quot;2024-01-04T13:00:00&quot;]&#x27;)) AS _source_1(&quot;KEY&quot;, &quot;CLICK_TIMES&quot;)
+  ) AS _wrapped_1
+), keys_unnamed_2xpjqmb6__w4 AS (
+  SELECT
+    ROW(&quot;user_id&quot;, &quot;product_id&quot;) AS &quot;KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(ROW(CAST(1 AS BIGINT), CAST(10 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)), CAST(ROW(CAST(1 AS BIGINT), CAST(20 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)), CAST(ROW(CAST(2 AS BIGINT), CAST(10 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)), CAST(ROW(CAST(2 AS BIGINT), CAST(20 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT))] AS ARRAY(ROW(field_1 BIGINT, field_2 BIGINT)))) AS t(&quot;user_id&quot;, &quot;product_id&quot;)
+), CTE_4__w0 AS (
+  SELECT
+    CAST(&quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row__click_times&quot; AS ARRAY(TIMESTAMP(3))) AS &quot;CLICK_TIMES&quot;,
+    CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)) AS &quot;KEY&quot;,
+    CAST(&quot;source_DIM_USERS_QUERY&quot;.&quot;final_row__user_name&quot; AS VARCHAR) AS &quot;USER_NAME&quot;,
+    CAST(&quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;final_row__product_name&quot; AS VARCHAR) AS &quot;PRODUCT_NAME&quot;
+  FROM keys_unnamed_2xpjqmb6__w4
+  LEFT JOIN &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS &quot;source_FCT_CLICKS_QUERY&quot;
+    ON CASE
+      WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot; IS NULL
+      OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id IS NULL
+          OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot; IS NULL
+          THEN NULL
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot;
+          THEN -1
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot;
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id IS NULL
+            OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot; IS NULL
+            THEN NULL
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN -1
+            WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;user_id&quot;
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id IS NULL
+          OR CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot; IS NULL
+          THEN NULL
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id &lt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot;
+          THEN -1
+          WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id &gt; CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT)).&quot;product_id&quot;
+          THEN 1
+          ELSE 0
+        END
+      END
+    END = 0
+  LEFT JOIN &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS &quot;source_DIM_USERS_QUERY&quot;
+    ON &quot;source_DIM_USERS_QUERY&quot;.&quot;USER_ID&quot; = CAST((
+      CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT))
+    ).&quot;user_id&quot; AS BIGINT)
+  LEFT JOIN &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS &quot;source_DIM_PRODUCTS_QUERY&quot;
+    ON &quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;PRODUCT_ID&quot; = CAST((
+      CAST(keys_unnamed_2xpjqmb6__w4.&quot;KEY&quot; AS ROW(user_id BIGINT, product_id BIGINT))
+    ).&quot;product_id&quot; AS BIGINT)
+)
+SELECT
+  &quot;KEY&quot; AS &quot;KEY&quot;,
+  &quot;USER_NAME&quot; AS &quot;USER_NAME&quot;,
+  &quot;PRODUCT_NAME&quot; AS &quot;PRODUCT_NAME&quot;,
+  &quot;CLICK_TIMES&quot; AS &quot;CLICK_TIMES&quot;
+FROM CTE_4__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;USER_NAME&quot;) AS &quot;final_row__user_name&quot;
+  FROM (
+    SELECT
+      CAST(_source_2.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source_2.&quot;USER_NAME&quot; AS Nullable(String)) AS &quot;USER_NAME&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_NAME&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;1&#x27;, &#x27;Alice&#x27;), tuple(&#x27;2&#x27;, &#x27;Bob&#x27;)]) AS _fm_t
+      )
+    ) AS _source_2
+  ) AS _wrapped_2
+), &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;PRODUCT_NAME&quot;) AS &quot;final_row__product_name&quot;
+  FROM (
+    SELECT
+      CAST(_source_3.&quot;PRODUCT_ID&quot; AS Nullable(Int64)) AS &quot;PRODUCT_ID&quot;,
+      CAST(_source_3.&quot;PRODUCT_NAME&quot; AS Nullable(String)) AS &quot;PRODUCT_NAME&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;PRODUCT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;PRODUCT_NAME&quot;
+      FROM (
+        SELECT
+          arrayJoin([tuple(&#x27;10&#x27;, &#x27;Widget&#x27;), tuple(&#x27;20&#x27;, &#x27;Gadget&#x27;)]) AS _fm_t
+      )
+    ) AS _source_3
+  ) AS _wrapped_3
+), &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    CAST(
+      tuple(
+        CASE
+          WHEN isNull(&quot;CLICK_TIMES&quot;)
+          THEN CAST(NULL, &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;)
+          ELSE CAST(
+            CAST(&quot;CLICK_TIMES&quot;, &#x27;Array(Nullable(DateTime64(3)))&#x27;),
+            &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;
+          )
+        END
+      ),
+      &#x27;Nullable(Tuple(`click_times` Variant(Array(Nullable(DateTime64(3))))))&#x27;
+    ) AS &quot;final_row&quot;
+  FROM (
+    SELECT
+      CAST(CAST(_source_1.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(&quot;user_id&quot; Nullable(Int64), &quot;product_id&quot; Nullable(Int64)))) AS &quot;KEY&quot;,
+      &quot;CLICK_TIMES&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CLICK_TIMES&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;1&#x27; AS Nullable(Int64)), CAST(&#x27;10&#x27; AS Nullable(Int64))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))),
+                CAST([CAST(&#x27;2024-01-01T10:00:00&#x27; AS Nullable(DateTime(3)))] AS Array(Nullable(DateTime(3))))
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;1&#x27; AS Nullable(Int64)), CAST(&#x27;20&#x27; AS Nullable(Int64))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))),
+                CAST([CAST(&#x27;2024-01-03T12:00:00&#x27; AS Nullable(DateTime(3)))] AS Array(Nullable(DateTime(3))))
+              ),
+              tuple(
+                CAST(CAST(tuple(CAST(&#x27;2&#x27; AS Nullable(Int64)), CAST(&#x27;10&#x27; AS Nullable(Int64))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))),
+                CAST([CAST(&#x27;2024-01-04T13:00:00&#x27; AS Nullable(DateTime(3)))] AS Array(Nullable(DateTime(3))))
+              )
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_1
+  ) AS _wrapped_1
+), CTE_4__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row&quot; IS NULL
+      OR (
+        CAST(
+          &quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`click_times` Variant(Array(Nullable(DateTime64(3))))))&#x27;
+        )
+      ).&quot;click_times&quot; IS NULL
+      THEN CAST(NULL, &#x27;Variant(Array(Nullable(DateTime64(3))))&#x27;)
+      ELSE CAST((
+        CAST(
+          &quot;source_FCT_CLICKS_QUERY&quot;.&quot;final_row&quot;,
+          &#x27;Nullable(Tuple(`click_times` Variant(Array(Nullable(DateTime64(3))))))&#x27;
+        )
+      ).&quot;click_times&quot; AS Array(Nullable(DateTime64(3))))
+    END AS &quot;CLICK_TIMES&quot;,
+    CAST(CAST(CAST(CAST(&quot;t&quot;.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS &quot;KEY&quot;,
+    CAST(&quot;source_DIM_USERS_QUERY&quot;.&quot;final_row__user_name&quot; AS Nullable(String)) AS &quot;USER_NAME&quot;,
+    CAST(&quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;final_row__product_name&quot; AS Nullable(String)) AS &quot;PRODUCT_NAME&quot;
+  FROM (
+    SELECT
+      tupleElement(_fm_t, 1) AS &quot;KEY&quot;
+    FROM (
+      SELECT
+        arrayJoin(
+          [
+            tuple(
+              arrayElement(
+                arrayMap(
+                  (_fm_tuple_0, _fm_tuple_1) -&gt; CAST(
+                    tuple(_fm_tuple_0, _fm_tuple_1),
+                    concat(
+                      &#x27;Tuple(&#x27;,
+                      &#x27;`_fm_tuple_0` &#x27;,
+                      toTypeName(_fm_tuple_0),
+                      &#x27;, `_fm_tuple_1` &#x27;,
+                      toTypeName(_fm_tuple_1),
+                      &#x27;)&#x27;
+                    )
+                  ),
+                  [CAST(1 AS Nullable(Int64))],
+                  [CAST(10 AS Nullable(Int64))]
+                ),
+                1
+              )
+            ),
+            tuple(
+              arrayElement(
+                arrayMap(
+                  (_fm_tuple_0, _fm_tuple_1) -&gt; CAST(
+                    tuple(_fm_tuple_0, _fm_tuple_1),
+                    concat(
+                      &#x27;Tuple(&#x27;,
+                      &#x27;`_fm_tuple_0` &#x27;,
+                      toTypeName(_fm_tuple_0),
+                      &#x27;, `_fm_tuple_1` &#x27;,
+                      toTypeName(_fm_tuple_1),
+                      &#x27;)&#x27;
+                    )
+                  ),
+                  [CAST(1 AS Nullable(Int64))],
+                  [CAST(20 AS Nullable(Int64))]
+                ),
+                1
+              )
+            ),
+            tuple(
+              arrayElement(
+                arrayMap(
+                  (_fm_tuple_0, _fm_tuple_1) -&gt; CAST(
+                    tuple(_fm_tuple_0, _fm_tuple_1),
+                    concat(
+                      &#x27;Tuple(&#x27;,
+                      &#x27;`_fm_tuple_0` &#x27;,
+                      toTypeName(_fm_tuple_0),
+                      &#x27;, `_fm_tuple_1` &#x27;,
+                      toTypeName(_fm_tuple_1),
+                      &#x27;)&#x27;
+                    )
+                  ),
+                  [CAST(2 AS Nullable(Int64))],
+                  [CAST(10 AS Nullable(Int64))]
+                ),
+                1
+              )
+            ),
+            tuple(
+              arrayElement(
+                arrayMap(
+                  (_fm_tuple_0, _fm_tuple_1) -&gt; CAST(
+                    tuple(_fm_tuple_0, _fm_tuple_1),
+                    concat(
+                      &#x27;Tuple(&#x27;,
+                      &#x27;`_fm_tuple_0` &#x27;,
+                      toTypeName(_fm_tuple_0),
+                      &#x27;, `_fm_tuple_1` &#x27;,
+                      toTypeName(_fm_tuple_1),
+                      &#x27;)&#x27;
+                    )
+                  ),
+                  [CAST(2 AS Nullable(Int64))],
+                  [CAST(20 AS Nullable(Int64))]
+                ),
+                1
+              )
+            )
+          ]
+        ) AS _fm_t
+    )
+  ) AS &quot;t&quot;
+  LEFT JOIN &quot;_fm_isolated_FCT_CLICKS_QUERY__w1&quot; AS &quot;source_FCT_CLICKS_QUERY&quot;
+    ON &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.user_id = CAST(CAST(CAST(CAST(&quot;t&quot;.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))).&quot;user_id&quot;
+    AND &quot;source_FCT_CLICKS_QUERY&quot;.&quot;KEY&quot;.product_id = CAST(CAST(CAST(CAST(&quot;t&quot;.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))).&quot;product_id&quot;
+  LEFT JOIN &quot;_fm_isolated_DIM_USERS_QUERY__w5&quot; AS &quot;source_DIM_USERS_QUERY&quot;
+    ON &quot;source_DIM_USERS_QUERY&quot;.&quot;USER_ID&quot; = CAST((
+      CAST(CAST(CAST(CAST(&quot;t&quot;.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64))))
+    ).&quot;user_id&quot; AS Nullable(Int64))
+  LEFT JOIN &quot;_fm_isolated_DIM_PRODUCTS_QUERY__w6&quot; AS &quot;source_DIM_PRODUCTS_QUERY&quot;
+    ON &quot;source_DIM_PRODUCTS_QUERY&quot;.&quot;PRODUCT_ID&quot; = CAST((
+      CAST(CAST(CAST(CAST(&quot;t&quot;.&quot;KEY&quot; AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64)))) AS Nullable(Tuple(Nullable(Int64), Nullable(Int64)))) AS Nullable(Tuple(user_id Nullable(Int64), product_id Nullable(Int64))))
+    ).&quot;product_id&quot; AS Nullable(Int64))
+)
+SELECT
+  &quot;KEY&quot; AS &quot;KEY&quot;,
+  &quot;USER_NAME&quot; AS &quot;USER_NAME&quot;,
+  &quot;PRODUCT_NAME&quot; AS &quot;PRODUCT_NAME&quot;,
+  &quot;CLICK_TIMES&quot; AS &quot;CLICK_TIMES&quot;
+FROM CTE_4__w0
+SETTINGS enable_nullable_tuple_type = 1, allow_suspicious_types_in_group_by = 1, allow_suspicious_types_in_order_by = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_dim_users_query__w5&quot; as (
+  select
+    *,
+    &quot;user_name&quot; as &quot;final_row__user_name&quot;
+  from (
+    select
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;user_name&quot; as varchar) as &quot;user_name&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;Alice&#x27;),
+      (&#x27;2&#x27;, &#x27;Bob&#x27;)) as _source_1(&quot;user_id&quot;, &quot;user_name&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_dim_products_query__w6&quot; as (
+  select
+    *,
+    &quot;product_name&quot; as &quot;final_row__product_name&quot;
+  from (
+    select
+      cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;,
+      cast(&quot;product_name&quot; as varchar) as &quot;product_name&quot;
+    from (values
+      (&#x27;10&#x27;, &#x27;Widget&#x27;),
+      (&#x27;20&#x27;, &#x27;Gadget&#x27;)) as _source_2(&quot;product_id&quot;, &quot;product_name&quot;)
+  ) as _wrapped_2
+), &quot;_fm_isolated_fct_clicks_query__w1&quot; as (
+  select
+    *,
+    &quot;click_times&quot; as &quot;final_row__click_times&quot;
+  from (
+    select
+      &quot;key&quot;,
+      &quot;click_times&quot;
+    from (values
+      (
+        named_struct(&#x27;user_id&#x27;, 1, &#x27;product_id&#x27;, 10),
+        make_array(cast(&#x27;2024-01-01T10:00:00&#x27; as timestamp))
+      ),
+      (
+        named_struct(&#x27;user_id&#x27;, 1, &#x27;product_id&#x27;, 20),
+        make_array(cast(&#x27;2024-01-03T12:00:00&#x27; as timestamp))
+      ),
+      (
+        named_struct(&#x27;user_id&#x27;, 2, &#x27;product_id&#x27;, 10),
+        make_array(cast(&#x27;2024-01-04T13:00:00&#x27; as timestamp))
+      )) as _source_3(&quot;key&quot;, &quot;click_times&quot;)
+  ) as _wrapped_3
+), keys_unnamed_2xpjqmb6__w4 as (
+  select
+    named_struct(&#x27;user_id&#x27;, _bind.&quot;t&quot;[&#x27;field_1&#x27;], &#x27;product_id&#x27;, _bind.&quot;t&quot;[&#x27;field_2&#x27;]) as &quot;key&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(10 as bigint)),
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(20 as bigint)),
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(10 as bigint)),
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(20 as bigint))
+        )
+      ) as &quot;t&quot;
+  ) as _bind
+), step_key__w4 as (
+  select
+    &quot;key&quot; as &quot;key&quot;
+  from keys_unnamed_2xpjqmb6__w4
+), source_external_with_bindings_4cj5h3qm__w0 as (
+  select
+    &quot;source_unnamed_2xpjqmb6&quot;.&quot;key&quot; as &quot;key&quot;, /*  */
+    &quot;source_fct_clicks_query&quot;.&quot;final_row__click_times&quot; as &quot;click_times&quot;
+  from (
+    select
+      &quot;key&quot; as &quot;key&quot;
+    from step_key__w4
+  ) as &quot;source_unnamed_2xpjqmb6&quot;
+  left join &quot;_fm_isolated_fct_clicks_query__w1&quot; as &quot;source_fct_clicks_query&quot;
+    on case
+      when &quot;source_fct_clicks_query&quot;.&quot;key&quot; is null
+      or &quot;source_unnamed_2xpjqmb6&quot;.&quot;key&quot; is null
+      then cast(null as boolean)
+      when (
+        extract_field(&quot;source_fct_clicks_query&quot;.&quot;key&quot;, named_struct(&#x27;user_id&#x27;, &#x27;_&#x27;)) is null
+        or extract_field(&quot;source_fct_clicks_query&quot;.&quot;key&quot;, named_struct(&#x27;product_id&#x27;, &#x27;_&#x27;)) is null
+      )
+      or (
+        extract_field(&quot;source_unnamed_2xpjqmb6&quot;.&quot;key&quot;, named_struct(&#x27;user_id&#x27;, &#x27;_&#x27;)) is null
+        or extract_field(&quot;source_unnamed_2xpjqmb6&quot;.&quot;key&quot;, named_struct(&#x27;product_id&#x27;, &#x27;_&#x27;)) is null
+      )
+      then cast(null as boolean)
+      else &quot;source_fct_clicks_query&quot;.&quot;key&quot; = &quot;source_unnamed_2xpjqmb6&quot;.&quot;key&quot;
+    end
+), step_click_times__w0 as (
+  select
+    cast(&quot;click_times&quot; as array&lt;timestamp(3)&gt;) as &quot;click_times&quot;,
+    &quot;key&quot; as &quot;key&quot;
+  from source_external_with_bindings_4cj5h3qm__w0
+), step_unnamed_feature_vux7ep__w0 as (
+  select
+    &quot;key&quot;[&#x27;product_id&#x27;] as &quot;unnamed_feature_vux7ep&quot;,
+    &quot;key&quot;[&#x27;user_id&#x27;] as &quot;unnamed_feature_zb2rup&quot;,
+    &quot;click_times&quot;,
+    &quot;key&quot;
+  from step_click_times__w0
+), source_external_with_bindings_uq5dmp64__w2 as (
+  select
+    &quot;source_dim_users_query&quot;.&quot;final_row__user_name&quot; as &quot;unnamed_feature_23xu85&quot;, /*  */
+    source_sql_overwrite_1.&quot;click_times&quot; as &quot;click_times&quot;,
+    source_sql_overwrite_1.&quot;key&quot; as &quot;key&quot;,
+    source_sql_overwrite_1.&quot;unnamed_feature_vux7ep&quot; as &quot;unnamed_feature_vux7ep&quot;,
+    source_sql_overwrite_1.&quot;user_id&quot; as &quot;user_id&quot;
+  from (
+    select
+      t2_1.&quot;click_times&quot; as &quot;click_times&quot;,
+      t2_1.&quot;key&quot; as &quot;key&quot;,
+      t2_1.&quot;unnamed_feature_vux7ep&quot; as &quot;unnamed_feature_vux7ep&quot;,
+      t2_1.&quot;user_id&quot; as &quot;user_id&quot;
+    from (
+      select
+        step_unnamed_feature_vux7ep__w0.&quot;click_times&quot;,
+        step_unnamed_feature_vux7ep__w0.&quot;key&quot;,
+        step_unnamed_feature_vux7ep__w0.&quot;unnamed_feature_vux7ep&quot;,
+        step_unnamed_feature_vux7ep__w0.&quot;unnamed_feature_zb2rup&quot; as &quot;user_id&quot;
+      from step_unnamed_feature_vux7ep__w0
+    ) as t2_1
+  ) as source_sql_overwrite_1
+  left join &quot;_fm_isolated_dim_users_query__w5&quot; as &quot;source_dim_users_query&quot;
+    on &quot;source_dim_users_query&quot;.&quot;user_id&quot; = source_sql_overwrite_1.&quot;user_id&quot;
+), step_click_times__w2 as (
+  select
+    cast(&quot;click_times&quot; as array&lt;timestamp(3)&gt;) as &quot;click_times&quot;,
+    &quot;key&quot; as &quot;key&quot;,
+    cast(&quot;unnamed_feature_23xu85&quot; as varchar) as &quot;unnamed_feature_23xu85&quot;,
+    cast(&quot;unnamed_feature_vux7ep&quot; as bigint) as &quot;unnamed_feature_vux7ep&quot;,
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from source_external_with_bindings_uq5dmp64__w2
+), cte_3_base_related__w0 as (
+  select
+    &quot;click_times&quot; as &quot;click_times&quot;,
+    &quot;key&quot; as &quot;key&quot;,
+    &quot;unnamed_feature_vux7ep&quot; as &quot;unnamed_feature_vux7ep&quot;,
+    &quot;user_id&quot; as &quot;user_id&quot;,
+    &quot;unnamed_feature_23xu85&quot; as &quot;unnamed_feature_23xu85&quot;
+  from step_click_times__w2
+), cte_3__w0 as (
+  select
+    cte_3_base_related__w0.&quot;click_times&quot; as &quot;click_times&quot;,
+    cte_3_base_related__w0.&quot;key&quot; as &quot;key&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_vux7ep&quot; as &quot;unnamed_feature_vux7ep&quot;,
+    cte_3_base_related__w0.&quot;unnamed_feature_23xu85&quot; as &quot;user_name&quot;
+  from cte_3_base_related__w0
+), source_external_with_bindings_kbndcp7r__w3 as (
+  select
+    &quot;source_dim_products_query&quot;.&quot;final_row__product_name&quot; as &quot;unnamed_feature_mwjt1w&quot;, /*  */
+    source_sql_overwrite_2.&quot;click_times&quot; as &quot;click_times&quot;,
+    source_sql_overwrite_2.&quot;key&quot; as &quot;key&quot;,
+    source_sql_overwrite_2.&quot;user_name&quot; as &quot;user_name&quot;,
+    source_sql_overwrite_2.&quot;product_id&quot; as &quot;product_id&quot;
+  from (
+    select
+      t2_2.&quot;click_times&quot; as &quot;click_times&quot;,
+      t2_2.&quot;key&quot; as &quot;key&quot;,
+      t2_2.&quot;user_name&quot; as &quot;user_name&quot;,
+      t2_2.&quot;product_id&quot; as &quot;product_id&quot;
+    from (
+      select
+        cte_3__w0.&quot;click_times&quot;,
+        cte_3__w0.&quot;key&quot;,
+        cte_3__w0.&quot;user_name&quot;,
+        cte_3__w0.&quot;unnamed_feature_vux7ep&quot; as &quot;product_id&quot;
+      from cte_3__w0
+    ) as t2_2
+  ) as source_sql_overwrite_2
+  left join &quot;_fm_isolated_dim_products_query__w6&quot; as &quot;source_dim_products_query&quot;
+    on &quot;source_dim_products_query&quot;.&quot;product_id&quot; = source_sql_overwrite_2.&quot;product_id&quot;
+), step_click_times__w3 as (
+  select
+    cast(&quot;click_times&quot; as array&lt;timestamp(3)&gt;) as &quot;click_times&quot;,
+    &quot;key&quot; as &quot;key&quot;,
+    cast(&quot;product_id&quot; as bigint) as &quot;product_id&quot;,
+    cast(&quot;unnamed_feature_mwjt1w&quot; as varchar) as &quot;unnamed_feature_mwjt1w&quot;,
+    cast(&quot;user_name&quot; as varchar) as &quot;user_name&quot;
+  from source_external_with_bindings_kbndcp7r__w3
+), cte_4_base_related__w0 as (
+  select
+    &quot;click_times&quot; as &quot;click_times&quot;,
+    &quot;key&quot; as &quot;key&quot;,
+    &quot;user_name&quot; as &quot;user_name&quot;,
+    &quot;product_id&quot; as &quot;product_id&quot;,
+    &quot;unnamed_feature_mwjt1w&quot; as &quot;unnamed_feature_mwjt1w&quot;
+  from step_click_times__w3
+), cte_4__w0 as (
+  select
+    cte_4_base_related__w0.&quot;click_times&quot; as &quot;click_times&quot;,
+    cte_4_base_related__w0.&quot;key&quot; as &quot;key&quot;,
+    cte_4_base_related__w0.&quot;user_name&quot; as &quot;user_name&quot;,
+    cte_4_base_related__w0.&quot;unnamed_feature_mwjt1w&quot; as &quot;product_name&quot;
+  from cte_4_base_related__w0
+)
+select
+  &quot;key&quot; as &quot;key&quot;,
+  &quot;user_name&quot; as &quot;user_name&quot;,
+  &quot;product_name&quot; as &quot;product_name&quot;,
+  &quot;click_times&quot; as &quot;click_times&quot;
+from cte_4__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

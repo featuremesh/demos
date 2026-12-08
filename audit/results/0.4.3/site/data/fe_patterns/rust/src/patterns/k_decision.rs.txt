@@ -1,0 +1,38 @@
+use crate::prelude::*;
+
+pub(crate) async fn k_decision(r: &Reads) -> Value {
+    let n_1h = r.card_window(hours(1), NOW).await.len() as i64;
+    let blocked = r.blocklisted().await;
+    let merchant_score = r.merchant_score().await.and_then(|(s, _)| s);
+    let (_, zscore) = baseline(r).await;
+    let others = other_users_on_device(r).await;
+    let segment = r.user().await.and_then(|u| u.segment);
+    let risk_score = merchant_score.map(|score| {
+        let logit = -3.0
+            + 0.4 * n_1h.min(10) as f64
+            + 0.5 * zscore.unwrap_or(0.0).clamp(0.0, 5.0)
+            + 2.0 * score
+            + 1.5 * if blocked { 1.0 } else { 0.0 }
+            + 0.3 * others.min(10) as f64;
+        1.0 / (1.0 + (-logit).exp())
+    });
+    let (review, block) = match segment.as_deref() {
+        Some("pro") => (0.6, 0.85),
+        Some("enterprise") => (0.7, 0.9),
+        _ => (0.5, 0.8),
+    };
+    let (decision, reason) = if blocked {
+        ("block", "blocklist")
+    } else if n_1h > 5 {
+        ("block", "velocity_1h")
+    } else {
+        match risk_score {
+            None => ("review", "fallback_no_score"),
+            Some(s) if s >= block => ("block", "score_block"),
+            Some(s) if s * r.req.raw.amount > 50.0 => ("review", "expected_loss"),
+            Some(s) if s >= review => ("review", "score_review"),
+            Some(_) => ("allow", "default"),
+        }
+    };
+    json!({ "risk_score": risk_score, "decision": decision, "reason": reason, "ruleset_version": "fe-2026-11" })
+}

@@ -1,0 +1,1505 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aggregates (llms/3-array_patterns/aggregates.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Array patterns · <code>llms/3-array_patterns/aggregates.slt</code></p><h1>Aggregates</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/aggregates.md">https://docs.featuremesh.com/llms/aggregates.md</a>. 3 snippets.</p><ul><li><a href="#help_agg_global">help_agg_global</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_agg_dimensional">help_agg_dimensional</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_agg_conditional">help_agg_conditional</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_agg_global"><h2>help_agg_global</h2>
+<p class=muted>Id <code>llms/3-array_patterns/aggregates.slt#001.help_agg_global</code>; tags: global_aggregate, group_output</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    id := INPUT(BIGINT),
+    amount := IF(id = 1, 100::BIGINT, IF(id = 2, 200::BIGINT, 150::BIGINT)),
+    total_revenue := SUM(amount),
+    order_count := COUNT(),
+    avg_revenue := AVG(amount::DOUBLE)
+RETURN
+    total_revenue,
+    order_count,
+    avg_revenue
+FOR
+    id := BIND_VALUES(ARRAY(1, 2, 3))
+;</pre>
+<h3>Expected result</h3><table><tr><th>TOTAL_REVENUE <span class=muted>BIGINT</span></th><th>ORDER_COUNT <span class=muted>BIGINT</span></th><th>AVG_REVENUE <span class=muted>DATE</span></th></tr><tr><td>450</td><td>3</td><td>150.0</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_zvu5t1ct__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_zvu5t1ct__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT ISFINITE(CAST(AVG(&quot;_FM_SHARED_1&quot;) AS DOUBLE))
+      THEN ERROR(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_REVENUE. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(AVG(&quot;_FM_SHARED_1&quot;) AS DOUBLE)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot;,
+    COALESCE(
+      TRY_CAST(SUM(
+        CASE
+          WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+          THEN CAST(100 AS BIGINT)
+          ELSE CASE
+            WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+            THEN CAST(200 AS BIGINT)
+            ELSE CAST(150 AS BIGINT)
+          END
+        END
+      ) AS BIGINT),
+      CASE
+        WHEN (SUM(
+          CASE
+            WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+            THEN CAST(100 AS BIGINT)
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+              THEN CAST(200 AS BIGINT)
+              ELSE CAST(150 AS BIGINT)
+            END
+          END
+        ) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(CASE
+        WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+        THEN CAST(100 AS BIGINT)
+        ELSE CASE
+          WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+          THEN CAST(200 AS BIGINT)
+          ELSE CAST(150 AS BIGINT)
+        END
+      END AS DOUBLE) AS &quot;_FM_SHARED_1&quot;
+    FROM step_id__w0
+  ) AS step_id__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot; AS BIGINT) AS &quot;TOTAL_REVENUE&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot; AS DOUBLE) AS &quot;AVG_REVENUE&quot;
+FROM CTE_2_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_zvu5t1ct__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS &quot;t&quot;(&quot;ID&quot;)
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(AVG(&quot;_FM_SHARED_1&quot;) AS DOUBLE PRECISION) IN (
+        CAST(&#x27;NaN&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;Infinity&#x27; AS DOUBLE PRECISION),
+        CAST(&#x27;-Infinity&#x27; AS DOUBLE PRECISION)
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_REVENUE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS DOUBLE PRECISION)
+      ELSE CAST(AVG(&quot;_FM_SHARED_1&quot;) AS DOUBLE PRECISION)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CASE
+            WHEN (
+              &quot;ID&quot; = CAST(1 AS BIGINT)
+            ) IS NULL
+            THEN CASE
+              WHEN (
+                &quot;ID&quot; = CAST(2 AS BIGINT)
+              ) IS NULL
+              THEN CAST(150 AS BIGINT)
+              ELSE CASE
+                WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                THEN CAST(200 AS BIGINT)
+                ELSE CAST(150 AS BIGINT)
+              END
+            END
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+              THEN CAST(100 AS BIGINT)
+              ELSE CASE
+                WHEN (
+                  &quot;ID&quot; = CAST(2 AS BIGINT)
+                ) IS NULL
+                THEN CAST(150 AS BIGINT)
+                ELSE CASE
+                  WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  THEN CAST(200 AS BIGINT)
+                  ELSE CAST(150 AS BIGINT)
+                END
+              END
+            END
+          END
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CASE
+            WHEN (
+              &quot;ID&quot; = CAST(1 AS BIGINT)
+            ) IS NULL
+            THEN CASE
+              WHEN (
+                &quot;ID&quot; = CAST(2 AS BIGINT)
+              ) IS NULL
+              THEN CAST(150 AS BIGINT)
+              ELSE CASE
+                WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                THEN CAST(200 AS BIGINT)
+                ELSE CAST(150 AS BIGINT)
+              END
+            END
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+              THEN CAST(100 AS BIGINT)
+              ELSE CASE
+                WHEN (
+                  &quot;ID&quot; = CAST(2 AS BIGINT)
+                ) IS NULL
+                THEN CAST(150 AS BIGINT)
+                ELSE CASE
+                  WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  THEN CAST(200 AS BIGINT)
+                  ELSE CAST(150 AS BIGINT)
+                END
+              END
+            END
+          END
+        ) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_REVENUE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(
+            CASE
+              WHEN (
+                &quot;ID&quot; = CAST(1 AS BIGINT)
+              ) IS NULL
+              THEN CASE
+                WHEN (
+                  &quot;ID&quot; = CAST(2 AS BIGINT)
+                ) IS NULL
+                THEN CAST(150 AS BIGINT)
+                ELSE CASE
+                  WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  THEN CAST(200 AS BIGINT)
+                  ELSE CAST(150 AS BIGINT)
+                END
+              END
+              ELSE CASE
+                WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+                THEN CAST(100 AS BIGINT)
+                ELSE CASE
+                  WHEN (
+                    &quot;ID&quot; = CAST(2 AS BIGINT)
+                  ) IS NULL
+                  THEN CAST(150 AS BIGINT)
+                  ELSE CASE
+                    WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                    THEN CAST(200 AS BIGINT)
+                    ELSE CAST(150 AS BIGINT)
+                  END
+                END
+              END
+            END
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CASE
+              WHEN (
+                &quot;ID&quot; = CAST(1 AS BIGINT)
+              ) IS NULL
+              THEN CASE
+                WHEN (
+                  &quot;ID&quot; = CAST(2 AS BIGINT)
+                ) IS NULL
+                THEN CAST(150 AS BIGINT)
+                ELSE CASE
+                  WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  THEN CAST(200 AS BIGINT)
+                  ELSE CAST(150 AS BIGINT)
+                END
+              END
+              ELSE CASE
+                WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+                THEN CAST(100 AS BIGINT)
+                ELSE CASE
+                  WHEN (
+                    &quot;ID&quot; = CAST(2 AS BIGINT)
+                  ) IS NULL
+                  THEN CAST(150 AS BIGINT)
+                  ELSE CASE
+                    WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                    THEN CAST(200 AS BIGINT)
+                    ELSE CAST(150 AS BIGINT)
+                  END
+                END
+              END
+            END
+          ) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(
+          CASE
+            WHEN (
+              &quot;ID&quot; = CAST(1 AS BIGINT)
+            ) IS NULL
+            THEN CASE
+              WHEN (
+                &quot;ID&quot; = CAST(2 AS BIGINT)
+              ) IS NULL
+              THEN CAST(150 AS BIGINT)
+              ELSE CASE
+                WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                THEN CAST(200 AS BIGINT)
+                ELSE CAST(150 AS BIGINT)
+              END
+            END
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+              THEN CAST(100 AS BIGINT)
+              ELSE CASE
+                WHEN (
+                  &quot;ID&quot; = CAST(2 AS BIGINT)
+                ) IS NULL
+                THEN CAST(150 AS BIGINT)
+                ELSE CASE
+                  WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+                  THEN CAST(200 AS BIGINT)
+                  ELSE CAST(150 AS BIGINT)
+                END
+              END
+            END
+          END
+        )
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot;
+  FROM (
+    SELECT
+      &quot;ID&quot;,
+      CAST(CASE
+        WHEN (
+          &quot;ID&quot; = CAST(1 AS BIGINT)
+        ) IS NULL
+        THEN CASE
+          WHEN (
+            &quot;ID&quot; = CAST(2 AS BIGINT)
+          ) IS NULL
+          THEN CAST(150 AS BIGINT)
+          ELSE CASE
+            WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+            THEN CAST(200 AS BIGINT)
+            ELSE CAST(150 AS BIGINT)
+          END
+        END
+        ELSE CASE
+          WHEN &quot;ID&quot; = CAST(1 AS BIGINT)
+          THEN CAST(100 AS BIGINT)
+          ELSE CASE
+            WHEN (
+              &quot;ID&quot; = CAST(2 AS BIGINT)
+            ) IS NULL
+            THEN CAST(150 AS BIGINT)
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(2 AS BIGINT)
+              THEN CAST(200 AS BIGINT)
+              ELSE CAST(150 AS BIGINT)
+            END
+          END
+        END
+      END AS DOUBLE PRECISION) AS &quot;_FM_SHARED_1&quot;
+    FROM keys_unnamed_zvu5t1ct__w0
+  ) AS step_id__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot; AS BIGINT) AS &quot;TOTAL_REVENUE&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot; AS DOUBLE PRECISION) AS &quot;AVG_REVENUE&quot;
+FROM CTE_2_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_zvu5t1ct__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_zvu5t1ct__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CAST(ROW(
+      CASE
+        WHEN NOT IS_FINITE(CAST(AVG(&quot;_FM_SHARED_2&quot;) AS DOUBLE))
+        THEN FAIL(
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(AVG(&quot;_FM_SHARED_2&quot;) AS DOUBLE)
+      END,
+      CAST(COUNT(*) AS BIGINT),
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_REVENUE. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_1&quot;)
+        END AS BIGINT)
+      END
+    ) AS ROW(
+      feature_or_field_tz5q97x4 DOUBLE,
+      feature_or_field_2vsrn6k7 BIGINT,
+      feature_or_field_cyu15zh2 BIGINT
+    )) AS &quot;AGGREGATE_THA2H1DY&quot;
+  FROM (
+    SELECT
+      *,
+      CAST(IF(
+        (
+          &quot;ID&quot; = CAST(1 AS BIGINT)
+        ) IS NULL,
+        IF(
+          (
+            &quot;ID&quot; = CAST(2 AS BIGINT)
+          ) IS NULL,
+          CAST(150 AS BIGINT),
+          IF(&quot;ID&quot; = CAST(2 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT))
+        ),
+        IF(
+          &quot;ID&quot; = CAST(1 AS BIGINT),
+          CAST(100 AS BIGINT),
+          IF(
+            (
+              &quot;ID&quot; = CAST(2 AS BIGINT)
+            ) IS NULL,
+            CAST(150 AS BIGINT),
+            IF(&quot;ID&quot; = CAST(2 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT))
+          )
+        )
+      ) AS DOUBLE) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(IF(
+          (
+            &quot;ID&quot; = CAST(1 AS BIGINT)
+          ) IS NULL,
+          IF(
+            (
+              &quot;ID&quot; = CAST(2 AS BIGINT)
+            ) IS NULL,
+            CAST(150 AS BIGINT),
+            IF(&quot;ID&quot; = CAST(2 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT))
+          ),
+          IF(
+            &quot;ID&quot; = CAST(1 AS BIGINT),
+            CAST(100 AS BIGINT),
+            IF(
+              (
+                &quot;ID&quot; = CAST(2 AS BIGINT)
+              ) IS NULL,
+              CAST(150 AS BIGINT),
+              IF(&quot;ID&quot; = CAST(2 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT))
+            )
+          )
+        ) AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_1&quot;
+      FROM step_id__w0
+    ) AS step_id__w0
+  ) AS step_id__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_cyu15zh2&quot; AS BIGINT) AS &quot;TOTAL_REVENUE&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_tz5q97x4&quot; AS DOUBLE) AS &quot;AVG_REVENUE&quot;
+FROM CTE_2_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_zvu5t1ct__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ID&quot;
+  ) AS t
+), step_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_zvu5t1ct__w0.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;
+  FROM keys_unnamed_zvu5t1ct__w0
+), CTE_2_aggregation__w0 AS (
+  SELECT
+    CASE
+      WHEN NOT isFinite(CAST(AVG(&quot;_FM_SHARED_2&quot;) AS Nullable(Float64)))
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_REVENUE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Float64)&#x27;))
+      END
+      ELSE CAST(AVG(&quot;_FM_SHARED_2&quot;) AS Nullable(Float64))
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          2,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_REVENUE. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(&quot;_FM_SHARED_1&quot;) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot;
+  FROM (
+    SELECT
+      *,
+      toNullable(
+        CAST(CASE
+          WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+          THEN CAST(100 AS Nullable(Int64))
+          ELSE CASE
+            WHEN &quot;ID&quot; = CAST(2 AS Nullable(Int64))
+            THEN CAST(200 AS Nullable(Int64))
+            ELSE CAST(150 AS Nullable(Int64))
+          END
+        END AS Nullable(Float64))
+      ) AS &quot;_FM_SHARED_2&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(toNullable(
+          CASE
+            WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+            THEN CAST(100 AS Nullable(Int64))
+            ELSE CASE
+              WHEN &quot;ID&quot; = CAST(2 AS Nullable(Int64))
+              THEN CAST(200 AS Nullable(Int64))
+              ELSE CAST(150 AS Nullable(Int64))
+            END
+          END
+        ) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_1&quot;
+      FROM step_id__w0
+    ) AS step_id__w0
+  ) AS step_id__w0
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_cyu15zh2&quot; AS Nullable(Int64)) AS &quot;TOTAL_REVENUE&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2vsrn6k7&quot; AS Nullable(Int64)) AS &quot;ORDER_COUNT&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_tz5q97x4&quot; AS Nullable(Float64)) AS &quot;AVG_REVENUE&quot;
+FROM CTE_2_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_id__w0 as (
+  select
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;id&quot;
+  ) as t
+), cte_2_aggregation__w0 as (
+  select
+    case
+      when isnan(cast(avg(&quot;_fm_shared_2&quot;) as double))
+      or isinf(cast(avg(&quot;_fm_shared_2&quot;) as double))
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/NON-FINITE-RESULT: The result is not a finite number at runtime when computing the feature AVG_REVENUE. Please check your data or adapt the definition.&#x27;
+      ) as double)
+      else cast(avg(&quot;_fm_shared_2&quot;) as double)
+    end as &quot;feature_or_field_tz5q97x4&quot;,
+    cast(count(*) as bigint) as &quot;feature_or_field_2vsrn6k7&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_1&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_1&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_REVENUE. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_1&quot;) as bigint)
+    end as &quot;feature_or_field_cyu15zh2&quot;
+  from (
+    select
+      *,
+      cast(case
+        when &quot;id&quot; = cast(1 as bigint)
+        then cast(100 as bigint)
+        else case
+          when &quot;id&quot; = cast(2 as bigint)
+          then cast(200 as bigint)
+          else cast(150 as bigint)
+        end
+      end as double) as &quot;_fm_shared_2&quot;
+    from (
+      select
+        *,
+        cast(case
+          when &quot;id&quot; = cast(1 as bigint)
+          then cast(100 as bigint)
+          else case
+            when &quot;id&quot; = cast(2 as bigint)
+            then cast(200 as bigint)
+            else cast(150 as bigint)
+          end
+        end as decimal(38, 0)) as &quot;_fm_shared_1&quot;
+      from step_id__w0
+    ) as step_id__w0
+  ) as step_id__w0
+), cte_2_aggregation_pack__w0 as (
+  select
+    named_struct(
+      &#x27;feature_or_field_tz5q97x4&#x27;,
+      &quot;feature_or_field_tz5q97x4&quot;,
+      &#x27;feature_or_field_2vsrn6k7&#x27;,
+      &quot;feature_or_field_2vsrn6k7&quot;,
+      &#x27;feature_or_field_cyu15zh2&#x27;,
+      &quot;feature_or_field_cyu15zh2&quot;
+    ) as &quot;aggregate_tha2h1dy&quot;
+  from cte_2_aggregation__w0
+)
+select
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_cyu15zh2&#x27;] as &quot;total_revenue&quot;,
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_2vsrn6k7&#x27;] as &quot;order_count&quot;,
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_tz5q97x4&#x27;] as &quot;avg_revenue&quot;
+from cte_2_aggregation_pack__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_agg_dimensional"><h2>help_agg_dimensional</h2>
+<p class=muted>Id <code>llms/3-array_patterns/aggregates.slt#002.help_agg_dimensional</code>; tags: dimensional_aggregate, group_output, group_by_alias</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    id := INPUT(BIGINT),
+    category := CASE id
+        WHEN 1 THEN &#x27;A&#x27;
+        WHEN 2 THEN &#x27;B&#x27;
+        WHEN 3 THEN &#x27;A&#x27;
+        WHEN 4 THEN &#x27;B&#x27;
+        ELSE &#x27;A&#x27;
+    END,
+    amount := CASE id
+        WHEN 1 THEN 100::BIGINT
+        WHEN 2 THEN 200::BIGINT
+        WHEN 3 THEN 150::BIGINT
+        WHEN 4 THEN 80::BIGINT
+        ELSE 50::BIGINT
+    END,
+    total := SUM(amount) GROUP BY (category),
+    order_count := COUNT() GROUP BY (category)
+RETURN
+    category,
+    total,
+    order_count
+FOR
+    id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>TOTAL <span class=muted>BIGINT</span></th><th>ORDER_COUNT <span class=muted>BIGINT</span></th></tr><tr><td>A</td><td>300</td><td>3</td></tr><tr><td>B</td><td>280</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH keys_unnamed_22sd42k2__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_22sd42k2__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot;,
+    COALESCE(
+      TRY_CAST(SUM(&quot;_FM_SHARED_1&quot;) AS BIGINT),
+      CASE
+        WHEN (SUM(&quot;_FM_SHARED_1&quot;) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;
+  FROM (
+    SELECT
+      CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(2 AS BIGINT)
+        THEN &#x27;B&#x27;
+        WHEN CAST(3 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(4 AS BIGINT)
+        THEN &#x27;B&#x27;
+        ELSE &#x27;A&#x27;
+      END AS &quot;CATEGORY&quot;,
+      &quot;ID&quot;,
+      CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN CAST(100 AS BIGINT)
+        WHEN CAST(2 AS BIGINT)
+        THEN CAST(200 AS BIGINT)
+        WHEN CAST(3 AS BIGINT)
+        THEN CAST(150 AS BIGINT)
+        WHEN CAST(4 AS BIGINT)
+        THEN CAST(80 AS BIGINT)
+        ELSE CAST(50 AS BIGINT)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM step_id__w0
+  ) AS step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH keys_unnamed_22sd42k2__w0 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;_FM_SHARED_1&quot;)
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;
+  FROM (
+    SELECT
+      CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(2 AS BIGINT)
+        THEN &#x27;B&#x27;
+        WHEN CAST(3 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(4 AS BIGINT)
+        THEN &#x27;B&#x27;
+        ELSE &#x27;A&#x27;
+      END AS &quot;CATEGORY&quot;,
+      &quot;ID&quot;,
+      CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN CAST(100 AS BIGINT)
+        WHEN CAST(2 AS BIGINT)
+        THEN CAST(200 AS BIGINT)
+        WHEN CAST(3 AS BIGINT)
+        THEN CAST(150 AS BIGINT)
+        WHEN CAST(4 AS BIGINT)
+        THEN CAST(80 AS BIGINT)
+        ELSE CAST(50 AS BIGINT)
+      END AS &quot;_FM_SHARED_1&quot;
+    FROM keys_unnamed_22sd42k2__w0
+  ) AS step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH keys_unnamed_22sd42k2__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ID&quot;)
+), step_id__w0 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM keys_unnamed_22sd42k2__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(ROW(
+      CAST(COUNT(*) AS BIGINT),
+      CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+            AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(&quot;_FM_SHARED_1&quot;)
+        END AS BIGINT)
+      END
+    ) AS ROW(feature_or_field_2vsrn6k7 BIGINT, feature_or_field_2bt9hc57 BIGINT)) AS &quot;AGGREGATE_2QGXYZ9R&quot;
+  FROM (
+    SELECT
+      CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(2 AS BIGINT)
+        THEN &#x27;B&#x27;
+        WHEN CAST(3 AS BIGINT)
+        THEN &#x27;A&#x27;
+        WHEN CAST(4 AS BIGINT)
+        THEN &#x27;B&#x27;
+        ELSE &#x27;A&#x27;
+      END AS &quot;CATEGORY&quot;,
+      &quot;ID&quot;,
+      CAST(CASE &quot;ID&quot;
+        WHEN CAST(1 AS BIGINT)
+        THEN CAST(100 AS BIGINT)
+        WHEN CAST(2 AS BIGINT)
+        THEN CAST(200 AS BIGINT)
+        WHEN CAST(3 AS BIGINT)
+        THEN CAST(150 AS BIGINT)
+        WHEN CAST(4 AS BIGINT)
+        THEN CAST(80 AS BIGINT)
+        ELSE CAST(50 AS BIGINT)
+      END AS DECIMAL(38, 0)) AS &quot;_FM_SHARED_1&quot;
+    FROM step_id__w0
+  ) AS step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_2bt9hc57&quot; AS BIGINT) AS &quot;TOTAL&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R&quot;.&quot;feature_or_field_2vsrn6k7&quot; AS BIGINT) AS &quot;ORDER_COUNT&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH keys_unnamed_22sd42k2__w0 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ID&quot;
+  ) AS t
+), step_id__w0 AS (
+  SELECT
+    CAST(keys_unnamed_22sd42k2__w0.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;
+  FROM keys_unnamed_22sd42k2__w0
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;CATEGORY&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+        AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(&quot;_FM_SHARED_1&quot;) &gt;= -9223372036854775808
+          AND SUM(&quot;_FM_SHARED_1&quot;) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(&quot;_FM_SHARED_1&quot;) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot;
+  FROM (
+    SELECT
+      CASE
+        WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+        THEN &#x27;A&#x27;
+        WHEN &quot;ID&quot; = CAST(2 AS Nullable(Int64))
+        THEN &#x27;B&#x27;
+        WHEN &quot;ID&quot; = CAST(3 AS Nullable(Int64))
+        THEN &#x27;A&#x27;
+        WHEN &quot;ID&quot; = CAST(4 AS Nullable(Int64))
+        THEN &#x27;B&#x27;
+        ELSE &#x27;A&#x27;
+      END AS &quot;CATEGORY&quot;,
+      &quot;ID&quot;,
+      CAST(toNullable(
+        CASE
+          WHEN &quot;ID&quot; = CAST(1 AS Nullable(Int64))
+          THEN CAST(100 AS Nullable(Int64))
+          WHEN &quot;ID&quot; = CAST(2 AS Nullable(Int64))
+          THEN CAST(200 AS Nullable(Int64))
+          WHEN &quot;ID&quot; = CAST(3 AS Nullable(Int64))
+          THEN CAST(150 AS Nullable(Int64))
+          WHEN &quot;ID&quot; = CAST(4 AS Nullable(Int64))
+          THEN CAST(80 AS Nullable(Int64))
+          ELSE CAST(50 AS Nullable(Int64))
+        END
+      ) AS Nullable(Decimal(38, 0))) AS &quot;_FM_SHARED_1&quot;
+    FROM step_id__w0
+  ) AS step_category__w0
+  GROUP BY
+    &quot;CATEGORY&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2bt9hc57&quot; AS Nullable(Int64)) AS &quot;TOTAL&quot;,
+  CAST(&quot;AGGREGATE_2QGXYZ9R__feature_or_field_2vsrn6k7&quot; AS Nullable(Int64)) AS &quot;ORDER_COUNT&quot;
+FROM CTE_3_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with step_id__w0 as (
+  select
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;
+  from (
+    select
+      unnest(make_array(
+        cast(1 as bigint),
+        cast(2 as bigint),
+        cast(3 as bigint),
+        cast(4 as bigint),
+        cast(5 as bigint)
+      )) as &quot;id&quot;
+  ) as t
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    cast(count(*) as bigint) as &quot;feature_or_field_2vsrn6k7&quot;,
+    case
+      when not (
+        sum(&quot;_fm_shared_1&quot;) &gt;= -9223372036854775808
+        and sum(&quot;_fm_shared_1&quot;) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(&quot;_fm_shared_1&quot;) as bigint)
+    end as &quot;feature_or_field_2bt9hc57&quot;
+  from (
+    select
+      case &quot;id&quot;
+        when cast(1 as bigint)
+        then &#x27;A&#x27;
+        when cast(2 as bigint)
+        then &#x27;B&#x27;
+        when cast(3 as bigint)
+        then &#x27;A&#x27;
+        when cast(4 as bigint)
+        then &#x27;B&#x27;
+        else &#x27;A&#x27;
+      end as &quot;category&quot;,
+      &quot;id&quot;,
+      cast(case &quot;id&quot;
+        when cast(1 as bigint)
+        then cast(100 as bigint)
+        when cast(2 as bigint)
+        then cast(200 as bigint)
+        when cast(3 as bigint)
+        then cast(150 as bigint)
+        when cast(4 as bigint)
+        then cast(80 as bigint)
+        else cast(50 as bigint)
+      end as decimal(38, 0)) as &quot;_fm_shared_1&quot;
+    from step_id__w0
+  ) as step_category__w0
+  group by
+    &quot;category&quot;
+), cte_3_aggregation_pack__w0 as (
+  select
+    &quot;category&quot;,
+    named_struct(
+      &#x27;feature_or_field_2vsrn6k7&#x27;,
+      &quot;feature_or_field_2vsrn6k7&quot;,
+      &#x27;feature_or_field_2bt9hc57&#x27;,
+      &quot;feature_or_field_2bt9hc57&quot;
+    ) as &quot;aggregate_2qgxyz9r&quot;
+  from cte_3_aggregation__w0
+)
+select
+  &quot;category&quot;,
+  &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_2bt9hc57&#x27;] as &quot;total&quot;,
+  &quot;aggregate_2qgxyz9r&quot;[&#x27;feature_or_field_2vsrn6k7&#x27;] as &quot;order_count&quot;
+from cte_3_aggregation_pack__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_agg_conditional"><h2>help_agg_conditional</h2>
+<p class=muted>Id <code>llms/3-array_patterns/aggregates.slt#003.help_agg_conditional</code>; tags: conditional_aggregation, filter_vs_where, global_aggregate</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    id := INPUT(BIGINT),
+    src := INLINE_COLUMNS(
+        id BIGINT BIND TO id,
+        category VARCHAR,
+        amount BIGINT
+        FROM CSV(
+            id,category,amount
+            1,A,100
+            2,B,200
+            3,A,50
+            4,B,80
+            5,A,120
+        )
+    ),
+    category := src[category],
+    amount := src[amount],
+    is_high := amount &gt; 100,
+    -- SUM(IF(...)) is the safe pattern when grouping by a computed key
+    -- (FILTER (WHERE ...) GROUP BY (requires) an entity INPUT as the grouping key)
+    total_high := SUM(IF(is_high, amount, 0)) GROUP BY (category)
+RETURN
+    category,
+    total_high
+FOR
+    id := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>CATEGORY <span class=muted>VARCHAR</span></th><th>TOTAL_HIGH <span class=muted>BIGINT</span></th></tr><tr><td>A</td><td>120</td></tr><tr><td>B</td><td>200</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS TEXT) AS &quot;CATEGORY&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;A&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;B&#x27;, &#x27;80&#x27;),
+      (&#x27;5&#x27;, &#x27;A&#x27;, &#x27;120&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2cy9gd4v__w2 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__category&quot; AS &quot;CATEGORY&quot;,
+    COALESCE(
+      TRY_CAST(SUM(
+        CASE
+          WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+          THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+          ELSE CAST(0 AS BIGINT)
+        END
+      ) AS BIGINT),
+      CASE
+        WHEN (SUM(
+          CASE
+            WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+            ELSE CAST(0 AS BIGINT)
+          END
+        ) IS NOT NULL)
+        THEN ERROR(
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_HIGH. Please check your data or adapt the definition.&#x27;
+        )
+      END
+    ) AS &quot;TOTAL_HIGH&quot;
+  FROM keys_unnamed_2cy9gd4v__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;ID&quot; = CAST(keys_unnamed_2cy9gd4v__w2.&quot;ID&quot; AS BIGINT)
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__category&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;TOTAL_HIGH&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;CATEGORY&quot; AS &quot;final_row__category&quot;,
+    &quot;AMOUNT&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;A&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;B&#x27;, &#x27;80&#x27;),
+      (&#x27;5&#x27;, &#x27;A&#x27;, &#x27;120&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2cy9gd4v__w2 AS (
+  SELECT
+    CAST(&quot;t&quot;.&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS &quot;t&quot;(&quot;ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__category&quot; AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CASE
+            WHEN (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL
+            THEN CAST(0 AS BIGINT)
+            ELSE CASE
+              WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+              ELSE CAST(0 AS BIGINT)
+            END
+          END
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CASE
+            WHEN (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL
+            THEN CAST(0 AS BIGINT)
+            ELSE CASE
+              WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+              ELSE CAST(0 AS BIGINT)
+            END
+          END
+        ) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_HIGH. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(
+            CASE
+              WHEN (
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              ) IS NULL
+              THEN CAST(0 AS BIGINT)
+              ELSE CASE
+                WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+                THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+                ELSE CAST(0 AS BIGINT)
+              END
+            END
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CASE
+              WHEN (
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              ) IS NULL
+              THEN CAST(0 AS BIGINT)
+              ELSE CASE
+                WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+                THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+                ELSE CAST(0 AS BIGINT)
+              END
+            END
+          ) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(
+          CASE
+            WHEN (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL
+            THEN CAST(0 AS BIGINT)
+            ELSE CASE
+              WHEN &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              THEN &quot;SRC&quot;.&quot;final_row__amount&quot;
+              ELSE CAST(0 AS BIGINT)
+            END
+          END
+        )
+      END AS BIGINT)
+    END AS &quot;TOTAL_HIGH&quot;
+  FROM keys_unnamed_2cy9gd4v__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;ID&quot; = keys_unnamed_2cy9gd4v__w2.&quot;ID&quot;
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__category&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;TOTAL_HIGH&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    &quot;category&quot; AS &quot;final_row__category&quot;,
+    &quot;amount&quot; AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;CATEGORY&quot; AS VARCHAR) AS &quot;CATEGORY&quot;,
+      CAST(&quot;AMOUNT&quot; AS BIGINT) AS &quot;AMOUNT&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;A&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;B&#x27;, &#x27;80&#x27;),
+      (&#x27;5&#x27;, &#x27;A&#x27;, &#x27;120&#x27;)) AS _source(&quot;ID&quot;, &quot;CATEGORY&quot;, &quot;AMOUNT&quot;)
+  ) AS _wrapped
+), keys_unnamed_2cy9gd4v__w2 AS (
+  SELECT
+    &quot;ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;ID&quot;)
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    &quot;SRC&quot;.&quot;final_row__category&quot; AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(IF(
+            (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL,
+            CAST(0 AS BIGINT),
+            IF(
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT),
+              &quot;SRC&quot;.&quot;final_row__amount&quot;,
+              CAST(0 AS BIGINT)
+            )
+          ) AS DECIMAL(38, 0))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(IF(
+            (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL,
+            CAST(0 AS BIGINT),
+            IF(
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT),
+              &quot;SRC&quot;.&quot;final_row__amount&quot;,
+              CAST(0 AS BIGINT)
+            )
+          ) AS DECIMAL(38, 0))
+        ) &lt;= 9223372036854775807
+      )
+      THEN FAIL(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_HIGH. Please check your data or adapt the definition.&#x27;
+      )
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(
+            CAST(IF(
+              (
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              ) IS NULL,
+              CAST(0 AS BIGINT),
+              IF(
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT),
+                &quot;SRC&quot;.&quot;final_row__amount&quot;,
+                CAST(0 AS BIGINT)
+              )
+            ) AS DECIMAL(38, 0))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(IF(
+              (
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+              ) IS NULL,
+              CAST(0 AS BIGINT),
+              IF(
+                &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT),
+                &quot;SRC&quot;.&quot;final_row__amount&quot;,
+                CAST(0 AS BIGINT)
+              )
+            ) AS DECIMAL(38, 0))
+          ) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(
+          CAST(IF(
+            (
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT)
+            ) IS NULL,
+            CAST(0 AS BIGINT),
+            IF(
+              &quot;SRC&quot;.&quot;final_row__amount&quot; &gt; CAST(100 AS BIGINT),
+              &quot;SRC&quot;.&quot;final_row__amount&quot;,
+              CAST(0 AS BIGINT)
+            )
+          ) AS DECIMAL(38, 0))
+        )
+      END AS BIGINT)
+    END AS &quot;TOTAL_HIGH&quot;
+  FROM keys_unnamed_2cy9gd4v__w2
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;ID&quot; = CAST(keys_unnamed_2cy9gd4v__w2.&quot;ID&quot; AS BIGINT)
+  GROUP BY
+    &quot;SRC&quot;.&quot;final_row__category&quot;
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;TOTAL_HIGH&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_SRC_QUERY__w1&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;CATEGORY&quot;) AS &quot;final_row__category&quot;,
+    toNullable(&quot;AMOUNT&quot;) AS &quot;final_row__amount&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+      CAST(_source.&quot;CATEGORY&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+      CAST(_source.&quot;AMOUNT&quot; AS Nullable(Int64)) AS &quot;AMOUNT&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;CATEGORY&quot;,
+        tupleElement(_fm_t, 3) AS &quot;AMOUNT&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;A&#x27;, &#x27;100&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;B&#x27;, &#x27;200&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;A&#x27;, &#x27;50&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;B&#x27;, &#x27;80&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;A&#x27;, &#x27;120&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(&quot;SRC&quot;.&quot;final_row__category&quot; AS Nullable(String)) AS &quot;CATEGORY&quot;,
+    CASE
+      WHEN NOT (
+        SUM(
+          CAST(toNullable(
+            CASE
+              WHEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64))
+              THEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))
+              ELSE CAST(0 AS Nullable(Int64))
+            END
+          ) AS Nullable(Decimal(38, 0)))
+        ) &gt;= -9223372036854775808
+        AND SUM(
+          CAST(toNullable(
+            CASE
+              WHEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64))
+              THEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))
+              ELSE CAST(0 AS Nullable(Int64))
+            END
+          ) AS Nullable(Decimal(38, 0)))
+        ) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_HIGH. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(
+            CAST(toNullable(
+              CASE
+                WHEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64))
+                THEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))
+                ELSE CAST(0 AS Nullable(Int64))
+              END
+            ) AS Nullable(Decimal(38, 0)))
+          ) &gt;= -9223372036854775808
+          AND SUM(
+            CAST(toNullable(
+              CASE
+                WHEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64))
+                THEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))
+                ELSE CAST(0 AS Nullable(Int64))
+              END
+            ) AS Nullable(Decimal(38, 0)))
+          ) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(
+          CAST(toNullable(
+            CASE
+              WHEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64)) &gt; CAST(100 AS Nullable(Int64))
+              THEN CAST(&quot;SRC&quot;.&quot;final_row__amount&quot; AS Nullable(Int64))
+              ELSE CAST(0 AS Nullable(Int64))
+            END
+          ) AS Nullable(Decimal(38, 0)))
+        ) AS Nullable(Int64))
+      END
+    END AS &quot;TOTAL_HIGH&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;ID&quot;
+  ) AS t
+  LEFT JOIN &quot;_fm_isolated_SRC_QUERY__w1&quot; AS &quot;SRC&quot;
+    ON &quot;SRC&quot;.&quot;ID&quot; = CAST(t.&quot;ID&quot; AS Nullable(Int64))
+  GROUP BY
+    CAST(&quot;SRC&quot;.&quot;final_row__category&quot; AS Nullable(String))
+)
+SELECT
+  &quot;CATEGORY&quot;,
+  &quot;TOTAL_HIGH&quot;
+FROM CTE_3_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_src_query__w1&quot; as (
+  select
+    *,
+    &quot;category&quot; as &quot;final_row__category&quot;,
+    &quot;amount&quot; as &quot;final_row__amount&quot;
+  from (
+    select
+      cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+      cast(&quot;category&quot; as varchar) as &quot;category&quot;,
+      cast(&quot;amount&quot; as bigint) as &quot;amount&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;A&#x27;, &#x27;100&#x27;),
+      (&#x27;2&#x27;, &#x27;B&#x27;, &#x27;200&#x27;),
+      (&#x27;3&#x27;, &#x27;A&#x27;, &#x27;50&#x27;),
+      (&#x27;4&#x27;, &#x27;B&#x27;, &#x27;80&#x27;),
+      (&#x27;5&#x27;, &#x27;A&#x27;, &#x27;120&#x27;)) as _source(&quot;id&quot;, &quot;category&quot;, &quot;amount&quot;)
+  ) as _wrapped
+), source_external_with_bindings_2tt259fq__w0 as (
+  select
+    &quot;source_src_query&quot;.&quot;final_row__category&quot; as &quot;category&quot;,
+    &quot;source_src_query&quot;.&quot;final_row__amount&quot; as &quot;amount&quot;
+  from (
+    select
+      unnest(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        )
+      ) as &quot;id&quot;
+  ) as t
+  left join &quot;_fm_isolated_src_query__w1&quot; as &quot;source_src_query&quot;
+    on &quot;source_src_query&quot;.&quot;id&quot; = cast(t.&quot;id&quot; as bigint)
+), step_unnamed_feature_23mqdv__w0 as (
+  select
+    case when &quot;amount&quot; &gt; cast(100 as bigint) then &quot;amount&quot; else cast(0 as bigint) end as &quot;unnamed_feature_23mqdv&quot;,
+    &quot;category&quot;
+  from source_external_with_bindings_2tt259fq__w0
+), cte_3_aggregation__w0 as (
+  select
+    &quot;category&quot;,
+    case
+      when not (
+        sum(cast(&quot;unnamed_feature_23mqdv&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;unnamed_feature_23mqdv&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;RUNTIME/ARITHMETIC-OVERFLOW: The result does not fit its type at runtime when computing the feature TOTAL_HIGH. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;unnamed_feature_23mqdv&quot; as decimal(38, 0))) as bigint)
+    end as &quot;total_high&quot;
+  from step_unnamed_feature_23mqdv__w0
+  group by
+    &quot;category&quot;
+)
+select
+  &quot;category&quot;,
+  &quot;total_high&quot;
+from cte_3_aggregation__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

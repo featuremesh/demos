@@ -1,0 +1,2600 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deduplication (llms/3-array_patterns/deduplication.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Array patterns · <code>llms/3-array_patterns/deduplication.slt</code></p><h1>Deduplication</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/deduplication.md">https://docs.featuremesh.com/llms/deduplication.md</a>. 2 snippets.</p><ul><li><a href="#help_dedup_first_per_key">help_dedup_first_per_key</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_dedup_last_per_key">help_dedup_last_per_key</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_dedup_first_per_key"><h2>help_dedup_first_per_key</h2>
+<p class=muted>Id <code>llms/3-array_patterns/deduplication.slt#001.help_dedup_first_per_key</code>; tags: deduplication, first_last_per_group, row_number</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    -- Three keys (A, B, C); A and B each have two rows — keep the earliest per key
+    events := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT, 4::BIGINT, 5::BIGINT) AS id,
+        ARRAY(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;) AS key_field,
+        ARRAY(
+            DATE &#x27;2024-01-10&#x27;,
+            DATE &#x27;2024-01-05&#x27;,
+            DATE &#x27;2024-01-20&#x27;,
+            DATE &#x27;2024-01-15&#x27;,
+            DATE &#x27;2024-02-01&#x27;
+        ) AS ts,
+        ARRAY(100::BIGINT, 200::BIGINT, 150::BIGINT, 300::BIGINT, 50::BIGINT) AS value
+    ),
+    deduped := events.TRANSFORM(
+        RETURN
+            *,
+            dedup_rn := ROW_NUMBER() OVER (PARTITION BY key_field ORDER BY ts ASC)
+    ).TRANSFORM(
+        RETURN
+            id,
+            key_field,
+            ts,
+            value
+        WHERE dedup_rn = 1
+        ORDER BY key_field
+    )
+RETURN
+    out := deduped
+;</pre>
+<h3>Expected result</h3><table><tr><th>OUT <span class=muted>Q</span></th></tr><tr><td>[{id: 1, key_field: A, ts: 2024-01-10, value: 100}, {id: 2, key_field: B, ts: 2024-01-05, value: 200}, {id: 4, key_field: C, ts: 2024-01-15, value: 300}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          CAST([
+            CAST(1 AS BIGINT),
+            CAST(2 AS BIGINT),
+            CAST(3 AS BIGINT),
+            CAST(4 AS BIGINT),
+            CAST(5 AS BIGINT)
+          ] AS BIGINT[]) IS NULL
+          OR CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[]) IS NULL
+        )
+        OR CAST([
+          CAST(&#x27;2024-01-10&#x27; AS DATE),
+          CAST(&#x27;2024-01-05&#x27; AS DATE),
+          CAST(&#x27;2024-01-20&#x27; AS DATE),
+          CAST(&#x27;2024-01-15&#x27; AS DATE),
+          CAST(&#x27;2024-02-01&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+      )
+      OR CAST([
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(150 AS BIGINT),
+        CAST(300 AS BIGINT),
+        CAST(50 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(
+              CAST([
+                CAST(1 AS BIGINT),
+                CAST(2 AS BIGINT),
+                CAST(3 AS BIGINT),
+                CAST(4 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[])
+            ),
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[])
+            ),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(150 AS BIGINT),
+                CAST(300 AS BIGINT),
+                CAST(50 AS BIGINT)
+              ] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(
+            CAST([
+              CAST(1 AS BIGINT),
+              CAST(2 AS BIGINT),
+              CAST(3 AS BIGINT),
+              CAST(4 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-01-10&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-20&#x27; AS DATE),
+              CAST(&#x27;2024-01-15&#x27; AS DATE),
+              CAST(&#x27;2024-02-01&#x27; AS DATE)
+            ] AS DATE[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(
+            CAST([
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(150 AS BIGINT),
+              CAST(300 AS BIGINT),
+              CAST(50 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;key_field&quot; TEXT, &quot;ts&quot; DATE, &quot;value&quot; BIGINT)[])
+    END AS &quot;EVENTS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        &quot;_fm_r4&quot;,
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;key_field&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;ts&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;value&#x27;: CAST(_fm_t.&quot;value&quot; AS BIGINT), &#x27;dedup_rn&#x27;: CAST(_fm_t._fm_w0 AS BIGINT)}
+      )
+    END AS &quot;UNNAMED_FEATURE_3C4SM2&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_SELECT(&quot;_fm_r3&quot;, LIST_GRADE_UP(&quot;_fm_r0&quot;)) AS &quot;_fm_r4&quot;
+    FROM (
+      SELECT
+        *,
+        LIST_TRANSFORM(
+          &quot;_fm_r2&quot;,
+          LAMBDA _fm_t, _fm_i : STRUCT_INSERT(_fm_t, _fm_w0 := _fm_i - _fm_t._fm_pf + 1)
+        ) AS &quot;_fm_r3&quot;
+      FROM (
+        SELECT
+          *,
+          LIST_TRANSFORM(
+            &quot;_fm_r1&quot;,
+            LAMBDA _fm_t, _fm_i : STRUCT_INSERT(
+              _fm_t,
+              _fm_pf := (
+                _fm_i - LEN(
+                  LIST_FILTER(
+                    LIST_SLICE(&quot;_fm_r1&quot;, 1, _fm_i - 1),
+                    LAMBDA _fm_q : {&#x27;k0&#x27;: CAST(_fm_q.&quot;key_field&quot; AS TEXT)} IS NOT DISTINCT FROM {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT)}
+                  )
+                )
+              ),
+              _fm_pl := (
+                _fm_i + LEN(
+                  LIST_FILTER(
+                    LIST_SLICE(&quot;_fm_r1&quot;, _fm_i + 1, LEN(&quot;_fm_r1&quot;)),
+                    LAMBDA _fm_q : {&#x27;k0&#x27;: CAST(_fm_q.&quot;key_field&quot; AS TEXT)} IS NOT DISTINCT FROM {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT)}
+                  )
+                )
+              )
+            )
+          ) AS &quot;_fm_r2&quot;
+        FROM (
+          SELECT
+            *,
+            LIST_SELECT(&quot;EVENTS&quot;, &quot;_fm_r0&quot;) AS &quot;_fm_r1&quot;
+          FROM (
+            SELECT
+              *,
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    &quot;EVENTS&quot;,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;k2&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE) IS NULL, &#x27;k3&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;k4&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;ASC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              ) AS &quot;_fm_r0&quot;
+            FROM step_events__w0
+          ) AS s_5
+        ) AS s_4
+      ) AS s_3
+    ) AS s_2
+  ) AS s_1
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_3C4SM2&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_EXTRACT(
+          LIST_TRANSFORM(
+            [
+              LIST_FILTER(
+                &quot;UNNAMED_FEATURE_3C4SM2&quot;,
+                LAMBDA _fm_t : CAST(_fm_t.&quot;dedup_rn&quot; AS BIGINT) = CAST(1 AS BIGINT)
+              )
+            ],
+            LAMBDA _fm_s1 : LIST_SELECT(
+              _fm_s1,
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    _fm_s1,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;ASC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              )
+            )
+          ),
+          1
+        ),
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;key_field&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;ts&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;value&#x27;: CAST(_fm_t.&quot;value&quot; AS BIGINT)}
+      )
+    END AS &quot;DEDUPED&quot;
+  FROM CTE_1__w0 AS s
+), step_out__w0 AS (
+  SELECT
+    &quot;DEDUPED&quot; AS &quot;OUT&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_events__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        CAST(1 AS BIGINT),
+        CAST(2 AS BIGINT),
+        CAST(3 AS BIGINT),
+        CAST(4 AS BIGINT),
+        CAST(5 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(&#x27;2024-01-10&#x27; AS DATE),
+        CAST(&#x27;2024-01-05&#x27; AS DATE),
+        CAST(&#x27;2024-01-20&#x27; AS DATE),
+        CAST(&#x27;2024-01-15&#x27; AS DATE),
+        CAST(&#x27;2024-02-01&#x27; AS DATE)
+      ] AS DATE[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(150 AS BIGINT),
+        CAST(300 AS BIGINT),
+        CAST(50 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(1 AS BIGINT),
+              CAST(2 AS BIGINT),
+              CAST(3 AS BIGINT),
+              CAST(4 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[])
+          )[i],
+          &#x27;key_field&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;ts&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-01-10&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-20&#x27; AS DATE),
+              CAST(&#x27;2024-01-15&#x27; AS DATE),
+              CAST(&#x27;2024-02-01&#x27; AS DATE)
+            ] AS DATE[])
+          )[i],
+          &#x27;value&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(150 AS BIGINT),
+              CAST(300 AS BIGINT),
+              CAST(50 AS BIGINT)
+            ] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(1 AS BIGINT),
+                CAST(2 AS BIGINT),
+                CAST(3 AS BIGINT),
+                CAST(4 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(150 AS BIGINT),
+                CAST(300 AS BIGINT),
+                CAST(50 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;id&#x27; AS &quot;id&quot;,
+    t.st -&gt;&gt; &#x27;key_field&#x27; AS &quot;key_field&quot;,
+    t.st -&gt;&gt; &#x27;ts&#x27; AS &quot;ts&quot;,
+    t.st -&gt;&gt; &#x27;value&#x27; AS &quot;value&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;EVENTS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+      t2.&quot;TS&quot; AS &quot;TS&quot;,
+      t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+        &quot;ts&quot; AS &quot;TS&quot;,
+        &quot;value&quot; AS &quot;VALUE&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0
+    ) AS t2
+  ), step_id__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;KEY_FIELD&quot; AS VARCHAR) AS &quot;KEY_FIELD&quot;,
+      CAST(&quot;TS&quot; AS DATE) AS &quot;TS&quot;,
+      CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_dedup_rn__w1 AS (
+    SELECT
+      ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; ASC, &quot;XORD&quot; ASC) AS &quot;DEDUP_RN&quot;,
+      &quot;ID&quot;,
+      &quot;KEY_FIELD&quot;,
+      &quot;TS&quot;,
+      &quot;VALUE&quot;,
+      &quot;XORD&quot;
+    FROM step_id__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;id&#x27;, &quot;ID&quot;, &#x27;key_field&#x27;, &quot;KEY_FIELD&quot;, &#x27;ts&#x27;, &quot;TS&quot;, &#x27;value&#x27;, &quot;VALUE&quot;, &#x27;dedup_rn&#x27;, &quot;DEDUP_RN&quot;) ORDER BY &quot;XORD&quot; ASC
+    ) AS &quot;UNNAMED_FEATURE_3C4SM2&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;UNNAMED_FEATURE_3C4SM2&quot;, &#x27;{}&#x27;)
+    END AS &quot;UNNAMED_FEATURE_3C4SM2&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_3C4SM2&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT),
+          &#x27;key_field&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;key_field&#x27; AS VARCHAR),
+          &#x27;ts&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS DATE) AS DATE),
+          &#x27;value&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;value&#x27; AS BIGINT) AS BIGINT)
+        )
+      FROM UNNEST(&quot;UNNAMED_FEATURE_3C4SM2&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+      WHERE
+        CAST(CAST(_fm_t -&gt;&gt; &#x27;dedup_rn&#x27; AS BIGINT) AS BIGINT) = CAST(1 AS BIGINT)
+      ORDER BY
+        CAST(_fm_t -&gt;&gt; &#x27;key_field&#x27; AS VARCHAR) ASC,
+        _fm_o)
+    END AS &quot;DEDUPED&quot;
+  FROM CTE_1__w0 AS s
+), step_out__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;DEDUPED&quot; AS &quot;OUT&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  CASE
+    WHEN &quot;OUT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;),
+          &#x27;key_field&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;key_field&#x27;),
+          &#x27;ts&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;ts&#x27;),
+          &#x27;value&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;value&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;OUT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_23n96u__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_23N96U&quot;,
+    CAST(ARRAY[CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE)) AS &quot;UNNAMED_FEATURE_2TX2ZX&quot;,
+    CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT), CAST(300 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_Y755DA&quot;
+), step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          &quot;UNNAMED_FEATURE_23N96U&quot; IS NULL
+          OR CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR)) IS NULL
+        )
+        OR &quot;UNNAMED_FEATURE_2TX2ZX&quot; IS NULL
+      )
+      OR &quot;UNNAMED_FEATURE_Y755DA&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(&quot;UNNAMED_FEATURE_23N96U&quot;),
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(&quot;UNNAMED_FEATURE_2TX2ZX&quot;),
+          CARDINALITY(&quot;UNNAMED_FEATURE_Y755DA&quot;)
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(&quot;UNNAMED_FEATURE_23N96U&quot;),
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(&quot;UNNAMED_FEATURE_2TX2ZX&quot;),
+              CARDINALITY(&quot;UNNAMED_FEATURE_Y755DA&quot;)
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_23N96U&quot;, _fm_i),
+            ELEMENT_AT(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_2TX2ZX&quot;, _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_Y755DA&quot;, _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT)))
+    END AS &quot;EVENTS&quot;
+  FROM step_unnamed_feature_23n96u__w0
+), CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0 AS (
+  SELECT
+    t.id AS &quot;id&quot;,
+    t.key_field AS &quot;key_field&quot;,
+    t.ts AS &quot;ts&quot;,
+    t.value AS &quot;value&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;EVENTS&quot;) WITH ORDINALITY AS t(id, key_field, ts, value, xord)
+    ON TRUE
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;ID&quot; AS &quot;ID&quot;,
+    t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;value&quot; AS &quot;VALUE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0
+  ) AS t2
+), step_id__w1 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+    CAST(&quot;KEY_FIELD&quot; AS VARCHAR) AS &quot;KEY_FIELD&quot;,
+    CAST(&quot;TS&quot; AS DATE) AS &quot;TS&quot;,
+    CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_dedup_rn__w1 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; ASC, &quot;XORD&quot; ASC) AS &quot;DEDUP_RN&quot;,
+    &quot;ID&quot;,
+    &quot;KEY_FIELD&quot;,
+    &quot;TS&quot;,
+    &quot;VALUE&quot;,
+    &quot;XORD&quot;
+  FROM step_id__w1
+), CTE_2_transformation__w0 AS (
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_2_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;ID&quot;, &quot;KEY_FIELD&quot;, &quot;TS&quot;, &quot;VALUE&quot;, &quot;DEDUP_RN&quot;) AS ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT, dedup_rn BIGINT)) ORDER BY &quot;XORD&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_3C4SM2&quot;
+  FROM CTE_2_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;EVENTS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(p.&quot;UNNAMED_FEATURE_3C4SM2&quot;, ARRAY[])
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE TRANSFORM(
+          ARRAY_SORT(
+            FILTER(
+              (
+                CASE
+                  WHEN s.&quot;EVENTS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_3C4SM2&quot;, ARRAY[])
+                END
+              ),
+              _fm_t -&gt; CAST(_fm_t.dedup_rn AS BIGINT) = CAST(1 AS BIGINT)
+            ),
+            (_fm_a, _fm_b) -&gt; CASE
+              WHEN CAST(_fm_a.key_field AS VARCHAR) IS NULL
+              AND (CAST(_fm_b.key_field AS VARCHAR) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.key_field AS VARCHAR) IS NOT NULL)
+              AND CAST(_fm_b.key_field AS VARCHAR) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.key_field AS VARCHAR) &lt; CAST(_fm_b.key_field AS VARCHAR)
+              THEN -1
+              WHEN CAST(_fm_a.key_field AS VARCHAR) &gt; CAST(_fm_b.key_field AS VARCHAR)
+              THEN 1
+              ELSE 0
+            END
+          ),
+          _fm_t -&gt; CAST(ROW(
+            CAST(_fm_t.id AS BIGINT),
+            CAST(_fm_t.key_field AS VARCHAR),
+            CAST(_fm_t.ts AS DATE),
+            CAST(_fm_t.value AS BIGINT)
+          ) AS ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT))
+        )
+      END
+    ) AS &quot;OUT&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64)),
+            CAST(4 AS Nullable(Int64)),
+            CAST(5 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+          ] AS Array(Nullable(Date32))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(100 AS Nullable(Int64)),
+            CAST(200 AS Nullable(Int64)),
+            CAST(150 AS Nullable(Int64)),
+            CAST(300 AS Nullable(Int64)),
+            CAST(50 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(4 AS Nullable(Int64)),
+                  CAST(5 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+                ] AS Array(Nullable(Date32)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(100 AS Nullable(Int64)),
+                  CAST(200 AS Nullable(Int64)),
+                  CAST(150 AS Nullable(Int64)),
+                  CAST(300 AS Nullable(Int64)),
+                  CAST(50 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    )) AS &quot;EVENTS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0 AS (
+  SELECT
+    st.&quot;id&quot; AS &quot;id&quot;,
+    st.&quot;key_field&quot; AS &quot;key_field&quot;,
+    st.&quot;ts&quot; AS &quot;ts&quot;,
+    st.&quot;value&quot; AS &quot;value&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_events__w0.&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    ))
+    ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            id Nullable(Int64),
+            key_field Nullable(String),
+            ts Nullable(Date32),
+            value Nullable(Int64)
+          ))
+        ))
+        ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            id Nullable(Int64),
+            key_field Nullable(String),
+            ts Nullable(Date32),
+            value Nullable(Int64)
+          ))
+        ))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;ID&quot; AS &quot;ID&quot;,
+    t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;value&quot; AS &quot;VALUE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_3C4SM2__w0
+  ) AS t2
+), step_id__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+    CAST(keys_source_import__w1.&quot;KEY_FIELD&quot; AS Nullable(String)) AS &quot;KEY_FIELD&quot;,
+    CAST(keys_source_import__w1.&quot;TS&quot; AS Nullable(Date32)) AS &quot;TS&quot;,
+    CAST(keys_source_import__w1.&quot;VALUE&quot; AS Nullable(Int64)) AS &quot;VALUE&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_dedup_rn__w1 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; ASC, &quot;XORD&quot; ASC) AS Nullable(Int64)) AS &quot;DEDUP_RN&quot;,
+    &quot;ID&quot;,
+    &quot;KEY_FIELD&quot;,
+    &quot;TS&quot;,
+    &quot;VALUE&quot;,
+    &quot;XORD&quot;
+  FROM step_id__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(
+          tuple(
+            tuple(
+              &quot;ID&quot; AS &quot;id&quot;,
+              &quot;KEY_FIELD&quot; AS &quot;key_field&quot;,
+              &quot;TS&quot; AS &quot;ts&quot;,
+              &quot;VALUE&quot; AS &quot;value&quot;,
+              &quot;DEDUP_RN&quot; AS &quot;dedup_rn&quot;
+            ),
+            isNull(&quot;XORD&quot;),
+            &quot;XORD&quot;
+          )
+        )
+      )
+    ) AS &quot;UNNAMED_FEATURE_3C4SM2&quot;
+  FROM CTE_1_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;EVENTS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(CAST(p.&quot;UNNAMED_FEATURE_3C4SM2&quot; AS Array(
+                Nullable(Tuple(
+                  Nullable(Int64),
+                  Nullable(String),
+                  Nullable(Date32),
+                  Nullable(Int64),
+                  Nullable(Int64)
+                ))
+              )) AS Array(
+                Nullable(Tuple(
+                  id Nullable(Int64),
+                  key_field Nullable(String),
+                  ts Nullable(Date32),
+                  value Nullable(Int64),
+                  dedup_rn Nullable(Int64)
+                ))
+              )),
+              CAST(CAST([] AS Array(
+                Nullable(Tuple(
+                  Nullable(Int64),
+                  Nullable(String),
+                  Nullable(Date32),
+                  Nullable(Int64),
+                  Nullable(Int64)
+                ))
+              )) AS Array(
+                Nullable(Tuple(
+                  id Nullable(Int64),
+                  key_field Nullable(String),
+                  ts Nullable(Date32),
+                  value Nullable(Int64),
+                  dedup_rn Nullable(Int64)
+                ))
+              ))
+            )
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN s.&quot;EVENTS&quot; IS NULL
+          THEN NULL
+          ELSE arrayMap(
+            _fm_t -&gt; CAST(tuple(
+              CAST(_fm_t.id AS Nullable(Int64)),
+              CAST(_fm_t.key_field AS Nullable(String)),
+              CAST(_fm_t.ts AS Nullable(Date32)),
+              CAST(_fm_t.value AS Nullable(Int64))
+            ) AS Nullable(Tuple(
+              &quot;id&quot; Nullable(Int64),
+              &quot;key_field&quot; Nullable(String),
+              &quot;ts&quot; Nullable(Date32),
+              &quot;value&quot; Nullable(Int64)
+            ))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.key_field AS Nullable(String)) IS NULL,
+                CAST(_fm_t.key_field AS Nullable(String)),
+                _fm_i
+              ),
+              arrayFilter(
+                _fm_t -&gt; CAST(_fm_t.dedup_rn AS Nullable(Int64)) = CAST(1 AS Nullable(Int64)),
+                COALESCE(
+                  CAST(CAST(p.&quot;UNNAMED_FEATURE_3C4SM2&quot; AS Array(
+                    Nullable(Tuple(
+                      Nullable(Int64),
+                      Nullable(String),
+                      Nullable(Date32),
+                      Nullable(Int64),
+                      Nullable(Int64)
+                    ))
+                  )) AS Array(
+                    Nullable(Tuple(
+                      id Nullable(Int64),
+                      key_field Nullable(String),
+                      ts Nullable(Date32),
+                      value Nullable(Int64),
+                      dedup_rn Nullable(Int64)
+                    ))
+                  )),
+                  CAST(CAST([] AS Array(
+                    Nullable(Tuple(
+                      Nullable(Int64),
+                      Nullable(String),
+                      Nullable(Date32),
+                      Nullable(Int64),
+                      Nullable(Int64)
+                    ))
+                  )) AS Array(
+                    Nullable(Tuple(
+                      id Nullable(Int64),
+                      key_field Nullable(String),
+                      ts Nullable(Date32),
+                      value Nullable(Int64),
+                      dedup_rn Nullable(Int64)
+                    ))
+                  ))
+                )
+              ),
+              arrayEnumerate(
+                arrayFilter(
+                  _fm_t -&gt; CAST(_fm_t.dedup_rn AS Nullable(Int64)) = CAST(1 AS Nullable(Int64)),
+                  COALESCE(
+                    CAST(CAST(p.&quot;UNNAMED_FEATURE_3C4SM2&quot; AS Array(
+                      Nullable(Tuple(
+                        Nullable(Int64),
+                        Nullable(String),
+                        Nullable(Date32),
+                        Nullable(Int64),
+                        Nullable(Int64)
+                      ))
+                    )) AS Array(
+                      Nullable(Tuple(
+                        id Nullable(Int64),
+                        key_field Nullable(String),
+                        ts Nullable(Date32),
+                        value Nullable(Int64),
+                        dedup_rn Nullable(Int64)
+                      ))
+                    )),
+                    CAST(CAST([] AS Array(
+                      Nullable(Tuple(
+                        Nullable(Int64),
+                        Nullable(String),
+                        Nullable(Date32),
+                        Nullable(Int64),
+                        Nullable(Int64)
+                      ))
+                    )) AS Array(
+                      Nullable(Tuple(
+                        id Nullable(Int64),
+                        key_field Nullable(String),
+                        ts Nullable(Date32),
+                        value Nullable(Int64),
+                        dedup_rn Nullable(Int64)
+                      ))
+                    ))
+                  )
+                )
+              )
+            )
+          )
+        END
+      END
+    ) AS &quot;OUT&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;EVENTS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_3C4SM2&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_events__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        ),
+        &#x27;id&#x27;
+      ),
+      array_to_structs(make_array(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;), &#x27;key_field&#x27;),
+      array_to_structs(
+        make_array(
+          cast(&#x27;2024-01-10&#x27; as date),
+          cast(&#x27;2024-01-05&#x27; as date),
+          cast(&#x27;2024-01-20&#x27; as date),
+          cast(&#x27;2024-01-15&#x27; as date),
+          cast(&#x27;2024-02-01&#x27; as date)
+        ),
+        &#x27;ts&#x27;
+      ),
+      array_to_structs(
+        make_array(
+          cast(100 as bigint),
+          cast(200 as bigint),
+          cast(150 as bigint),
+          cast(300 as bigint),
+          cast(50 as bigint)
+        ),
+        &#x27;value&#x27;
+      )
+    ) as &quot;events&quot;
+), cte_source_unnamed_feature_3c4sm2__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;key_field&#x27;] as &quot;key_field&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;value&#x27;] as &quot;value&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;events&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;events&quot;) ignore nulls as &quot;events&quot;
+      from step_events__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), keys_source_import__w1 as (
+  select
+    t2.&quot;id&quot; as &quot;id&quot;,
+    t2.&quot;key_field&quot; as &quot;key_field&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;value&quot; as &quot;value&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;key_field&quot;,
+      &quot;ts&quot;,
+      &quot;value&quot;,
+      &quot;xord&quot;
+    from cte_source_unnamed_feature_3c4sm2__w0
+  ) as t2
+), step_id__w1 as (
+  select
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;key_field&quot; as varchar) as &quot;key_field&quot;,
+    cast(&quot;ts&quot; as date) as &quot;ts&quot;,
+    cast(&quot;value&quot; as bigint) as &quot;value&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), step_dedup_rn__w1 as (
+  select
+    cast(row_number() over (partition by &quot;key_field&quot; order by &quot;ts&quot; asc, &quot;xord&quot; asc) as bigint) as &quot;dedup_rn&quot;,
+    &quot;id&quot;,
+    &quot;key_field&quot;,
+    &quot;ts&quot;,
+    &quot;value&quot;,
+    &quot;xord&quot;
+  from step_id__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;id&quot; as &quot;id&quot;,
+    &quot;key_field&quot; as &quot;key_field&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;value&quot; as &quot;value&quot;,
+    &quot;xord&quot; as &quot;xord&quot;,
+    &quot;dedup_rn&quot; as &quot;dedup_rn&quot;
+  from step_dedup_rn__w1
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;key_field&#x27;, &quot;key_field&quot;, &#x27;ts&#x27;, &quot;ts&quot;, &#x27;value&#x27;, &quot;value&quot;, &#x27;dedup_rn&#x27;, &quot;dedup_rn&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;unnamed_feature_3c4sm2&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;events&quot; is null
+      then null
+      else coalesce(
+        p.&quot;unnamed_feature_3c4sm2&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;id&#x27;,
+              cast(null as bigint),
+              &#x27;key_field&#x27;,
+              cast(null as varchar),
+              &#x27;ts&#x27;,
+              cast(null as date),
+              &#x27;value&#x27;,
+              cast(null as bigint),
+              &#x27;dedup_rn&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;unnamed_feature_3c4sm2&quot;
+  from step_events__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), cte_source_deduped__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;key_field&#x27;] as &quot;key_field&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;value&#x27;] as &quot;value&quot;,
+    &quot;st&quot;[&#x27;dedup_rn&#x27;] as &quot;dedup_rn&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;unnamed_feature_3c4sm2&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;unnamed_feature_3c4sm2&quot;) ignore nulls as &quot;unnamed_feature_3c4sm2&quot;
+      from cte_1__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), keys_source_import__w2 as (
+  select
+    t2.&quot;id&quot; as &quot;id&quot;,
+    t2.&quot;key_field&quot; as &quot;key_field&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;value&quot; as &quot;value&quot;,
+    t2.&quot;dedup_rn&quot; as &quot;dedup_rn&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;key_field&quot;,
+      &quot;ts&quot;,
+      &quot;value&quot;,
+      &quot;dedup_rn&quot;,
+      &quot;xord&quot;
+    from cte_source_deduped__w0
+  ) as t2
+), step_dedup_rn__w2 as (
+  select
+    cast(&quot;dedup_rn&quot; as bigint) as &quot;dedup_rn&quot;,
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;key_field&quot; as varchar) as &quot;key_field&quot;,
+    cast(&quot;ts&quot; as date) as &quot;ts&quot;,
+    cast(&quot;value&quot; as bigint) as &quot;value&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), step_unnamed_feature_eqdwn3__w2 as (
+  select
+    &quot;dedup_rn&quot; = cast(1 as bigint) as &quot;unnamed_feature_eqdwn3&quot;,
+    &quot;id&quot;,
+    &quot;key_field&quot;,
+    &quot;ts&quot;,
+    &quot;value&quot;,
+    &quot;xord&quot;
+  from step_dedup_rn__w2
+), cte_2_transformation__w0 as (
+  select
+    &quot;id&quot; as &quot;id&quot;,
+    &quot;key_field&quot; as &quot;key_field&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;value&quot; as &quot;value&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_unnamed_feature_eqdwn3__w2
+  where
+    &quot;unnamed_feature_eqdwn3&quot;
+  order by
+    &quot;key_field&quot; asc
+), cte_2_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_1&#x27;,
+              &quot;key_field&quot;,
+              &#x27;k1_1&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_1&#x27;,
+              named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;key_field&#x27;, &quot;key_field&quot;, &#x27;ts&#x27;, &quot;ts&quot;, &#x27;value&#x27;, &quot;value&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;deduped&quot;
+  from cte_2_transformation__w0
+), cte_2__w0 as (
+  select
+    case
+      when s.&quot;unnamed_feature_3c4sm2&quot; is null
+      then null
+      else coalesce(
+        p.&quot;deduped&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;id&#x27;,
+              cast(null as bigint),
+              &#x27;key_field&#x27;,
+              cast(null as varchar),
+              &#x27;ts&#x27;,
+              cast(null as date),
+              &#x27;value&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;deduped&quot;
+  from cte_1__w0 as s
+  left join cte_2_packing__w0 as p
+    on true
+), step_out__w0 as (
+  select
+    &quot;deduped&quot; as &quot;out&quot;
+  from cte_2__w0
+)
+select
+  &quot;out&quot; as &quot;out&quot;
+from step_out__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_dedup_last_per_key"><h2>help_dedup_last_per_key</h2>
+<p class=muted>Id <code>llms/3-array_patterns/deduplication.slt#002.help_dedup_last_per_key</code>; tags: deduplication, first_last_per_group, keep_last, row_number</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    events := ZIP(
+        ARRAY(1::BIGINT, 2::BIGINT, 3::BIGINT, 4::BIGINT, 5::BIGINT) AS id,
+        ARRAY(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;) AS key_field,
+        ARRAY(
+            DATE &#x27;2024-01-10&#x27;,
+            DATE &#x27;2024-01-05&#x27;,
+            DATE &#x27;2024-01-20&#x27;,
+            DATE &#x27;2024-01-15&#x27;,
+            DATE &#x27;2024-02-01&#x27;
+        ) AS ts,
+        ARRAY(100::BIGINT, 200::BIGINT, 150::BIGINT, 300::BIGINT, 50::BIGINT) AS value
+    ),
+    latest := events.TRANSFORM(
+        RETURN
+            *,
+            dedup_rn := ROW_NUMBER() OVER (PARTITION BY key_field ORDER BY ts DESC)
+    ).TRANSFORM(
+        RETURN
+            id,
+            key_field,
+            ts,
+            value
+        WHERE dedup_rn = 1
+        ORDER BY key_field
+    )
+RETURN
+    out := latest
+;</pre>
+<h3>Expected result</h3><table><tr><th>OUT <span class=muted>Q</span></th></tr><tr><td>[{id: 3, key_field: A, ts: 2024-01-20, value: 150}, {id: 5, key_field: B, ts: 2024-02-01, value: 50}, {id: 4, key_field: C, ts: 2024-01-15, value: 300}]</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          CAST([
+            CAST(1 AS BIGINT),
+            CAST(2 AS BIGINT),
+            CAST(3 AS BIGINT),
+            CAST(4 AS BIGINT),
+            CAST(5 AS BIGINT)
+          ] AS BIGINT[]) IS NULL
+          OR CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[]) IS NULL
+        )
+        OR CAST([
+          CAST(&#x27;2024-01-10&#x27; AS DATE),
+          CAST(&#x27;2024-01-05&#x27; AS DATE),
+          CAST(&#x27;2024-01-20&#x27; AS DATE),
+          CAST(&#x27;2024-01-15&#x27; AS DATE),
+          CAST(&#x27;2024-02-01&#x27; AS DATE)
+        ] AS DATE[]) IS NULL
+      )
+      OR CAST([
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(150 AS BIGINT),
+        CAST(300 AS BIGINT),
+        CAST(50 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(LIST_TRANSFORM(
+        GENERATE_SERIES(
+          1,
+          GREATEST(
+            ARRAY_LENGTH(
+              CAST([
+                CAST(1 AS BIGINT),
+                CAST(2 AS BIGINT),
+                CAST(3 AS BIGINT),
+                CAST(4 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[])
+            ),
+            ARRAY_LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[])),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[])
+            ),
+            ARRAY_LENGTH(
+              CAST([
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(150 AS BIGINT),
+                CAST(300 AS BIGINT),
+                CAST(50 AS BIGINT)
+              ] AS BIGINT[])
+            )
+          )
+        ),
+        LAMBDA _fm_i : ROW(
+          LIST_ELEMENT(
+            CAST([
+              CAST(1 AS BIGINT),
+              CAST(2 AS BIGINT),
+              CAST(3 AS BIGINT),
+              CAST(4 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS TEXT[]), _fm_i),
+          LIST_ELEMENT(
+            CAST([
+              CAST(&#x27;2024-01-10&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-20&#x27; AS DATE),
+              CAST(&#x27;2024-01-15&#x27; AS DATE),
+              CAST(&#x27;2024-02-01&#x27; AS DATE)
+            ] AS DATE[]),
+            _fm_i
+          ),
+          LIST_ELEMENT(
+            CAST([
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(150 AS BIGINT),
+              CAST(300 AS BIGINT),
+              CAST(50 AS BIGINT)
+            ] AS BIGINT[]),
+            _fm_i
+          )
+        )
+      ) AS STRUCT(&quot;id&quot; BIGINT, &quot;key_field&quot; TEXT, &quot;ts&quot; DATE, &quot;value&quot; BIGINT)[])
+    END AS &quot;EVENTS&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        &quot;_fm_r4&quot;,
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;key_field&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;ts&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;value&#x27;: CAST(_fm_t.&quot;value&quot; AS BIGINT), &#x27;dedup_rn&#x27;: CAST(_fm_t._fm_w0 AS BIGINT)}
+      )
+    END AS &quot;UNNAMED_FEATURE_2UVJWJ&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_SELECT(&quot;_fm_r3&quot;, LIST_GRADE_UP(&quot;_fm_r0&quot;)) AS &quot;_fm_r4&quot;
+    FROM (
+      SELECT
+        *,
+        LIST_TRANSFORM(
+          &quot;_fm_r2&quot;,
+          LAMBDA _fm_t, _fm_i : STRUCT_INSERT(_fm_t, _fm_w0 := _fm_i - _fm_t._fm_pf + 1)
+        ) AS &quot;_fm_r3&quot;
+      FROM (
+        SELECT
+          *,
+          LIST_TRANSFORM(
+            &quot;_fm_r1&quot;,
+            LAMBDA _fm_t, _fm_i : STRUCT_INSERT(
+              _fm_t,
+              _fm_pf := (
+                _fm_i - LEN(
+                  LIST_FILTER(
+                    LIST_SLICE(&quot;_fm_r1&quot;, 1, _fm_i - 1),
+                    LAMBDA _fm_q : {&#x27;k0&#x27;: CAST(_fm_q.&quot;key_field&quot; AS TEXT)} IS NOT DISTINCT FROM {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT)}
+                  )
+                )
+              ),
+              _fm_pl := (
+                _fm_i + LEN(
+                  LIST_FILTER(
+                    LIST_SLICE(&quot;_fm_r1&quot;, _fm_i + 1, LEN(&quot;_fm_r1&quot;)),
+                    LAMBDA _fm_q : {&#x27;k0&#x27;: CAST(_fm_q.&quot;key_field&quot; AS TEXT)} IS NOT DISTINCT FROM {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT)}
+                  )
+                )
+              )
+            )
+          ) AS &quot;_fm_r2&quot;
+        FROM (
+          SELECT
+            *,
+            LIST_SELECT(&quot;EVENTS&quot;, &quot;_fm_r0&quot;) AS &quot;_fm_r1&quot;
+          FROM (
+            SELECT
+              *,
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    &quot;EVENTS&quot;,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;k2&#x27;: (CAST(_fm_t.&quot;ts&quot; AS DATE) IS NOT NULL), &#x27;k3&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;k4&#x27;: -_fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;DESC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              ) AS &quot;_fm_r0&quot;
+            FROM step_events__w0
+          ) AS s_5
+        ) AS s_4
+      ) AS s_3
+    ) AS s_2
+  ) AS s_1
+), CTE_2__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2UVJWJ&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_EXTRACT(
+          LIST_TRANSFORM(
+            [
+              LIST_FILTER(
+                &quot;UNNAMED_FEATURE_2UVJWJ&quot;,
+                LAMBDA _fm_t : CAST(_fm_t.&quot;dedup_rn&quot; AS BIGINT) = CAST(1 AS BIGINT)
+              )
+            ],
+            LAMBDA _fm_s1 : LIST_SELECT(
+              _fm_s1,
+              LIST_TRANSFORM(
+                LIST_SORT(
+                  LIST_TRANSFORM(
+                    _fm_s1,
+                    LAMBDA _fm_t, _fm_i : {&#x27;k0&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT) IS NULL, &#x27;k1&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;k2&#x27;: _fm_i, &#x27;p&#x27;: _fm_i}
+                  ),
+                  &#x27;ASC&#x27;
+                ),
+                LAMBDA _fm_e : _fm_e.p
+              )
+            )
+          ),
+          1
+        ),
+        LAMBDA _fm_t : {&#x27;id&#x27;: CAST(_fm_t.&quot;id&quot; AS BIGINT), &#x27;key_field&#x27;: CAST(_fm_t.&quot;key_field&quot; AS TEXT), &#x27;ts&#x27;: CAST(_fm_t.&quot;ts&quot; AS DATE), &#x27;value&#x27;: CAST(_fm_t.&quot;value&quot; AS BIGINT)}
+      )
+    END AS &quot;LATEST&quot;
+  FROM CTE_1__w0 AS s
+), step_out__w0 AS (
+  SELECT
+    &quot;LATEST&quot; AS &quot;OUT&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_events__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN CAST(ARRAY[
+        CAST(1 AS BIGINT),
+        CAST(2 AS BIGINT),
+        CAST(3 AS BIGINT),
+        CAST(4 AS BIGINT),
+        CAST(5 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      OR CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(&#x27;2024-01-10&#x27; AS DATE),
+        CAST(&#x27;2024-01-05&#x27; AS DATE),
+        CAST(&#x27;2024-01-20&#x27; AS DATE),
+        CAST(&#x27;2024-01-15&#x27; AS DATE),
+        CAST(&#x27;2024-02-01&#x27; AS DATE)
+      ] AS DATE[]) IS NULL
+      OR CAST(ARRAY[
+        CAST(100 AS BIGINT),
+        CAST(200 AS BIGINT),
+        CAST(150 AS BIGINT),
+        CAST(300 AS BIGINT),
+        CAST(50 AS BIGINT)
+      ] AS BIGINT[]) IS NULL
+      THEN NULL
+      ELSE CAST(ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(1 AS BIGINT),
+              CAST(2 AS BIGINT),
+              CAST(3 AS BIGINT),
+              CAST(4 AS BIGINT),
+              CAST(5 AS BIGINT)
+            ] AS BIGINT[])
+          )[i],
+          &#x27;key_field&#x27;,
+          (
+            CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[])
+          )[i],
+          &#x27;ts&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(&#x27;2024-01-10&#x27; AS DATE),
+              CAST(&#x27;2024-01-05&#x27; AS DATE),
+              CAST(&#x27;2024-01-20&#x27; AS DATE),
+              CAST(&#x27;2024-01-15&#x27; AS DATE),
+              CAST(&#x27;2024-02-01&#x27; AS DATE)
+            ] AS DATE[])
+          )[i],
+          &#x27;value&#x27;,
+          (
+            CAST(ARRAY[
+              CAST(100 AS BIGINT),
+              CAST(200 AS BIGINT),
+              CAST(150 AS BIGINT),
+              CAST(300 AS BIGINT),
+              CAST(50 AS BIGINT)
+            ] AS BIGINT[])
+          )[i]
+        )
+      FROM GENERATE_SERIES(
+        1,
+        GREATEST(
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(1 AS BIGINT),
+                CAST(2 AS BIGINT),
+                CAST(3 AS BIGINT),
+                CAST(4 AS BIGINT),
+                CAST(5 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(ARRAY_LENGTH(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS VARCHAR[]), 1), 0),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(&#x27;2024-01-10&#x27; AS DATE),
+                CAST(&#x27;2024-01-05&#x27; AS DATE),
+                CAST(&#x27;2024-01-20&#x27; AS DATE),
+                CAST(&#x27;2024-01-15&#x27; AS DATE),
+                CAST(&#x27;2024-02-01&#x27; AS DATE)
+              ] AS DATE[]),
+              1
+            ),
+            0
+          ),
+          COALESCE(
+            ARRAY_LENGTH(
+              CAST(ARRAY[
+                CAST(100 AS BIGINT),
+                CAST(200 AS BIGINT),
+                CAST(150 AS BIGINT),
+                CAST(300 AS BIGINT),
+                CAST(50 AS BIGINT)
+              ] AS BIGINT[]),
+              1
+            ),
+            0
+          )
+        )
+      ) AS _fm_g(i)
+      ORDER BY
+        i) AS JSONB[])
+    END AS &quot;EVENTS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;id&#x27; AS &quot;id&quot;,
+    t.st -&gt;&gt; &#x27;key_field&#x27; AS &quot;key_field&quot;,
+    t.st -&gt;&gt; &#x27;ts&#x27; AS &quot;ts&quot;,
+    t.st -&gt;&gt; &#x27;value&#x27; AS &quot;value&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;EVENTS&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), CTE_1_transformation__w0 AS (
+  WITH keys_source_import__w1 AS NOT MATERIALIZED (
+    SELECT
+      t2.&quot;ID&quot; AS &quot;ID&quot;,
+      t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+      t2.&quot;TS&quot; AS &quot;TS&quot;,
+      t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+      t2.&quot;XORD&quot; AS &quot;XORD&quot;
+    FROM (
+      SELECT
+        &quot;id&quot; AS &quot;ID&quot;,
+        &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+        &quot;ts&quot; AS &quot;TS&quot;,
+        &quot;value&quot; AS &quot;VALUE&quot;,
+        &quot;xord&quot; AS &quot;XORD&quot;
+      FROM CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0
+    ) AS t2
+  ), step_id__w1 AS NOT MATERIALIZED (
+    SELECT
+      CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+      CAST(&quot;KEY_FIELD&quot; AS VARCHAR) AS &quot;KEY_FIELD&quot;,
+      CAST(&quot;TS&quot; AS DATE) AS &quot;TS&quot;,
+      CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+      CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+    FROM keys_source_import__w1
+  ), step_dedup_rn__w1 AS (
+    SELECT
+      ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; DESC NULLS LAST, &quot;XORD&quot; ASC) AS &quot;DEDUP_RN&quot;,
+      &quot;ID&quot;,
+      &quot;KEY_FIELD&quot;,
+      &quot;TS&quot;,
+      &quot;VALUE&quot;,
+      &quot;XORD&quot;
+    FROM step_id__w1
+  )
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;id&#x27;, &quot;ID&quot;, &#x27;key_field&#x27;, &quot;KEY_FIELD&quot;, &#x27;ts&#x27;, &quot;TS&quot;, &#x27;value&#x27;, &quot;VALUE&quot;, &#x27;dedup_rn&#x27;, &quot;DEDUP_RN&quot;) ORDER BY &quot;XORD&quot; ASC
+    ) AS &quot;UNNAMED_FEATURE_2UVJWJ&quot;
+  FROM CTE_1_transformation__w0
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;EVENTS&quot; IS NULL
+      THEN NULL
+      ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot;, &#x27;{}&#x27;)
+    END AS &quot;UNNAMED_FEATURE_2UVJWJ&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+), CTE_2__w0 AS MATERIALIZED (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2UVJWJ&quot; IS NULL
+      THEN NULL
+      ELSE ARRAY(SELECT
+        JSONB_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;id&#x27; AS BIGINT) AS BIGINT),
+          &#x27;key_field&#x27;,
+          CAST(_fm_t -&gt;&gt; &#x27;key_field&#x27; AS VARCHAR),
+          &#x27;ts&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;ts&#x27; AS DATE) AS DATE),
+          &#x27;value&#x27;,
+          CAST(CAST(_fm_t -&gt;&gt; &#x27;value&#x27; AS BIGINT) AS BIGINT)
+        )
+      FROM UNNEST(&quot;UNNAMED_FEATURE_2UVJWJ&quot;) WITH ORDINALITY AS _t0(_fm_t, _fm_o)
+      WHERE
+        CAST(CAST(_fm_t -&gt;&gt; &#x27;dedup_rn&#x27; AS BIGINT) AS BIGINT) = CAST(1 AS BIGINT)
+      ORDER BY
+        CAST(_fm_t -&gt;&gt; &#x27;key_field&#x27; AS VARCHAR) ASC,
+        _fm_o)
+    END AS &quot;LATEST&quot;
+  FROM CTE_1__w0 AS s
+), step_out__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;LATEST&quot; AS &quot;OUT&quot;
+  FROM CTE_2__w0
+)
+SELECT
+  CASE
+    WHEN &quot;OUT&quot; IS NULL
+    THEN NULL
+    ELSE ARRAY(SELECT
+      CASE
+        WHEN _fm_j0 IS NULL OR JSONB_TYPEOF(_fm_j0) = &#x27;null&#x27;
+        THEN NULL
+        ELSE JSON_BUILD_OBJECT(
+          &#x27;id&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;id&#x27;),
+          &#x27;key_field&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;key_field&#x27;),
+          &#x27;ts&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;ts&#x27;),
+          &#x27;value&#x27;,
+          JSONB_EXTRACT_PATH(_fm_j0, &#x27;value&#x27;)
+        )
+      END
+    FROM UNNEST(&quot;OUT&quot;) WITH ORDINALITY AS _fm_u0(_fm_j0, _fm_o0)
+    ORDER BY
+      _fm_o0)
+  END AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_24xtd1__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_24XTD1&quot;,
+    CAST(ARRAY[CAST(100 AS BIGINT), CAST(200 AS BIGINT), CAST(150 AS BIGINT), CAST(300 AS BIGINT), CAST(50 AS BIGINT)] AS ARRAY(BIGINT)) AS &quot;UNNAMED_FEATURE_2S4S6W&quot;,
+    CAST(ARRAY[CAST(&#x27;2024-01-10&#x27; AS DATE), CAST(&#x27;2024-01-05&#x27; AS DATE), CAST(&#x27;2024-01-20&#x27; AS DATE), CAST(&#x27;2024-01-15&#x27; AS DATE), CAST(&#x27;2024-02-01&#x27; AS DATE)] AS ARRAY(DATE)) AS &quot;UNNAMED_FEATURE_2SHTKH&quot;
+), step_events__w0 AS (
+  SELECT
+    CASE
+      WHEN (
+        (
+          &quot;UNNAMED_FEATURE_24XTD1&quot; IS NULL
+          OR CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR)) IS NULL
+        )
+        OR &quot;UNNAMED_FEATURE_2SHTKH&quot; IS NULL
+      )
+      OR &quot;UNNAMED_FEATURE_2S4S6W&quot; IS NULL
+      THEN NULL
+      ELSE CAST(IF(
+        GREATEST(
+          CARDINALITY(&quot;UNNAMED_FEATURE_24XTD1&quot;),
+          CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))),
+          CARDINALITY(&quot;UNNAMED_FEATURE_2SHTKH&quot;),
+          CARDINALITY(&quot;UNNAMED_FEATURE_2S4S6W&quot;)
+        ) &lt; 1,
+        ARRAY[],
+        TRANSFORM(
+          SEQUENCE(
+            1,
+            GREATEST(
+              CARDINALITY(&quot;UNNAMED_FEATURE_24XTD1&quot;),
+              CARDINALITY(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR))),
+              CARDINALITY(&quot;UNNAMED_FEATURE_2SHTKH&quot;),
+              CARDINALITY(&quot;UNNAMED_FEATURE_2S4S6W&quot;)
+            )
+          ),
+          _fm_i -&gt; ROW(
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_24XTD1&quot;, _fm_i),
+            ELEMENT_AT(CAST(ARRAY[&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS ARRAY(VARCHAR)), _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_2SHTKH&quot;, _fm_i),
+            ELEMENT_AT(&quot;UNNAMED_FEATURE_2S4S6W&quot;, _fm_i)
+          )
+        )
+      ) AS ARRAY(ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT)))
+    END AS &quot;EVENTS&quot;
+  FROM step_unnamed_feature_24xtd1__w0
+), CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0 AS (
+  SELECT
+    t.id AS &quot;id&quot;,
+    t.key_field AS &quot;key_field&quot;,
+    t.ts AS &quot;ts&quot;,
+    t.value AS &quot;value&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;EVENTS&quot;) WITH ORDINALITY AS t(id, key_field, ts, value, xord)
+    ON TRUE
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;ID&quot; AS &quot;ID&quot;,
+    t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;value&quot; AS &quot;VALUE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0
+  ) AS t2
+), step_id__w1 AS (
+  SELECT
+    CAST(&quot;ID&quot; AS BIGINT) AS &quot;ID&quot;,
+    CAST(&quot;KEY_FIELD&quot; AS VARCHAR) AS &quot;KEY_FIELD&quot;,
+    CAST(&quot;TS&quot; AS DATE) AS &quot;TS&quot;,
+    CAST(&quot;VALUE&quot; AS BIGINT) AS &quot;VALUE&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_dedup_rn__w1 AS (
+  SELECT
+    ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; DESC, &quot;XORD&quot; ASC) AS &quot;DEDUP_RN&quot;,
+    &quot;ID&quot;,
+    &quot;KEY_FIELD&quot;,
+    &quot;TS&quot;,
+    &quot;VALUE&quot;,
+    &quot;XORD&quot;
+  FROM step_id__w1
+), CTE_2_transformation__w0 AS (
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_2_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;ID&quot;, &quot;KEY_FIELD&quot;, &quot;TS&quot;, &quot;VALUE&quot;, &quot;DEDUP_RN&quot;) AS ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT, dedup_rn BIGINT)) ORDER BY &quot;XORD&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;UNNAMED_FEATURE_2UVJWJ&quot;
+  FROM CTE_2_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;EVENTS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot;, ARRAY[])
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE TRANSFORM(
+          ARRAY_SORT(
+            FILTER(
+              (
+                CASE
+                  WHEN s.&quot;EVENTS&quot; IS NULL
+                  THEN NULL
+                  ELSE COALESCE(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot;, ARRAY[])
+                END
+              ),
+              _fm_t -&gt; CAST(_fm_t.dedup_rn AS BIGINT) = CAST(1 AS BIGINT)
+            ),
+            (_fm_a, _fm_b) -&gt; CASE
+              WHEN CAST(_fm_a.key_field AS VARCHAR) IS NULL
+              AND (CAST(_fm_b.key_field AS VARCHAR) IS NOT NULL)
+              THEN 1
+              WHEN (CAST(_fm_a.key_field AS VARCHAR) IS NOT NULL)
+              AND CAST(_fm_b.key_field AS VARCHAR) IS NULL
+              THEN -1
+              WHEN CAST(_fm_a.key_field AS VARCHAR) &lt; CAST(_fm_b.key_field AS VARCHAR)
+              THEN -1
+              WHEN CAST(_fm_a.key_field AS VARCHAR) &gt; CAST(_fm_b.key_field AS VARCHAR)
+              THEN 1
+              ELSE 0
+            END
+          ),
+          _fm_t -&gt; CAST(ROW(
+            CAST(_fm_t.id AS BIGINT),
+            CAST(_fm_t.key_field AS VARCHAR),
+            CAST(_fm_t.ts AS DATE),
+            CAST(_fm_t.value AS BIGINT)
+          ) AS ROW(id BIGINT, key_field VARCHAR, ts DATE, value BIGINT))
+        )
+      END
+    ) AS &quot;OUT&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_2_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_events__w0 AS (
+  SELECT
+    CAST(CAST(arrayMap(
+      _fm_i -&gt; tuple(
+        arrayElementOrNull(
+          CAST([
+            CAST(1 AS Nullable(Int64)),
+            CAST(2 AS Nullable(Int64)),
+            CAST(3 AS Nullable(Int64)),
+            CAST(4 AS Nullable(Int64)),
+            CAST(5 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        ),
+        arrayElementOrNull(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS Array(Nullable(String))), _fm_i),
+        arrayElementOrNull(
+          CAST([
+            CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+            CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+          ] AS Array(Nullable(Date32))),
+          _fm_i
+        ),
+        arrayElementOrNull(
+          CAST([
+            CAST(100 AS Nullable(Int64)),
+            CAST(200 AS Nullable(Int64)),
+            CAST(150 AS Nullable(Int64)),
+            CAST(300 AS Nullable(Int64)),
+            CAST(50 AS Nullable(Int64))
+          ] AS Array(Nullable(Int64))),
+          _fm_i
+        )
+      ),
+      range(
+        1,
+        assumeNotNull(
+          COALESCE(
+            GREATEST(
+              LENGTH(
+                CAST([
+                  CAST(1 AS Nullable(Int64)),
+                  CAST(2 AS Nullable(Int64)),
+                  CAST(3 AS Nullable(Int64)),
+                  CAST(4 AS Nullable(Int64)),
+                  CAST(5 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              ),
+              LENGTH(CAST([&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;] AS Array(Nullable(String)))),
+              LENGTH(
+                CAST([
+                  CAST(&#x27;2024-01-10&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-05&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-20&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-01-15&#x27; AS Nullable(Date32)),
+                  CAST(&#x27;2024-02-01&#x27; AS Nullable(Date32))
+                ] AS Array(Nullable(Date32)))
+              ),
+              LENGTH(
+                CAST([
+                  CAST(100 AS Nullable(Int64)),
+                  CAST(200 AS Nullable(Int64)),
+                  CAST(150 AS Nullable(Int64)),
+                  CAST(300 AS Nullable(Int64)),
+                  CAST(50 AS Nullable(Int64))
+                ] AS Array(Nullable(Int64)))
+              )
+            ),
+            0
+          )
+        ) + 1
+      )
+    ) AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    )) AS &quot;EVENTS&quot;
+), CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0 AS (
+  SELECT
+    st.&quot;id&quot; AS &quot;id&quot;,
+    st.&quot;key_field&quot; AS &quot;key_field&quot;,
+    st.&quot;ts&quot; AS &quot;ts&quot;,
+    st.&quot;value&quot; AS &quot;value&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_events__w0.&quot;EVENTS&quot;) AS &quot;EVENTS&quot;
+    FROM step_events__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+    THEN CAST(CAST([] AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    ))
+    ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(
+      Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+    )) AS Array(
+      Nullable(Tuple(
+        id Nullable(Int64),
+        key_field Nullable(String),
+        ts Nullable(Date32),
+        value Nullable(Int64)
+      ))
+    ))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;EVENTS&quot; IS NULL
+        THEN CAST(CAST([] AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            id Nullable(Int64),
+            key_field Nullable(String),
+            ts Nullable(Date32),
+            value Nullable(Int64)
+          ))
+        ))
+        ELSE CAST(CAST(_source_keys.&quot;EVENTS&quot; AS Array(
+          Nullable(Tuple(Nullable(Int64), Nullable(String), Nullable(Date32), Nullable(Int64)))
+        )) AS Array(
+          Nullable(Tuple(
+            id Nullable(Int64),
+            key_field Nullable(String),
+            ts Nullable(Date32),
+            value Nullable(Int64)
+          ))
+        ))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;ID&quot; AS &quot;ID&quot;,
+    t2.&quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    t2.&quot;TS&quot; AS &quot;TS&quot;,
+    t2.&quot;VALUE&quot; AS &quot;VALUE&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;id&quot; AS &quot;ID&quot;,
+      &quot;key_field&quot; AS &quot;KEY_FIELD&quot;,
+      &quot;ts&quot; AS &quot;TS&quot;,
+      &quot;value&quot; AS &quot;VALUE&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_UNNAMED_FEATURE_2UVJWJ__w0
+  ) AS t2
+), step_id__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;ID&quot; AS Nullable(Int64)) AS &quot;ID&quot;,
+    CAST(keys_source_import__w1.&quot;KEY_FIELD&quot; AS Nullable(String)) AS &quot;KEY_FIELD&quot;,
+    CAST(keys_source_import__w1.&quot;TS&quot; AS Nullable(Date32)) AS &quot;TS&quot;,
+    CAST(keys_source_import__w1.&quot;VALUE&quot; AS Nullable(Int64)) AS &quot;VALUE&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), step_dedup_rn__w1 AS (
+  SELECT
+    CAST(ROW_NUMBER() OVER (PARTITION BY &quot;KEY_FIELD&quot; ORDER BY &quot;TS&quot; DESC, &quot;XORD&quot; ASC) AS Nullable(Int64)) AS &quot;DEDUP_RN&quot;,
+    &quot;ID&quot;,
+    &quot;KEY_FIELD&quot;,
+    &quot;TS&quot;,
+    &quot;VALUE&quot;,
+    &quot;XORD&quot;
+  FROM step_id__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;ID&quot; AS &quot;ID&quot;,
+    &quot;KEY_FIELD&quot; AS &quot;KEY_FIELD&quot;,
+    &quot;TS&quot; AS &quot;TS&quot;,
+    &quot;VALUE&quot; AS &quot;VALUE&quot;,
+    &quot;XORD&quot; AS &quot;XORD&quot;,
+    &quot;DEDUP_RN&quot; AS &quot;DEDUP_RN&quot;
+  FROM step_dedup_rn__w1
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(tupleElement(_fm_p, 2), tupleElement(_fm_p, 3)),
+        groupArray(
+          tuple(
+            tuple(
+              &quot;ID&quot; AS &quot;id&quot;,
+              &quot;KEY_FIELD&quot; AS &quot;key_field&quot;,
+              &quot;TS&quot; AS &quot;ts&quot;,
+              &quot;VALUE&quot; AS &quot;value&quot;,
+              &quot;DEDUP_RN&quot; AS &quot;dedup_rn&quot;
+            ),
+            isNull(&quot;XORD&quot;),
+            &quot;XORD&quot;
+          )
+        )
+      )
+    ) AS &quot;UNNAMED_FEATURE_2UVJWJ&quot;
+  FROM CTE_1_transformation__w0
+), step_out__w0 AS (
+  SELECT
+    (
+      CASE
+        WHEN (
+          CASE
+            WHEN s.&quot;EVENTS&quot; IS NULL
+            THEN NULL
+            ELSE COALESCE(
+              CAST(CAST(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot; AS Array(
+                Nullable(Tuple(
+                  Nullable(Int64),
+                  Nullable(String),
+                  Nullable(Date32),
+                  Nullable(Int64),
+                  Nullable(Int64)
+                ))
+              )) AS Array(
+                Nullable(Tuple(
+                  id Nullable(Int64),
+                  key_field Nullable(String),
+                  ts Nullable(Date32),
+                  value Nullable(Int64),
+                  dedup_rn Nullable(Int64)
+                ))
+              )),
+              CAST(CAST([] AS Array(
+                Nullable(Tuple(
+                  Nullable(Int64),
+                  Nullable(String),
+                  Nullable(Date32),
+                  Nullable(Int64),
+                  Nullable(Int64)
+                ))
+              )) AS Array(
+                Nullable(Tuple(
+                  id Nullable(Int64),
+                  key_field Nullable(String),
+                  ts Nullable(Date32),
+                  value Nullable(Int64),
+                  dedup_rn Nullable(Int64)
+                ))
+              ))
+            )
+          END
+        ) IS NULL
+        THEN NULL
+        ELSE CASE
+          WHEN s.&quot;EVENTS&quot; IS NULL
+          THEN NULL
+          ELSE arrayMap(
+            _fm_t -&gt; CAST(tuple(
+              CAST(_fm_t.id AS Nullable(Int64)),
+              CAST(_fm_t.key_field AS Nullable(String)),
+              CAST(_fm_t.ts AS Nullable(Date32)),
+              CAST(_fm_t.value AS Nullable(Int64))
+            ) AS Nullable(Tuple(
+              &quot;id&quot; Nullable(Int64),
+              &quot;key_field&quot; Nullable(String),
+              &quot;ts&quot; Nullable(Date32),
+              &quot;value&quot; Nullable(Int64)
+            ))),
+            arraySort(
+              (_fm_t, _fm_i) -&gt; (
+                CAST(_fm_t.key_field AS Nullable(String)) IS NULL,
+                CAST(_fm_t.key_field AS Nullable(String)),
+                _fm_i
+              ),
+              arrayFilter(
+                _fm_t -&gt; CAST(_fm_t.dedup_rn AS Nullable(Int64)) = CAST(1 AS Nullable(Int64)),
+                COALESCE(
+                  CAST(CAST(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot; AS Array(
+                    Nullable(Tuple(
+                      Nullable(Int64),
+                      Nullable(String),
+                      Nullable(Date32),
+                      Nullable(Int64),
+                      Nullable(Int64)
+                    ))
+                  )) AS Array(
+                    Nullable(Tuple(
+                      id Nullable(Int64),
+                      key_field Nullable(String),
+                      ts Nullable(Date32),
+                      value Nullable(Int64),
+                      dedup_rn Nullable(Int64)
+                    ))
+                  )),
+                  CAST(CAST([] AS Array(
+                    Nullable(Tuple(
+                      Nullable(Int64),
+                      Nullable(String),
+                      Nullable(Date32),
+                      Nullable(Int64),
+                      Nullable(Int64)
+                    ))
+                  )) AS Array(
+                    Nullable(Tuple(
+                      id Nullable(Int64),
+                      key_field Nullable(String),
+                      ts Nullable(Date32),
+                      value Nullable(Int64),
+                      dedup_rn Nullable(Int64)
+                    ))
+                  ))
+                )
+              ),
+              arrayEnumerate(
+                arrayFilter(
+                  _fm_t -&gt; CAST(_fm_t.dedup_rn AS Nullable(Int64)) = CAST(1 AS Nullable(Int64)),
+                  COALESCE(
+                    CAST(CAST(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot; AS Array(
+                      Nullable(Tuple(
+                        Nullable(Int64),
+                        Nullable(String),
+                        Nullable(Date32),
+                        Nullable(Int64),
+                        Nullable(Int64)
+                      ))
+                    )) AS Array(
+                      Nullable(Tuple(
+                        id Nullable(Int64),
+                        key_field Nullable(String),
+                        ts Nullable(Date32),
+                        value Nullable(Int64),
+                        dedup_rn Nullable(Int64)
+                      ))
+                    )),
+                    CAST(CAST([] AS Array(
+                      Nullable(Tuple(
+                        Nullable(Int64),
+                        Nullable(String),
+                        Nullable(Date32),
+                        Nullable(Int64),
+                        Nullable(Int64)
+                      ))
+                    )) AS Array(
+                      Nullable(Tuple(
+                        id Nullable(Int64),
+                        key_field Nullable(String),
+                        ts Nullable(Date32),
+                        value Nullable(Int64),
+                        dedup_rn Nullable(Int64)
+                      ))
+                    ))
+                  )
+                )
+              )
+            )
+          )
+        END
+      END
+    ) AS &quot;OUT&quot;
+  FROM step_events__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;EVENTS&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;UNNAMED_FEATURE_2UVJWJ&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;OUT&quot; AS &quot;OUT&quot;
+FROM step_out__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_events__w0 as (
+  select
+    zip_merge(
+      array_to_structs(
+        make_array(
+          cast(1 as bigint),
+          cast(2 as bigint),
+          cast(3 as bigint),
+          cast(4 as bigint),
+          cast(5 as bigint)
+        ),
+        &#x27;id&#x27;
+      ),
+      array_to_structs(make_array(&#x27;A&#x27;, &#x27;B&#x27;, &#x27;A&#x27;, &#x27;C&#x27;, &#x27;B&#x27;), &#x27;key_field&#x27;),
+      array_to_structs(
+        make_array(
+          cast(&#x27;2024-01-10&#x27; as date),
+          cast(&#x27;2024-01-05&#x27; as date),
+          cast(&#x27;2024-01-20&#x27; as date),
+          cast(&#x27;2024-01-15&#x27; as date),
+          cast(&#x27;2024-02-01&#x27; as date)
+        ),
+        &#x27;ts&#x27;
+      ),
+      array_to_structs(
+        make_array(
+          cast(100 as bigint),
+          cast(200 as bigint),
+          cast(150 as bigint),
+          cast(300 as bigint),
+          cast(50 as bigint)
+        ),
+        &#x27;value&#x27;
+      )
+    ) as &quot;events&quot;
+), cte_source_unnamed_feature_2uvjwj__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;key_field&#x27;] as &quot;key_field&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;value&#x27;] as &quot;value&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_1.&quot;events&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;events&quot;) ignore nulls as &quot;events&quot;
+      from step_events__w0
+    ) as _source_keys_1
+  ) as _unnested_1
+), keys_source_import__w1 as (
+  select
+    t2.&quot;id&quot; as &quot;id&quot;,
+    t2.&quot;key_field&quot; as &quot;key_field&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;value&quot; as &quot;value&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;key_field&quot;,
+      &quot;ts&quot;,
+      &quot;value&quot;,
+      &quot;xord&quot;
+    from cte_source_unnamed_feature_2uvjwj__w0
+  ) as t2
+), step_id__w1 as (
+  select
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;key_field&quot; as varchar) as &quot;key_field&quot;,
+    cast(&quot;ts&quot; as date) as &quot;ts&quot;,
+    cast(&quot;value&quot; as bigint) as &quot;value&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), step_dedup_rn__w1 as (
+  select
+    cast(row_number() over (partition by &quot;key_field&quot; order by &quot;ts&quot; desc nulls last, &quot;xord&quot; asc) as bigint) as &quot;dedup_rn&quot;,
+    &quot;id&quot;,
+    &quot;key_field&quot;,
+    &quot;ts&quot;,
+    &quot;value&quot;,
+    &quot;xord&quot;
+  from step_id__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;id&quot; as &quot;id&quot;,
+    &quot;key_field&quot; as &quot;key_field&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;value&quot; as &quot;value&quot;,
+    &quot;xord&quot; as &quot;xord&quot;,
+    &quot;dedup_rn&quot; as &quot;dedup_rn&quot;
+  from step_dedup_rn__w1
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_0&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_0&#x27;,
+              named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;key_field&#x27;, &quot;key_field&quot;, &#x27;ts&#x27;, &quot;ts&quot;, &#x27;value&#x27;, &quot;value&quot;, &#x27;dedup_rn&#x27;, &quot;dedup_rn&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;unnamed_feature_2uvjwj&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;events&quot; is null
+      then null
+      else coalesce(
+        p.&quot;unnamed_feature_2uvjwj&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;id&#x27;,
+              cast(null as bigint),
+              &#x27;key_field&#x27;,
+              cast(null as varchar),
+              &#x27;ts&#x27;,
+              cast(null as date),
+              &#x27;value&#x27;,
+              cast(null as bigint),
+              &#x27;dedup_rn&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;unnamed_feature_2uvjwj&quot;
+  from step_events__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), cte_source_latest__w0 as (
+  select
+    &quot;st&quot;[&#x27;id&#x27;] as &quot;id&quot;,
+    &quot;st&quot;[&#x27;key_field&#x27;] as &quot;key_field&quot;,
+    &quot;st&quot;[&#x27;ts&#x27;] as &quot;ts&quot;,
+    &quot;st&quot;[&#x27;value&#x27;] as &quot;value&quot;,
+    &quot;st&quot;[&#x27;dedup_rn&#x27;] as &quot;dedup_rn&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys_2.&quot;unnamed_feature_2uvjwj&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;unnamed_feature_2uvjwj&quot;) ignore nulls as &quot;unnamed_feature_2uvjwj&quot;
+      from cte_1__w0
+    ) as _source_keys_2
+  ) as _unnested_2
+), keys_source_import__w2 as (
+  select
+    t2.&quot;id&quot; as &quot;id&quot;,
+    t2.&quot;key_field&quot; as &quot;key_field&quot;,
+    t2.&quot;ts&quot; as &quot;ts&quot;,
+    t2.&quot;value&quot; as &quot;value&quot;,
+    t2.&quot;dedup_rn&quot; as &quot;dedup_rn&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;id&quot;,
+      &quot;key_field&quot;,
+      &quot;ts&quot;,
+      &quot;value&quot;,
+      &quot;dedup_rn&quot;,
+      &quot;xord&quot;
+    from cte_source_latest__w0
+  ) as t2
+), step_dedup_rn__w2 as (
+  select
+    cast(&quot;dedup_rn&quot; as bigint) as &quot;dedup_rn&quot;,
+    cast(&quot;id&quot; as bigint) as &quot;id&quot;,
+    cast(&quot;key_field&quot; as varchar) as &quot;key_field&quot;,
+    cast(&quot;ts&quot; as date) as &quot;ts&quot;,
+    cast(&quot;value&quot; as bigint) as &quot;value&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w2
+), step_unnamed_feature_eqdwn3__w2 as (
+  select
+    &quot;dedup_rn&quot; = cast(1 as bigint) as &quot;unnamed_feature_eqdwn3&quot;,
+    &quot;id&quot;,
+    &quot;key_field&quot;,
+    &quot;ts&quot;,
+    &quot;value&quot;,
+    &quot;xord&quot;
+  from step_dedup_rn__w2
+), cte_2_transformation__w0 as (
+  select
+    &quot;id&quot; as &quot;id&quot;,
+    &quot;key_field&quot; as &quot;key_field&quot;,
+    &quot;ts&quot; as &quot;ts&quot;,
+    &quot;value&quot; as &quot;value&quot;,
+    &quot;xord&quot; as &quot;xord&quot;
+  from step_unnamed_feature_eqdwn3__w2
+  where
+    &quot;unnamed_feature_eqdwn3&quot;
+  order by
+    &quot;key_field&quot; asc
+), cte_2_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(
+              &#x27;k0_1&#x27;,
+              &quot;key_field&quot;,
+              &#x27;k1_1&#x27;,
+              &quot;xord&quot;,
+              &#x27;v_1&#x27;,
+              named_struct(&#x27;id&#x27;, &quot;id&quot;, &#x27;key_field&#x27;, &quot;key_field&quot;, &#x27;ts&#x27;, &quot;ts&quot;, &#x27;value&#x27;, &quot;value&quot;)
+            )
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS LAST&#x27;
+        ),
+        named_struct(&#x27;v_1&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;latest&quot;
+  from cte_2_transformation__w0
+), cte_2__w0 as (
+  select
+    case
+      when s.&quot;unnamed_feature_2uvjwj&quot; is null
+      then null
+      else coalesce(
+        p.&quot;latest&quot;,
+        array_slice(
+          make_array(
+            named_struct(
+              &#x27;id&#x27;,
+              cast(null as bigint),
+              &#x27;key_field&#x27;,
+              cast(null as varchar),
+              &#x27;ts&#x27;,
+              cast(null as date),
+              &#x27;value&#x27;,
+              cast(null as bigint)
+            )
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;latest&quot;
+  from cte_1__w0 as s
+  left join cte_2_packing__w0 as p
+    on true
+), step_out__w0 as (
+  select
+    &quot;latest&quot; as &quot;out&quot;
+  from cte_2__w0
+)
+select
+  &quot;out&quot; as &quot;out&quot;
+from step_out__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>

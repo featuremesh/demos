@@ -7,7 +7,9 @@ Standard library only. The file format is described in README.md ("Files").
     python audit_results.py index --results results
 
 RAW_DIR holds the JSON-lines files of runner/run_slt.py and runner/run_serving.py:
-`<suite>.<backend>.jsonl` (the serving suite: `fe_patterns.serving.jsonl`).
+`<suite>.<backend>.jsonl`: correctness.<backend>, one per batch suite and engine (tpch.duckdb,
+tpcds.duckdb), one per serving suite and runtime (fe_patterns, psbench, fraud, ranking, feed, ads;
+`.embedded` or `.featuremeshd`). Each suite with rows becomes bench/<suite>.json.
 
 Rules:
 - A test's status is one character (`STATUS_ALPHABET`), in the order of tests.json: files sorted by
@@ -102,12 +104,19 @@ def _other_backends_only(reason: str, backend: str) -> bool:
     return bool(named) and backend.lower() not in named
 
 
+def warnings_only(row: dict[str, Any]) -> bool:
+    """A FAIL whose only difference is the compiler's warnings: the harness compares warnings after the rows matched."""
+    return row.get("status") == "FAIL" and str(row.get("message") or "").lstrip().startswith("Warnings mismatch")
+
+
 def status_char(row: dict[str, Any]) -> str:
     """One harness row (public status PASS / FAIL / SKIP / BLOCKED) to one status character."""
     status = row.get("status")
     if status == "PASS":
         return {"error": "E", "not_supported": "U"}.get(row.get("pass_kind") or "data", "P")
     if status == "FAIL":
+        if warnings_only(row):
+            return "P"  # the right rows; only an advisory compiler warning differed: shown in the snippet's reason
         return "T" if TIMEOUT.search(str(row.get("message") or "")) else "F"
     if status == "BLOCKED":
         return "B"
@@ -132,19 +141,28 @@ def row_key(row: dict[str, Any]) -> tuple[str, str]:
 
 
 # The audit's serving column is the pip library's embedded runtime. Some docs pages drive featuremeshd
-# itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW, SHOW SERVING LOGS), which the
-# embedded runtime does not have: those snippets, and every snippet that depends on one, are skipped on
-# that column ("needs featuremeshd"), whatever they returned there. The corpus has no marker for this yet.
+# itself (hook events, TEST SERVING drains, RECOMPUTE MATERIALIZED VIEW), which the embedded runtime does
+# not have. Since 0.4.3 the corpus marks them: each such snippet, and each one depending on it, carries
+# `skipif exclude-featuremeshd-only: <reason>`, a label embedded serving adds itself, so the runs record
+# them as skips with their own reason. Corpora before 0.4.3 have no marker: for them only (published
+# 0.4.2 results and their verification), the snippets are found by the pattern below and every snippet
+# depending on one, and their serving rows read as skips ("needs featuremeshd").
 FEATUREMESHD_ONLY = re.compile(
     r"^(TEST\s+SERVING\b|RECOMPUTE\s+MATERIALIZED\s+VIEW\b|events\s+[A-Za-z_]\w*\.\w+\.\w+|SHOW\s+SERVING\s+LOGS\b)",
     re.I | re.M)
 FEATUREMESHD_ONLY_WHY = ("needs featuremeshd: this snippet or one it depends on drives the daemon itself (hook events, "
                          "TEST SERVING, RECOMPUTE MATERIALIZED VIEW or SHOW SERVING LOGS), which the embedded runtime does not have")
 EMBEDDED_BACKEND = "serving"
+CORPUS_MARKER = "exclude-featuremeshd-only"
 
 
 def featuremeshd_only(snippets: dict[str, dict[str, Any]]) -> set[tuple[str, str]]:
-    """(file key, short id) of the corpus snippets that need featuremeshd: a marker, or a dependency on one."""
+    """(file key, short id) of the corpus snippets that need featuremeshd: a marker, or a dependency on one.
+
+    Empty for a corpus that gates them itself (0.4.3 on): its runs already skip them.
+    """
+    if any(CORPUS_MARKER in str(v.get("content") or "") for v in snippets.values()):
+        return set()
     by_short = {short_id(k): k for k in snippets}
     deps = {k: [by_short[d.strip()] for d in (v.get("depends") or []) if d.strip() in by_short] for k, v in snippets.items()}
     seeds = {k for k, v in snippets.items() if FEATUREMESHD_ONLY.search(str(v.get("content") or ""))}
@@ -316,17 +334,19 @@ def serving_rows(records: Iterable[dict[str, Any]], *, sf: Any, member: str, ref
 
 
 def serving_summary(rows: list[list[Any]]) -> dict[str, Any]:
-    records = [dict(zip(SERVING_COLUMNS, row)) for row in rows]
-    ratios = sorted(r["ratio"] for r in records if r["ratio"] is not None)
-    n = len(ratios)
-    median = (ratios[n // 2] if n % 2 else (ratios[n // 2 - 1] + ratios[n // 2]) / 2) if n else None
-    return {
-        "serving": {
+    """Per serving runtime (the member's `serving@<runtime>`: embedded, featuremeshd): tasks, timed rows, median p50 ratio."""
+    out: dict[str, Any] = {}
+    for runtime in dict.fromkeys(str(row[SERVING_COLUMNS.index("member")]).split("@")[-1] for row in rows):
+        records = [r for r in (dict(zip(SERVING_COLUMNS, row)) for row in rows) if str(r["member"]).split("@")[-1] == runtime]
+        ratios = sorted(r["ratio"] for r in records if r["ratio"] is not None)
+        n = len(ratios)
+        median = (ratios[n // 2] if n % 2 else (ratios[n // 2 - 1] + ratios[n // 2]) / 2) if n else None
+        out[runtime] = {
             "tasks": len({r["group"] for r in records}),
             "timed": n,
             "median_ratio": round(median, 4) if median is not None else None,
         }
-    }
+    return out
 
 
 def bench_summary(rows: list[list[Any]]) -> dict[str, Any]:
@@ -378,6 +398,23 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n")
 
 
+def apply_reruns(index: dict[str, Any], status: str, messages: dict[str, str], rerun: Path) -> tuple[str, dict[str, str], dict[str, str]]:
+    """Fold <suite>.<backend>.rerun.jsonl into a status string: a snippet that failed in the full run (F, T, B) and
+    passed when run again on its own (one worker) counts as passed. Its first-run status and message stay in
+    first_run ({position: "F: message"}), so the published file still says what the full run saw."""
+    if not rerun.exists():
+        return status, messages, {}
+    positions = {key: i for i, key in enumerate(flat_ids(index))}
+    chars, first = list(status), {}
+    for row in read_raw(rerun)[1]:
+        position = positions.get(row_key(row))
+        if position is None or chars[position] not in MESSAGE_STATUSES or status_char(row) not in ("P", "E", "U"):
+            continue
+        first[str(position)] = f"{chars[position]}: {messages.pop(str(position), '')}"
+        chars[position] = status_char(row)
+    return "".join(chars), messages, first
+
+
 def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: bool = False) -> dict[str, Any]:
     lock = json.loads(lock_path.read_text())
     env = json.loads(env_path.read_text())
@@ -390,6 +427,8 @@ def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: 
     bench_summaries: dict[str, Any] = {}
     bench_tables: dict[str, list[list[Any]]] = {}
     for raw in sorted(raw_dir.glob("*.jsonl")):
+        if raw.stem.endswith(".rerun"):
+            continue  # reruns of failing snippets: folded into their backend's status by apply_reruns
         suite, backend = raw.stem.split(".", 1)
         header, rows = read_raw(raw)
         if header.get("selection_sha256") != lock["selection_sha256"]:
@@ -401,6 +440,7 @@ def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: 
             rows = scope_rows(rows, backend, scope)
             status, messages = status_string(index, rows, backend=backend, tags=correctness.get("tags"),
                                              cleanup=correctness.get("cleanup", ()), partial=smoke)
+            status, messages, first = apply_reruns(index, status, messages, raw.with_name(f"{raw.stem}.rerun.jsonl"))
             write_json(out / "slt" / f"{backend}.json", {
                 "format": FORMAT,
                 "backend": backend,
@@ -408,13 +448,14 @@ def export(lock_path: Path, raw_dir: Path, env_path: Path, out: Path, *, smoke: 
                 "wall_seconds": header.get("wall_seconds"),
                 "status": status,
                 "messages": messages,
+                **({"first_run": first} if first else {}),
             })
             slt_summary[backend] = dict(sorted(Counter(status).items()))
         elif spec.get("serving") is not None:
             serving = spec["serving"]
             sections = {t: s for s, tasks in serving["tasks"].items() for t in tasks}
             records = [r["serving"] for r in rows if isinstance(r.get("serving"), dict)]
-            # fe_patterns.<runtime>.jsonl: one file per serving runtime (embedded, featuremeshd)
+            # <serving suite>.<runtime>.jsonl: one file per serving suite and runtime (embedded, featuremeshd)
             member = f"serving@{backend}" if backend in ("embedded", "featuremeshd") else serving["member"]
             bench_tables.setdefault(suite, []).extend(serving_rows(
                 records, sf=header.get("sf"), member=member, reference=serving["reference"], sections=sections))

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change and replay (docs/7-guides/5-platform/5-change_and_replay.slt) · FeatureMesh audit 0.4.3</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/5-platform/5-change_and_replay.slt</code></p><h1>Change and replay</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/platform/change_and_replay">https://docs.featuremesh.com/docs/guides/platform/change_and_replay</a>. 2 snippets.</p><ul><li><a href="#change_compatible">change_compatible</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) not run here, Serving (featuremeshd) not run here</li><li><a href="#change_layout">change_layout</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving (embedded) not run here, Serving (featuremeshd) not run here</li></ul><section class=snippet id="change_compatible"><h2>change_compatible</h2>
+<p class=muted>Id <code>docs/7-guides/5-platform/5-change_and_replay.slt#001.change_compatible</code>; tags: backend_agnostic; depends on hook_ref_event_hook</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.HOOK_REF AS
+PERSIST
+    pay_row := ROW(
+        event_time AS event_time,
+        payment_id AS payment_id,
+        ROUND(amount, 2) AS amount
+    ),
+    pay_ps := PREPARED_STATEMENT(
+        pay_row
+        USING (payment_id, merchant_id, amount, event_time)
+        CAPTURE (minute_ref, minute_close)
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_PS</td><td>REPLACED</td><td>Feature was replaced</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_ROW</td><td>REPLACED</td><td>Feature was replaced</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving (embedded)</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving (featuremeshd)</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr></table>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+<section class=snippet id="change_layout"><h2>change_layout</h2>
+<p class=muted>Id <code>docs/7-guides/5-platform/5-change_and_replay.slt#002.change_layout</code>; tags: backend_agnostic; depends on change_compatible</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.HOOK_REF AS
+PERSIST
+    pay_row := ROW(
+        event_time AS event_time,
+        payment_id AS payment_id,
+        amount AS amount,
+        merchant_id AS merchant_id
+    ),
+    pay_ps := PREPARED_STATEMENT(
+        pay_row
+        USING (payment_id, merchant_id, amount, event_time)
+        CAPTURE (minute_ref, minute_close)
+    ),
+    on_payment := HOOK(
+        RUN pay_ps
+        ON payments AS p
+        WHERE p[amount] &gt; 0
+        USING (p[payment_id], p[merchant_id], p[amount], p[event_time])
+        TO pay_index
+        WITH (
+            START = &#x27;earliest&#x27;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.HOOK_REF.ON_PAYMENT</td><td>REPLACED</td><td>Feature was replaced</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_PS</td><td>REPLACED</td><td>Feature was replaced</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_ROW</td><td>REPLACED</td><td>Feature was replaced</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td>Passed when run again on its own (one worker). The full run failed: [UE/TYPE-FRONTIER-CHANGE-NOT-POSSIBLE] Cannot change the type, entity, or unit of FM.TUTORIALS.HOOK_REF.PAY_ROW because dependent FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE cannot be safely revalidated (function HOOK). Repair the dependent in the same CREATE OR REPLACE transaction, or DROP the dependent fi</td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving (embedded)</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving (featuremeshd)</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr></table>
+<h3>DuckDB: pass</h3><pre>[UE/TYPE-FRONTIER-CHANGE-NOT-POSSIBLE] Cannot change the type, entity, or unit of FM.TUTORIALS.HOOK_REF.PAY_ROW because dependent FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE cannot be safely revalidated (function HOOK). Repair the dependent in the same CREATE OR REPLACE transaction, or DROP the dependent first.
+  Context: This error occurred while defining feature &#x27;FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE&#x27;</pre>
+<h3>SQL generated from FeatureQL</h3><p>None. Answered without generated SQL (the registry or the serving runtime answers it directly).</p>
+</section>
+</body>
+</html>

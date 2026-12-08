@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start backfill and replay (docs/7-guides/5-platform/6-start_backfill_and_replay.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Guides · <code>docs/7-guides/5-platform/6-start_backfill_and_replay.slt</code></p><h1>Start backfill and replay</h1><p>Documentation page: <a href="https://docs.featuremesh.com/docs/guides/platform/start_backfill_and_replay">https://docs.featuremesh.com/docs/guides/platform/start_backfill_and_replay</a>. 1 snippets.</p><ul><li><a href="#backfill_raise_expire">backfill_raise_expire</a>: DuckDB pass, PostgreSQL not run here, Trino not run here, ClickHouse not run here, Serving not run here</li></ul><section class=snippet id="backfill_raise_expire"><h2>backfill_raise_expire</h2>
+<p class=muted>Id <code>docs/7-guides/5-platform/6-start_backfill_and_replay.slt#001.backfill_raise_expire</code>; tags: backend_agnostic; depends on hook_ref_scheduled_hook</p>
+<h3>FeatureQL</h3><pre>CREATE OR REPLACE FEATURES IN FM.TUTORIALS.HOOK_REF AS
+PERSIST
+    pay_index := SINK(
+        &#x27;redis://redis:6379&#x27;
+        KEY &#x27;pay:{&#x27; || merchant_id::VARCHAR || &#x27;}&#x27;
+        INDEXED ON event_time UNIQUE ON payment_id
+        WITH (
+            FORMAT = &#x27;msgpack&#x27;,
+            MODE = &#x27;append&#x27;,
+            SHAPE = &#x27;sorted_set&#x27;,
+            RETENTION = INTERVAL &#x27;31 DAY&#x27;
+        )
+    ),
+    rollup_minute := HOOK(
+        RUN minute_ps
+        ON pay_ps
+        AT minute_close
+        USING (minute_ref)
+        TO per_minute
+        QUEUE minute_queue
+        WITH (
+            POLICY = &#x27;earliest&#x27;,
+            EVERY = INTERVAL &#x27;10 SECOND&#x27;,
+            EXPIRE = INTERVAL &#x27;30 DAY&#x27;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>feature_name <span class=muted>VARCHAR</span></th><th>status <span class=muted>VARCHAR</span></th><th>message <span class=muted>VARCHAR</span></th></tr><tr><td>FM.TUTORIALS.HOOK_REF.PAY_INDEX</td><td>REPLACED</td><td>Feature was replaced</td></tr><tr><td>FM.TUTORIALS.HOOK_REF.ROLLUP_MINUTE</td><td>REPLACED</td><td>Feature was replaced</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Trino</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>ClickHouse</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr><tr><td>Serving</td><td>not run here</td><td>excluded tag: backend_agnostic</td></tr></table>
+</section>
+</body>
+</html>

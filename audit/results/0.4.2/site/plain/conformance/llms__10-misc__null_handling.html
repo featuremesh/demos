@@ -1,0 +1,2751 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Null handling (llms/10-misc/null_handling.slt) · FeatureMesh audit 0.4.2</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Misc · <code>llms/10-misc/null_handling.slt</code></p><h1>Null handling</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/null_handling.md">https://docs.featuremesh.com/llms/null_handling.md</a>. 6 snippets.</p><ul><li><a href="#help_null_eq_vs_displays_as">help_null_eq_vs_displays_as</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_null_row_lt_no_early_exit">help_null_row_lt_no_early_exit</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_null_between_probe_vs_bound">help_null_between_probe_vs_bound</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_null_in_three_valued">help_null_in_three_valued</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_null_group_by_merges">help_null_group_by_merges</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving pass</li><li><a href="#help_null_array_distinct_keep_vs_drop">help_null_array_distinct_keep_vs_drop</a>: DuckDB pass, PostgreSQL refused as expected, Trino pass, ClickHouse pass, Serving pass</li></ul><section class=snippet id="help_null_eq_vs_displays_as"><h2>help_null_eq_vs_displays_as</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#001.help_null_eq_vs_displays_as</code>; tags: null_handling, null_comparison, displays_as_null, three_valued_logic</p>
+<h3>FeatureQL</h3><pre>RETURN
+    eq := ROW(1::BIGINT, NULL::BIGINT) = ROW(1::BIGINT, NULL::BIGINT),
+    null_safe := ROW(1::BIGINT, NULL::BIGINT)
+    IS NOT DISTINCT FROM ROW(1::BIGINT, NULL::BIGINT)
+;</pre>
+<h3>Expected result</h3><table><tr><th>EQ <span class=muted>BOOLEAN</span></th><th>NULL_SAFE <span class=muted>BOOLEAN</span></th></tr><tr><td>NULL</td><td>TRUE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_eq__w0 AS (
+  SELECT
+    CASE
+      WHEN {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} = {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)}
+    END AS &quot;EQ&quot;,
+    {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NOT DISTINCT FROM {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} AS &quot;NULL_SAFE&quot;
+)
+SELECT
+  &quot;EQ&quot; AS &quot;EQ&quot;,
+  &quot;NULL_SAFE&quot; AS &quot;NULL_SAFE&quot;
+FROM step_eq__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_eq__w0 AS (
+  SELECT
+    CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) = JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT))
+    END AS &quot;EQ&quot;,
+    JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NOT DISTINCT FROM JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) AS &quot;NULL_SAFE&quot;
+)
+SELECT
+  &quot;EQ&quot; AS &quot;EQ&quot;,
+  &quot;NULL_SAFE&quot; AS &quot;NULL_SAFE&quot;
+FROM step_eq__w0</pre>
+<p>Trino:</p><pre>WITH step_null_safe__w0 AS (
+  SELECT
+    &quot;NULL_SAFE&quot; AS &quot;NULL_SAFE&quot;,
+    &quot;UNNAMED_FEATURE_24ZNDZ&quot; AS &quot;UNNAMED_FEATURE_24ZNDZ&quot;,
+    &quot;UNNAMED_FEATURE_24ZNDZ&quot; AS &quot;UNNAMED_FEATURE_T79QBY&quot;
+  FROM (
+    SELECT
+      JSON_FORMAT(
+        CAST(CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) AS JSON)
+      ) IS NOT DISTINCT FROM JSON_FORMAT(
+        CAST(CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) AS JSON)
+      ) AS &quot;NULL_SAFE&quot;,
+      CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) AS &quot;UNNAMED_FEATURE_24ZNDZ&quot;
+  ) AS _shared
+), step_eq__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_T79QBY&quot; IS NULL OR &quot;UNNAMED_FEATURE_24ZNDZ&quot; IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 IS NULL
+          OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2 IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 IS NULL
+            OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1 IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_1 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_1
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 IS NULL
+          OR &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2 IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 &lt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_T79QBY&quot;.field_2 &gt; &quot;UNNAMED_FEATURE_24ZNDZ&quot;.field_2
+          THEN 1
+          ELSE 0
+        END
+      END
+    END = 0 AS &quot;EQ&quot;,
+    &quot;NULL_SAFE&quot;
+  FROM step_null_safe__w0
+)
+SELECT
+  &quot;EQ&quot; AS &quot;EQ&quot;,
+  &quot;NULL_SAFE&quot; AS &quot;NULL_SAFE&quot;
+FROM step_eq__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_eq__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN (
+        CAST(1 AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(1 AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(NULL AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(NULL AS Nullable(Int64))
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE (
+        CAST(1 AS Nullable(Int64))
+      ) = (
+        CAST(1 AS Nullable(Int64))
+      )
+      AND (
+        CAST(NULL AS Nullable(Int64))
+      ) = (
+        CAST(NULL AS Nullable(Int64))
+      )
+    END AS Nullable(Bool)) AS &quot;EQ&quot;,
+    CAST(CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;field_1&quot; Nullable(Int64), &quot;field_2&quot; Nullable(Int64)))) IS NOT DISTINCT FROM CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;field_1&quot; Nullable(Int64), &quot;field_2&quot; Nullable(Int64)))) AS Nullable(Bool)) AS &quot;NULL_SAFE&quot;
+)
+SELECT
+  &quot;EQ&quot; AS &quot;EQ&quot;,
+  &quot;NULL_SAFE&quot; AS &quot;NULL_SAFE&quot;
+FROM step_eq__w0
+SETTINGS enable_nullable_tuple_type = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_eq__w0 as (
+  select
+    case
+      when named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) = named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint))
+    end as &quot;eq&quot;,
+    (named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is not distinct from named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint))) as &quot;null_safe&quot;
+)
+select
+  &quot;eq&quot; as &quot;eq&quot;,
+  &quot;null_safe&quot; as &quot;null_safe&quot;
+from step_eq__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_null_row_lt_no_early_exit"><h2>help_null_row_lt_no_early_exit</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#002.help_null_row_lt_no_early_exit</code>; tags: null_handling, null_comparison, three_valued_logic</p>
+<h3>FeatureQL</h3><pre>RETURN
+    lt := ROW(1::BIGINT, NULL::BIGINT) &lt; ROW(2::BIGINT, 0::BIGINT)
+;</pre>
+<h3>Expected result</h3><table><tr><th>LT <span class=muted>BOOLEAN</span></th></tr><tr><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_lt__w0 AS (
+  SELECT
+    CASE
+      WHEN {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(0 AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(0 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} &lt; {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(0 AS BIGINT)}
+    END AS &quot;LT&quot;
+)
+SELECT
+  &quot;LT&quot; AS &quot;LT&quot;
+FROM step_lt__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_lt__w0 AS (
+  SELECT
+    CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(0 AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(0 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) &lt; JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(0 AS BIGINT))
+    END AS &quot;LT&quot;
+)
+SELECT
+  &quot;LT&quot; AS &quot;LT&quot;
+FROM step_lt__w0</pre>
+<p>Trino:</p><pre>WITH step_lt__w0 AS (
+  SELECT
+    CASE
+      WHEN CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      OR CAST(ROW(CAST(2 AS BIGINT), CAST(0 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN CAST(NULL AS BIGINT) IS NULL OR CAST(0 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN CAST(NULL AS BIGINT) &lt; CAST(0 AS BIGINT)
+          THEN -1
+          WHEN CAST(NULL AS BIGINT) &gt; CAST(0 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN CAST(NULL AS BIGINT) IS NULL OR CAST(0 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN CAST(NULL AS BIGINT) &lt; CAST(0 AS BIGINT)
+          THEN -1
+          WHEN CAST(NULL AS BIGINT) &gt; CAST(0 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END &lt; 0 AS &quot;LT&quot;
+)
+SELECT
+  &quot;LT&quot; AS &quot;LT&quot;
+FROM step_lt__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_lt__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(1 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      OR arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(0 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      WHEN (
+        (
+          CAST(1 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(NULL AS Nullable(Int64))
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(0 AS Nullable(Int64))
+        ) IS NULL
+      )
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(1 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) &lt; arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(0 AS Nullable(Int64))]
+        ),
+        1
+      )
+    END AS Nullable(Bool)) AS &quot;LT&quot;
+)
+SELECT
+  &quot;LT&quot; AS &quot;LT&quot;
+FROM step_lt__w0
+SETTINGS enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_lt__w0 as (
+  select
+    case
+      when named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) &lt; named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(0 as bigint))
+    end as &quot;lt&quot;
+)
+select
+  &quot;lt&quot; as &quot;lt&quot;
+from step_lt__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_null_between_probe_vs_bound"><h2>help_null_between_probe_vs_bound</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#003.help_null_between_probe_vs_bound</code>; tags: null_handling, null_comparison, between</p>
+<h3>FeatureQL</h3><pre>RETURN
+    btw_bound := ROW(9::BIGINT, 9::BIGINT)
+    BETWEEN ROW(0::BIGINT, NULL::BIGINT)
+    AND ROW(2::BIGINT, 2::BIGINT),
+    btw_probe := ROW(9::BIGINT, NULL::BIGINT)
+    BETWEEN ROW(0::BIGINT, 0::BIGINT)
+    AND ROW(2::BIGINT, 2::BIGINT)
+;</pre>
+<h3>Expected result</h3><table><tr><th>BTW_BOUND <span class=muted>BOOLEAN</span></th><th>BTW_PROBE <span class=muted>BOOLEAN</span></th></tr><tr><td>FALSE</td><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_btw_bound__w0 AS (
+  SELECT
+    CASE
+      WHEN {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(9 AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(0 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(9 AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(9 AS BIGINT)} &gt;= {&#x27;field_1&#x27;: CAST(0 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)}
+    END
+    AND CASE
+      WHEN {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(9 AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(2 AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(9 AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(2 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(9 AS BIGINT)} &lt;= {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(2 AS BIGINT)}
+    END AS &quot;BTW_BOUND&quot;,
+    CASE
+      WHEN {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(0 AS BIGINT), &#x27;field_2&#x27;: CAST(0 AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS BIGINT)
+        ) IS NULL OR (
+          CAST(0 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} &gt;= {&#x27;field_1&#x27;: CAST(0 AS BIGINT), &#x27;field_2&#x27;: CAST(0 AS BIGINT)}
+    END
+    AND CASE
+      WHEN {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(2 AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(2 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(9 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} &lt;= {&#x27;field_1&#x27;: CAST(2 AS BIGINT), &#x27;field_2&#x27;: CAST(2 AS BIGINT)}
+    END AS &quot;BTW_PROBE&quot;
+)
+SELECT
+  &quot;BTW_BOUND&quot; AS &quot;BTW_BOUND&quot;,
+  &quot;BTW_PROBE&quot; AS &quot;BTW_PROBE&quot;
+FROM step_btw_bound__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_btw_bound__w0 AS (
+  SELECT
+    CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(9 AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(0 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(9 AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(9 AS BIGINT)) &gt;= JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(0 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT))
+    END
+    AND CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(9 AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(2 AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(9 AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(2 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(9 AS BIGINT)) &lt;= JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(2 AS BIGINT))
+    END AS &quot;BTW_BOUND&quot;,
+    CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(0 AS BIGINT), &#x27;field_2&#x27;, CAST(0 AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS BIGINT)
+        ) IS NULL OR (
+          CAST(0 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) &gt;= JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(0 AS BIGINT), &#x27;field_2&#x27;, CAST(0 AS BIGINT))
+    END
+    AND CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(2 AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(9 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS BIGINT)
+        ) IS NULL OR (
+          CAST(2 AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(9 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) &lt;= JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(2 AS BIGINT), &#x27;field_2&#x27;, CAST(2 AS BIGINT))
+    END AS &quot;BTW_PROBE&quot;
+)
+SELECT
+  &quot;BTW_BOUND&quot; AS &quot;BTW_BOUND&quot;,
+  &quot;BTW_PROBE&quot; AS &quot;BTW_PROBE&quot;
+FROM step_btw_bound__w0</pre>
+<p>Trino:</p><pre>WITH step_unnamed_feature_2bea9r__w0 AS (
+  SELECT
+    CAST(ROW(CAST(9 AS BIGINT), CAST(9 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) AS &quot;UNNAMED_FEATURE_2BEA9R&quot;,
+    CAST(ROW(CAST(9 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) AS &quot;UNNAMED_FEATURE_2KNEDJ&quot;
+), step_btw_bound__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot; IS NULL
+      OR CAST(ROW(CAST(0 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 IS NULL OR CAST(NULL AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &lt; CAST(NULL AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &gt; CAST(NULL AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 IS NULL OR CAST(NULL AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &lt; CAST(NULL AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &gt; CAST(NULL AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END &gt;= 0
+    AND CASE
+      WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot; IS NULL
+      OR CAST(ROW(CAST(2 AS BIGINT), CAST(2 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 IS NULL OR CAST(2 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &lt; CAST(2 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &gt; CAST(2 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 IS NULL OR CAST(2 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &lt; CAST(2 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2BEA9R&quot;.field_2 &gt; CAST(2 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END &lt;= 0 AS &quot;BTW_BOUND&quot;,
+    CASE
+      WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot; IS NULL
+      OR CAST(ROW(CAST(0 AS BIGINT), CAST(0 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 IS NULL OR CAST(0 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &lt; CAST(0 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &gt; CAST(0 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(0 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(0 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(0 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 IS NULL OR CAST(0 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &lt; CAST(0 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &gt; CAST(0 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END &gt;= 0
+    AND CASE
+      WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot; IS NULL
+      OR CAST(ROW(CAST(2 AS BIGINT), CAST(2 AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 IS NULL OR CAST(2 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &lt; CAST(2 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &gt; CAST(2 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 IS NULL OR CAST(2 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &lt; CAST(2 AS BIGINT)
+            THEN -1
+            WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_1 &gt; CAST(2 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 IS NULL OR CAST(2 AS BIGINT) IS NULL
+          THEN NULL
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &lt; CAST(2 AS BIGINT)
+          THEN -1
+          WHEN &quot;UNNAMED_FEATURE_2KNEDJ&quot;.field_2 &gt; CAST(2 AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END &lt;= 0 AS &quot;BTW_PROBE&quot;
+  FROM step_unnamed_feature_2bea9r__w0
+)
+SELECT
+  &quot;BTW_BOUND&quot; AS &quot;BTW_BOUND&quot;,
+  &quot;BTW_PROBE&quot; AS &quot;BTW_PROBE&quot;
+FROM step_btw_bound__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_btw_bound__w0 AS (
+  SELECT
+    CAST(CASE
+      WHEN arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(9 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      OR arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(0 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      WHEN (
+        (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(NULL AS Nullable(Int64))
+        ) IS NULL
+      )
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(9 AS Nullable(Int64))]
+        ),
+        1
+      ) &gt;= arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(0 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      )
+    END
+    AND CASE
+      WHEN arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(9 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      OR arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(2 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      WHEN (
+        (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(2 AS Nullable(Int64))
+        ) IS NULL
+      )
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(9 AS Nullable(Int64))]
+        ),
+        1
+      ) &lt;= arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(2 AS Nullable(Int64))]
+        ),
+        1
+      )
+    END AS Nullable(Bool)) AS &quot;BTW_BOUND&quot;,
+    CAST(CASE
+      WHEN arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      OR arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(0 AS Nullable(Int64))],
+          [CAST(0 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      WHEN (
+        (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(NULL AS Nullable(Int64))
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(0 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(0 AS Nullable(Int64))
+        ) IS NULL
+      )
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) &gt;= arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(0 AS Nullable(Int64))],
+          [CAST(0 AS Nullable(Int64))]
+        ),
+        1
+      )
+    END
+    AND CASE
+      WHEN arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      OR arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(2 AS Nullable(Int64))]
+        ),
+        1
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      WHEN (
+        (
+          CAST(9 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(NULL AS Nullable(Int64))
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(2 AS Nullable(Int64))
+        ) IS NULL
+        OR (
+          CAST(2 AS Nullable(Int64))
+        ) IS NULL
+      )
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(9 AS Nullable(Int64))],
+          [CAST(NULL AS Nullable(Int64))]
+        ),
+        1
+      ) &lt;= arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;field_1&quot;, _fm_tuple_1 AS &quot;field_2&quot;),
+          [CAST(2 AS Nullable(Int64))],
+          [CAST(2 AS Nullable(Int64))]
+        ),
+        1
+      )
+    END AS Nullable(Bool)) AS &quot;BTW_PROBE&quot;
+)
+SELECT
+  &quot;BTW_BOUND&quot; AS &quot;BTW_BOUND&quot;,
+  &quot;BTW_PROBE&quot; AS &quot;BTW_PROBE&quot;
+FROM step_btw_bound__w0
+SETTINGS enable_named_columns_in_function_tuple = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_btw_bound__w0 as (
+  select
+    case
+      when named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)) &gt;= named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(null as bigint))
+    end
+    and case
+      when named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(9 as bigint)) &lt;= named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint))
+    end as &quot;btw_bound&quot;,
+    case
+      when named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(0 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) &gt;= named_struct(&#x27;field_1&#x27;, cast(0 as bigint), &#x27;field_2&#x27;, cast(0 as bigint))
+    end
+    and case
+      when named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(9 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) &lt;= named_struct(&#x27;field_1&#x27;, cast(2 as bigint), &#x27;field_2&#x27;, cast(2 as bigint))
+    end as &quot;btw_probe&quot;
+)
+select
+  &quot;btw_bound&quot; as &quot;btw_bound&quot;,
+  &quot;btw_probe&quot; as &quot;btw_probe&quot;
+from step_btw_bound__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_null_in_three_valued"><h2>help_null_in_three_valued</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#004.help_null_in_three_valued</code>; tags: null_handling, null_comparison, three_valued_logic</p>
+<h3>FeatureQL</h3><pre>RETURN
+    in_row := ROW(1::BIGINT, NULL::BIGINT) IN (ROW(1::BIGINT, NULL::BIGINT)),
+    in_list := 2::BIGINT IN (1::BIGINT, NULL::BIGINT, 3::BIGINT)
+;</pre>
+<h3>Expected result</h3><table><tr><th>IN_ROW <span class=muted>BOOLEAN</span></th><th>IN_LIST <span class=muted>BOOLEAN</span></th></tr><tr><td>NULL</td><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_in_list__w0 AS (
+  SELECT
+    CAST(2 AS BIGINT) IN (CAST(1 AS BIGINT), CAST(NULL AS BIGINT), CAST(3 AS BIGINT)) AS &quot;IN_LIST&quot;,
+    CASE
+      WHEN {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      OR {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)} = {&#x27;field_1&#x27;: CAST(1 AS BIGINT), &#x27;field_2&#x27;: CAST(NULL AS BIGINT)}
+    END AS &quot;IN_ROW&quot;
+)
+SELECT
+  &quot;IN_ROW&quot; AS &quot;IN_ROW&quot;,
+  &quot;IN_LIST&quot; AS &quot;IN_LIST&quot;
+FROM step_in_list__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_in_list__w0 AS (
+  SELECT
+    CAST(2 AS BIGINT) IN (CAST(1 AS BIGINT), CAST(NULL AS BIGINT), CAST(3 AS BIGINT)) AS &quot;IN_LIST&quot;,
+    CASE
+      WHEN JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      OR JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) IS NULL
+      THEN CAST(NULL AS BOOLEAN)
+      WHEN (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      OR (
+        (
+          CAST(1 AS BIGINT)
+        ) IS NULL OR (
+          CAST(NULL AS BIGINT)
+        ) IS NULL
+      )
+      THEN CAST(NULL AS BOOLEAN)
+      ELSE JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT)) = JSONB_BUILD_OBJECT(&#x27;field_1&#x27;, CAST(1 AS BIGINT), &#x27;field_2&#x27;, CAST(NULL AS BIGINT))
+    END AS &quot;IN_ROW&quot;
+)
+SELECT
+  &quot;IN_ROW&quot; AS &quot;IN_ROW&quot;,
+  &quot;IN_LIST&quot; AS &quot;IN_LIST&quot;
+FROM step_in_list__w0</pre>
+<p>Trino:</p><pre>WITH step_in_list__w0 AS (
+  SELECT
+    CAST(2 AS BIGINT) IN (CAST(1 AS BIGINT), CAST(NULL AS BIGINT), CAST(3 AS BIGINT)) AS &quot;IN_LIST&quot;,
+    CASE
+      WHEN CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      OR CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(field_1 BIGINT, field_2 BIGINT)) IS NULL
+      THEN NULL
+      ELSE CASE
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN CAST(NULL AS BIGINT) IS NULL OR CAST(NULL AS BIGINT) IS NULL
+          THEN NULL
+          WHEN CAST(NULL AS BIGINT) &lt; CAST(NULL AS BIGINT)
+          THEN -1
+          WHEN CAST(NULL AS BIGINT) &gt; CAST(NULL AS BIGINT)
+          THEN 1
+          ELSE 0
+        END IS NULL
+        THEN NULL
+        WHEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END &lt;&gt; 0
+        THEN CASE
+          WHEN 0 IS NULL
+          THEN NULL
+          WHEN CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END IS NULL
+          THEN NULL
+          WHEN 0 &lt;&gt; 0
+          THEN 0
+          ELSE CASE
+            WHEN CAST(1 AS BIGINT) IS NULL OR CAST(1 AS BIGINT) IS NULL
+            THEN NULL
+            WHEN CAST(1 AS BIGINT) &lt; CAST(1 AS BIGINT)
+            THEN -1
+            WHEN CAST(1 AS BIGINT) &gt; CAST(1 AS BIGINT)
+            THEN 1
+            ELSE 0
+          END
+        END
+        ELSE CASE
+          WHEN CAST(NULL AS BIGINT) IS NULL OR CAST(NULL AS BIGINT) IS NULL
+          THEN NULL
+          WHEN CAST(NULL AS BIGINT) &lt; CAST(NULL AS BIGINT)
+          THEN -1
+          WHEN CAST(NULL AS BIGINT) &gt; CAST(NULL AS BIGINT)
+          THEN 1
+          ELSE 0
+        END
+      END
+    END = 0 AS &quot;IN_ROW&quot;
+)
+SELECT
+  &quot;IN_ROW&quot; AS &quot;IN_ROW&quot;,
+  &quot;IN_LIST&quot; AS &quot;IN_LIST&quot;
+FROM step_in_list__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_in_list__w0 AS (
+  SELECT
+    CAST((
+      CAST(2 AS Nullable(Int64)) = CAST(1 AS Nullable(Int64))
+      OR CAST(2 AS Nullable(Int64)) = CAST(NULL AS Nullable(Int64))
+    )
+    OR CAST(2 AS Nullable(Int64)) = CAST(3 AS Nullable(Int64)) AS Nullable(Bool)) AS &quot;IN_LIST&quot;,
+    CAST(CASE
+      WHEN (
+        CAST(1 AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(1 AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(NULL AS Nullable(Int64))
+      ) IS NULL
+      OR (
+        CAST(NULL AS Nullable(Int64))
+      ) IS NULL
+      THEN CAST(NULL AS Nullable(Bool))
+      ELSE (
+        CAST(1 AS Nullable(Int64))
+      ) = (
+        CAST(1 AS Nullable(Int64))
+      )
+      AND (
+        CAST(NULL AS Nullable(Int64))
+      ) = (
+        CAST(NULL AS Nullable(Int64))
+      )
+    END AS Nullable(Bool)) AS &quot;IN_ROW&quot;
+)
+SELECT
+  &quot;IN_ROW&quot; AS &quot;IN_ROW&quot;,
+  &quot;IN_LIST&quot; AS &quot;IN_LIST&quot;
+FROM step_in_list__w0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_in_list__w0 as (
+  select
+    cast(2 as bigint) in (cast(1 as bigint), cast(null as bigint), cast(3 as bigint)) as &quot;in_list&quot;,
+    case
+      when named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      or named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) is null
+      then cast(null as boolean)
+      when (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      or (
+        extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_1&#x27;, &#x27;_&#x27;)
+        ) is null
+        or extract_field(
+          named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)),
+          named_struct(&#x27;field_2&#x27;, &#x27;_&#x27;)
+        ) is null
+      )
+      then cast(null as boolean)
+      else named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint)) = named_struct(&#x27;field_1&#x27;, cast(1 as bigint), &#x27;field_2&#x27;, cast(null as bigint))
+    end as &quot;in_row&quot;
+)
+select
+  &quot;in_row&quot; as &quot;in_row&quot;,
+  &quot;in_list&quot; as &quot;in_list&quot;
+from step_in_list__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_null_group_by_merges"><h2>help_null_group_by_merges</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#005.help_null_group_by_merges</code>; tags: null_handling, structural_keys_null, displays_as_null</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    aor := ARRAY(
+        ROW(NULL::BIGINT AS k, 10::BIGINT AS v),
+        ROW(NULL::BIGINT AS k, 20::BIGINT AS v),
+        ROW(1::BIGINT AS k, 3::BIGINT AS v)
+    ),
+    grouped := aor.TRANSFORM(
+        RETURN
+            k,
+            cnt := COUNT() GROUP BY (k),
+            sv := SUM(v) GROUP BY (k)
+        ORDER BY k NULLS FIRST
+    )
+RETURN
+    ngrp := ARRAY_COUNT(grouped),
+    s1 := grouped[sv][1],
+    s2 := grouped[sv][2]
+;</pre>
+<h3>Expected result</h3><table><tr><th>NGRP <span class=muted>BIGINT</span></th><th>S1 <span class=muted>BIGINT</span></th><th>S2 <span class=muted>BIGINT</span></th></tr><tr><td>2</td><td>30</td><td>3</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_aor__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;k&#x27;: CAST(NULL AS BIGINT), &#x27;v&#x27;: CAST(10 AS BIGINT)},
+      {&#x27;k&#x27;: CAST(NULL AS BIGINT), &#x27;v&#x27;: CAST(20 AS BIGINT)},
+      {&#x27;k&#x27;: CAST(1 AS BIGINT), &#x27;v&#x27;: CAST(3 AS BIGINT)}
+    ) AS &quot;AOR&quot;
+), CTE_1__w0 AS (
+  SELECT
+    CASE
+      WHEN &quot;AOR&quot; IS NULL
+      THEN NULL
+      ELSE LIST_TRANSFORM(
+        LIST_SORT(
+          LIST_TRANSFORM(
+            LIST_TRANSFORM(
+              LIST_DISTINCT(&quot;_fm_r0&quot;),
+              LAMBDA _fm_g : {&#x27;k&#x27;: _fm_g.k0, &#x27;cnt&#x27;: CAST(CAST(LEN(
+                LIST_FILTER(&quot;AOR&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;k&quot; AS BIGINT) IS NOT DISTINCT FROM _fm_g.k0)
+              ) AS BIGINT) AS BIGINT), &#x27;sv&#x27;: CAST(COALESCE(
+                TRY_CAST(LIST_SUM(
+                  LIST_TRANSFORM(
+                    LIST_FILTER(&quot;AOR&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;k&quot; AS BIGINT) IS NOT DISTINCT FROM _fm_g.k0),
+                    LAMBDA _fm_t : CAST(_fm_t.&quot;v&quot; AS BIGINT)
+                  )
+                ) AS BIGINT),
+                CASE
+                  WHEN (LIST_SUM(
+                    LIST_TRANSFORM(
+                      LIST_FILTER(&quot;AOR&quot;, LAMBDA _fm_t : CAST(_fm_t.&quot;k&quot; AS BIGINT) IS NOT DISTINCT FROM _fm_g.k0),
+                      LAMBDA _fm_t : CAST(_fm_t.&quot;v&quot; AS BIGINT)
+                    )
+                  ) IS NOT NULL)
+                  THEN ERROR(
+                    &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature SV. Please check your data or adapt the definition.&#x27;
+                  )
+                END
+              ) AS BIGINT)}
+            ),
+            LAMBDA _fm_v, _fm_i : {&#x27;s0&#x27;: (_fm_v.&quot;k&quot; IS NOT NULL), &#x27;s1&#x27;: _fm_v.&quot;k&quot;, &#x27;v&#x27;: _fm_v}
+          ),
+          &#x27;ASC&#x27;
+        ),
+        LAMBDA _fm_v : _fm_v.v
+      )
+    END AS &quot;GROUPED&quot;
+  FROM (
+    SELECT
+      *,
+      LIST_TRANSFORM(&quot;AOR&quot;, LAMBDA _fm_t : {&#x27;k0&#x27;: CAST(_fm_t.&quot;k&quot; AS BIGINT)}) AS &quot;_fm_r0&quot;
+    FROM step_aor__w0
+  ) AS s
+), step_ngrp__w0 AS (
+  SELECT
+    LENGTH(&quot;GROUPED&quot;) AS &quot;NGRP&quot;,
+    LIST_ELEMENT(
+      CAST(LIST_TRANSFORM(&quot;GROUPED&quot;, LAMBDA _fm_x : _fm_x.&quot;sv&quot;) AS BIGINT[]),
+      CAST(1 AS BIGINT)
+    ) AS &quot;S1&quot;,
+    LIST_ELEMENT(
+      CAST(LIST_TRANSFORM(&quot;GROUPED&quot;, LAMBDA _fm_x : _fm_x.&quot;sv&quot;) AS BIGINT[]),
+      CAST(2 AS BIGINT)
+    ) AS &quot;S2&quot;
+  FROM CTE_1__w0
+)
+SELECT
+  &quot;NGRP&quot; AS &quot;NGRP&quot;,
+  &quot;S1&quot; AS &quot;S1&quot;,
+  &quot;S2&quot; AS &quot;S2&quot;
+FROM step_ngrp__w0</pre>
+<p>PostgreSQL:</p><pre>WITH step_aor__w0 AS (
+  SELECT
+    CAST(ARRAY[
+      JSONB_BUILD_OBJECT(&#x27;k&#x27;, CAST(NULL AS BIGINT), &#x27;v&#x27;, CAST(10 AS BIGINT)),
+      JSONB_BUILD_OBJECT(&#x27;k&#x27;, CAST(NULL AS BIGINT), &#x27;v&#x27;, CAST(20 AS BIGINT)),
+      JSONB_BUILD_OBJECT(&#x27;k&#x27;, CAST(1 AS BIGINT), &#x27;v&#x27;, CAST(3 AS BIGINT))
+    ] AS JSONB[]) AS &quot;AOR&quot;
+), CTE_SOURCE_GROUPED__w0 AS (
+  SELECT
+    t.st -&gt;&gt; &#x27;k&#x27; AS &quot;k&quot;,
+    t.st -&gt;&gt; &#x27;v&#x27; AS &quot;v&quot;,
+    t.ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      MIN(&quot;AOR&quot;) AS &quot;AOR&quot;
+    FROM step_aor__w0
+  ) AS _source_keys
+  JOIN UNNEST(COALESCE(_source_keys.&quot;AOR&quot;, CAST(ARRAY[] AS JSONB[]))) WITH ORDINALITY AS t(st, ordinality)
+    ON TRUE
+), keys_source_import__w1 AS NOT MATERIALIZED (
+  SELECT
+    t2.&quot;K&quot; AS &quot;K&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;k&quot; AS &quot;K&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_GROUPED__w0
+  ) AS t2
+), step_k__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;K&quot; AS BIGINT) AS &quot;K&quot;,
+    CAST(&quot;V&quot; AS BIGINT) AS &quot;V&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    CAST(COUNT(*) AS BIGINT) AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    CASE
+      WHEN NOT (
+        SUM(&quot;V&quot;) &gt;= -9223372036854775808 AND SUM(&quot;V&quot;) &lt;= 9223372036854775807
+      )
+      THEN CAST(CAST(CAST(NULLIF(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature SV. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS BIGINT)
+      ELSE CAST(CASE
+        WHEN NOT (
+          SUM(&quot;V&quot;) &gt;= -9223372036854775808 AND SUM(&quot;V&quot;) &lt;= 9223372036854775807
+        )
+        THEN NULL
+        ELSE SUM(&quot;V&quot;)
+      END AS BIGINT)
+    END AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    CAST(MIN(&quot;XORD&quot;) AS BIGINT) AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM step_k__w1
+  GROUP BY
+    &quot;K&quot;
+), CTE_2__w1 AS NOT MATERIALIZED (
+  SELECT
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w1
+), step_cnt__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS BIGINT) AS &quot;CNT&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS BIGINT) AS &quot;SV&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    &quot;CNT&quot; AS &quot;CNT&quot;,
+    &quot;SV&quot; AS &quot;SV&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_cnt__w1
+  ORDER BY
+    &quot;K&quot; ASC NULLS FIRST
+), CTE_1_packing__w0 AS (
+  SELECT
+    ARRAY_AGG(
+      JSONB_BUILD_OBJECT(&#x27;k&#x27;, &quot;K&quot;, &#x27;cnt&#x27;, &quot;CNT&quot;, &#x27;sv&#x27;, &quot;SV&quot;) ORDER BY &quot;K&quot; ASC NULLS FIRST, &quot;XORD_FIRST&quot; ASC
+    ) AS &quot;GROUPED&quot;
+  FROM CTE_1_transformation__w0
+), step_ngrp__w0 AS MATERIALIZED (
+  SELECT
+    CAST(CARDINALITY((
+      CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+    )) AS BIGINT) AS &quot;NGRP&quot;,
+    (
+      CAST(CASE
+        WHEN (
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+        ) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;sv&#x27;
+        FROM UNNEST((
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+        )) WITH ORDINALITY AS _t4(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS BIGINT[])
+    )[CASE
+      WHEN (
+        CASE
+          WHEN CAST(1 AS BIGINT) &gt; 0
+          THEN CAST(1 AS BIGINT)
+          ELSE CARDINALITY(
+            CAST(CASE
+              WHEN (
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              ) IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;sv&#x27;
+              FROM UNNEST((
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              )) WITH ORDINALITY AS _t0(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS BIGINT[])
+          ) + CAST(1 AS BIGINT) + 1
+        END
+      ) &lt; 0
+      THEN (
+        CARDINALITY(
+          CAST(CASE
+            WHEN (
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            ) IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;sv&#x27;
+            FROM UNNEST((
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            )) WITH ORDINALITY AS _t1(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END AS BIGINT[])
+        )
+      ) + (
+        CASE
+          WHEN CAST(1 AS BIGINT) &gt; 0
+          THEN CAST(1 AS BIGINT)
+          ELSE CARDINALITY(
+            CAST(CASE
+              WHEN (
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              ) IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;sv&#x27;
+              FROM UNNEST((
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              )) WITH ORDINALITY AS _t2(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS BIGINT[])
+          ) + CAST(1 AS BIGINT) + 1
+        END
+      ) + 1
+      ELSE CASE
+        WHEN CAST(1 AS BIGINT) &gt; 0
+        THEN CAST(1 AS BIGINT)
+        ELSE CARDINALITY(
+          CAST(CASE
+            WHEN (
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            ) IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;sv&#x27;
+            FROM UNNEST((
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            )) WITH ORDINALITY AS _t3(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END AS BIGINT[])
+        ) + CAST(1 AS BIGINT) + 1
+      END
+    END] AS &quot;S1&quot;,
+    (
+      CAST(CASE
+        WHEN (
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+        ) IS NULL
+        THEN NULL
+        ELSE ARRAY(SELECT
+          _fm_x -&gt;&gt; &#x27;sv&#x27;
+        FROM UNNEST((
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+        )) WITH ORDINALITY AS _t9(_fm_x, _fm_o)
+        ORDER BY
+          _fm_o)
+      END AS BIGINT[])
+    )[CASE
+      WHEN (
+        CASE
+          WHEN CAST(2 AS BIGINT) &gt; 0
+          THEN CAST(2 AS BIGINT)
+          ELSE CARDINALITY(
+            CAST(CASE
+              WHEN (
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              ) IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;sv&#x27;
+              FROM UNNEST((
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              )) WITH ORDINALITY AS _t5(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS BIGINT[])
+          ) + CAST(2 AS BIGINT) + 1
+        END
+      ) &lt; 0
+      THEN (
+        CARDINALITY(
+          CAST(CASE
+            WHEN (
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            ) IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;sv&#x27;
+            FROM UNNEST((
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            )) WITH ORDINALITY AS _t6(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END AS BIGINT[])
+        )
+      ) + (
+        CASE
+          WHEN CAST(2 AS BIGINT) &gt; 0
+          THEN CAST(2 AS BIGINT)
+          ELSE CARDINALITY(
+            CAST(CASE
+              WHEN (
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              ) IS NULL
+              THEN NULL
+              ELSE ARRAY(SELECT
+                _fm_x -&gt;&gt; &#x27;sv&#x27;
+              FROM UNNEST((
+                CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+              )) WITH ORDINALITY AS _t7(_fm_x, _fm_o)
+              ORDER BY
+                _fm_o)
+            END AS BIGINT[])
+          ) + CAST(2 AS BIGINT) + 1
+        END
+      ) + 1
+      ELSE CASE
+        WHEN CAST(2 AS BIGINT) &gt; 0
+        THEN CAST(2 AS BIGINT)
+        ELSE CARDINALITY(
+          CAST(CASE
+            WHEN (
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            ) IS NULL
+            THEN NULL
+            ELSE ARRAY(SELECT
+              _fm_x -&gt;&gt; &#x27;sv&#x27;
+            FROM UNNEST((
+              CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, &#x27;{}&#x27;) END
+            )) WITH ORDINALITY AS _t8(_fm_x, _fm_o)
+            ORDER BY
+              _fm_o)
+          END AS BIGINT[])
+        ) + CAST(2 AS BIGINT) + 1
+      END
+    END] AS &quot;S2&quot;
+  FROM step_aor__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;NGRP&quot; AS &quot;NGRP&quot;,
+  &quot;S1&quot; AS &quot;S1&quot;,
+  &quot;S2&quot; AS &quot;S2&quot;
+FROM step_ngrp__w0</pre>
+<p>Trino:</p><pre>WITH step_aor__w0 AS (
+  SELECT
+    CAST(ARRAY[CAST(ROW(CAST(NULL AS BIGINT), CAST(10 AS BIGINT)) AS ROW(k BIGINT, v BIGINT)), CAST(ROW(CAST(NULL AS BIGINT), CAST(20 AS BIGINT)) AS ROW(k BIGINT, v BIGINT)), CAST(ROW(CAST(1 AS BIGINT), CAST(3 AS BIGINT)) AS ROW(k BIGINT, v BIGINT))] AS ARRAY(ROW(k BIGINT, v BIGINT))) AS &quot;AOR&quot;
+), CTE_SOURCE_GROUPED__w0 AS (
+  SELECT
+    t.k AS &quot;k&quot;,
+    t.v AS &quot;v&quot;,
+    t.xord AS &quot;xord&quot;
+  FROM (
+    SELECT
+      ARBITRARY(&quot;AOR&quot;) AS &quot;AOR&quot;
+    FROM step_aor__w0
+  ) AS _source_keys
+  JOIN UNNEST(_source_keys.&quot;AOR&quot;) WITH ORDINALITY AS t(k, v, xord)
+    ON TRUE
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;K&quot; AS &quot;K&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;k&quot; AS &quot;K&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_GROUPED__w0
+  ) AS t2
+), step_k__w1 AS (
+  SELECT
+    CAST(&quot;K&quot; AS BIGINT) AS &quot;K&quot;,
+    CAST(&quot;V&quot; AS BIGINT) AS &quot;V&quot;,
+    CAST(&quot;XORD&quot; AS BIGINT) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    CAST(ROW(
+      CAST(COUNT(*) AS BIGINT),
+      CASE
+        WHEN NOT (
+          SUM(CAST(&quot;V&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+          AND SUM(CAST(&quot;V&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+        )
+        THEN FAIL(
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature SV. Please check your data or adapt the definition.&#x27;
+        )
+        ELSE CAST(CASE
+          WHEN NOT (
+            SUM(CAST(&quot;V&quot; AS DECIMAL(38, 0))) &gt;= -9223372036854775808
+            AND SUM(CAST(&quot;V&quot; AS DECIMAL(38, 0))) &lt;= 9223372036854775807
+          )
+          THEN NULL
+          ELSE SUM(CAST(&quot;V&quot; AS DECIMAL(38, 0)))
+        END AS BIGINT)
+      END,
+      CAST(MIN(&quot;XORD&quot;) AS BIGINT)
+    ) AS ROW(
+      feature_or_field_cx3349mw BIGINT,
+      feature_or_field_2a7eje7t BIGINT,
+      feature_or_field_tydupd1e BIGINT
+    )) AS &quot;AGGREGATE_46R91EWM&quot;
+  FROM step_k__w1
+  GROUP BY
+    &quot;K&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM&quot;
+  FROM CTE_2_aggregation__w1
+), step_cnt__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_46R91EWM&quot;.&quot;feature_or_field_cx3349mw&quot; AS BIGINT) AS &quot;CNT&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM&quot;.&quot;feature_or_field_2a7eje7t&quot; AS BIGINT) AS &quot;SV&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM&quot;.&quot;feature_or_field_tydupd1e&quot; AS BIGINT) AS &quot;XORD_FIRST&quot;,
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    &quot;CNT&quot; AS &quot;CNT&quot;,
+    &quot;SV&quot; AS &quot;SV&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_cnt__w1
+  ORDER BY
+    &quot;K&quot; ASC NULLS FIRST
+), CTE_1_packing__w0 AS (
+  SELECT
+    SLICE(
+      ARRAY_AGG(
+        CAST(ROW(&quot;K&quot;, &quot;CNT&quot;, &quot;SV&quot;) AS ROW(k BIGINT, cnt BIGINT, sv BIGINT)) ORDER BY &quot;K&quot; ASC NULLS FIRST, &quot;XORD_FIRST&quot; ASC
+      ),
+      1,
+      9999999
+    ) AS &quot;GROUPED&quot;
+  FROM CTE_1_transformation__w0
+), step_ngrp__w0 AS (
+  SELECT
+    CARDINALITY(
+      (
+        CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, ARRAY[]) END
+      )
+    ) AS &quot;NGRP&quot;,
+    ELEMENT_AT(
+      CAST(TRANSFORM(
+        (
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, ARRAY[]) END
+        ),
+        _fm_x -&gt; _fm_x.sv
+      ) AS ARRAY(BIGINT)),
+      CAST(1 AS BIGINT)
+    ) AS &quot;S1&quot;,
+    ELEMENT_AT(
+      CAST(TRANSFORM(
+        (
+          CASE WHEN s.&quot;AOR&quot; IS NULL THEN NULL ELSE COALESCE(p.&quot;GROUPED&quot;, ARRAY[]) END
+        ),
+        _fm_x -&gt; _fm_x.sv
+      ) AS ARRAY(BIGINT)),
+      CAST(2 AS BIGINT)
+    ) AS &quot;S2&quot;
+  FROM step_aor__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON TRUE
+)
+SELECT
+  &quot;NGRP&quot; AS &quot;NGRP&quot;,
+  &quot;S1&quot; AS &quot;S1&quot;,
+  &quot;S2&quot; AS &quot;S2&quot;
+FROM step_ngrp__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_aor__w0 AS (
+  SELECT
+    CAST(CAST([
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;k&quot;, _fm_tuple_1 AS &quot;v&quot;),
+          [CAST(NULL AS Nullable(Int64))],
+          [CAST(10 AS Nullable(Int64))]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;k&quot;, _fm_tuple_1 AS &quot;v&quot;),
+          [CAST(NULL AS Nullable(Int64))],
+          [CAST(20 AS Nullable(Int64))]
+        ),
+        1
+      ),
+      arrayElement(
+        arrayMap(
+          (_fm_tuple_0, _fm_tuple_1) -&gt; tuple(_fm_tuple_0 AS &quot;k&quot;, _fm_tuple_1 AS &quot;v&quot;),
+          [CAST(1 AS Nullable(Int64))],
+          [CAST(3 AS Nullable(Int64))]
+        ),
+        1
+      )
+    ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), v Nullable(Int64))))) AS &quot;AOR&quot;
+), CTE_SOURCE_GROUPED__w0 AS (
+  SELECT
+    st.&quot;k&quot; AS &quot;k&quot;,
+    st.&quot;v&quot; AS &quot;v&quot;,
+    ordinality AS &quot;xord&quot;
+  FROM (
+    SELECT
+      any(step_aor__w0.&quot;AOR&quot;) AS &quot;AOR&quot;
+    FROM step_aor__w0
+  ) AS _source_keys
+  ARRAY JOIN CASE
+    WHEN _source_keys.&quot;AOR&quot; IS NULL
+    THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), v Nullable(Int64)))))
+    ELSE CAST(CAST(_source_keys.&quot;AOR&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), v Nullable(Int64)))))
+  END AS st,
+    arrayEnumerate(
+      CASE
+        WHEN _source_keys.&quot;AOR&quot; IS NULL
+        THEN CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), v Nullable(Int64)))))
+        ELSE CAST(CAST(_source_keys.&quot;AOR&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), v Nullable(Int64)))))
+      END
+    ) AS ordinality
+), keys_source_import__w1 AS (
+  SELECT
+    t2.&quot;K&quot; AS &quot;K&quot;,
+    t2.&quot;V&quot; AS &quot;V&quot;,
+    t2.&quot;XORD&quot; AS &quot;XORD&quot;
+  FROM (
+    SELECT
+      &quot;k&quot; AS &quot;K&quot;,
+      &quot;v&quot; AS &quot;V&quot;,
+      &quot;xord&quot; AS &quot;XORD&quot;
+    FROM CTE_SOURCE_GROUPED__w0
+  ) AS t2
+), step_k__w1 AS (
+  SELECT
+    CAST(keys_source_import__w1.&quot;K&quot; AS Nullable(Int64)) AS &quot;K&quot;,
+    CAST(keys_source_import__w1.&quot;V&quot; AS Nullable(Int64)) AS &quot;V&quot;,
+    CAST(keys_source_import__w1.&quot;XORD&quot; AS Nullable(Int64)) AS &quot;XORD&quot;
+  FROM keys_source_import__w1
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    CAST(COUNT(*) AS Nullable(Int64)) AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    CASE
+      WHEN NOT (
+        SUM(CAST(toNullable(&quot;V&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+        AND SUM(CAST(toNullable(&quot;V&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+      )
+      THEN CASE
+        WHEN throwIf(
+          1,
+          &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature SV. Please check your data or adapt the definition.&#x27;
+        ) = 0
+        THEN defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;)
+        ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(Int64)&#x27;))
+      END
+      ELSE CASE
+        WHEN NOT (
+          SUM(CAST(toNullable(&quot;V&quot;) AS Nullable(Decimal(38, 0)))) &gt;= -9223372036854775808
+          AND SUM(CAST(toNullable(&quot;V&quot;) AS Nullable(Decimal(38, 0)))) &lt;= 9223372036854775807
+        )
+        THEN CAST(NULL AS Nullable(Int64))
+        ELSE CAST(SUM(CAST(toNullable(&quot;V&quot;) AS Nullable(Decimal(38, 0)))) AS Nullable(Int64))
+      END
+    END AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    CAST(MIN(toNullable(&quot;XORD&quot;)) AS Nullable(Int64)) AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM step_k__w1
+  GROUP BY
+    &quot;K&quot;
+), CTE_2__w1 AS (
+  SELECT
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM CTE_2_aggregation__w1
+), step_cnt__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS Nullable(Int64)) AS &quot;CNT&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS Nullable(Int64)) AS &quot;SV&quot;,
+    CAST(&quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS Nullable(Int64)) AS &quot;XORD_FIRST&quot;,
+    &quot;K&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_cx3349mw&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_2a7eje7t&quot;,
+    &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot; AS &quot;AGGREGATE_46R91EWM__feature_or_field_tydupd1e&quot;
+  FROM CTE_2__w1
+), CTE_1_transformation__w0 AS (
+  SELECT
+    &quot;K&quot; AS &quot;K&quot;,
+    &quot;CNT&quot; AS &quot;CNT&quot;,
+    &quot;SV&quot; AS &quot;SV&quot;,
+    &quot;XORD_FIRST&quot; AS &quot;XORD_FIRST&quot;
+  FROM step_cnt__w1
+  ORDER BY
+    &quot;K&quot; ASC NULLS FIRST
+), CTE_1_packing__w0 AS (
+  SELECT
+    arrayMap(
+      _fm_p -&gt; tupleElement(_fm_p, 1),
+      arraySort(
+        _fm_p -&gt; tuple(
+          tupleElement(_fm_p, 2),
+          tupleElement(_fm_p, 3),
+          tupleElement(_fm_p, 4),
+          tupleElement(_fm_p, 5)
+        ),
+        groupArray(
+          tuple(
+            tuple(&quot;K&quot; AS &quot;k&quot;, &quot;CNT&quot; AS &quot;cnt&quot;, &quot;SV&quot; AS &quot;sv&quot;),
+            if(isNull(&quot;K&quot;), 0, 1),
+            &quot;K&quot;,
+            isNull(&quot;XORD_FIRST&quot;),
+            &quot;XORD_FIRST&quot;
+          )
+        )
+      )
+    ) AS &quot;GROUPED&quot;
+  FROM CTE_1_transformation__w0
+), step_ngrp__w0 AS (
+  SELECT
+    CASE
+      WHEN s.&quot;AOR&quot; IS NULL
+      THEN NULL
+      ELSE LENGTH(
+        COALESCE(
+          CAST(CAST(p.&quot;GROUPED&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64))))),
+          CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64)))))
+        )
+      )
+    END AS &quot;NGRP&quot;,
+    CASE
+      WHEN s.&quot;AOR&quot; IS NULL
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(arrayMap(
+          _fm_x -&gt; _fm_x.sv,
+          COALESCE(
+            CAST(CAST(p.&quot;GROUPED&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64))))),
+            CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64)))))
+          )
+        ) AS Array(Nullable(Int64))),
+        CAST(1 AS Nullable(Int64))
+      )
+    END AS &quot;S1&quot;,
+    CASE
+      WHEN s.&quot;AOR&quot; IS NULL
+      THEN NULL
+      ELSE arrayElementOrNull(
+        CAST(arrayMap(
+          _fm_x -&gt; _fm_x.sv,
+          COALESCE(
+            CAST(CAST(p.&quot;GROUPED&quot; AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64))))),
+            CAST(CAST([] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(k Nullable(Int64), cnt Nullable(Int64), sv Nullable(Int64)))))
+          )
+        ) AS Array(Nullable(Int64))),
+        CAST(2 AS Nullable(Int64))
+      )
+    END AS &quot;S2&quot;
+  FROM step_aor__w0 AS s
+  LEFT JOIN CTE_1_packing__w0 AS p
+    ON ifNull(cityHash64(toString(s.&quot;AOR&quot;)), 0) * 0 = ifNull(cityHash64(toString(p.&quot;GROUPED&quot;)), 0) * 0
+    AND TRUE
+)
+SELECT
+  &quot;NGRP&quot; AS &quot;NGRP&quot;,
+  &quot;S1&quot; AS &quot;S1&quot;,
+  &quot;S2&quot; AS &quot;S2&quot;
+FROM step_ngrp__w0
+SETTINGS enable_named_columns_in_function_tuple = 1, enable_nullable_tuple_type = 1, query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_aor__w0 as (
+  select
+    make_array(
+      named_struct(&#x27;k&#x27;, cast(null as bigint), &#x27;v&#x27;, cast(10 as bigint)),
+      named_struct(&#x27;k&#x27;, cast(null as bigint), &#x27;v&#x27;, cast(20 as bigint)),
+      named_struct(&#x27;k&#x27;, cast(1 as bigint), &#x27;v&#x27;, cast(3 as bigint))
+    ) as &quot;aor&quot;
+), cte_source_grouped__w0 as (
+  select
+    &quot;st&quot;[&#x27;k&#x27;] as &quot;k&quot;,
+    &quot;st&quot;[&#x27;v&#x27;] as &quot;v&quot;,
+    row_number() over () as &quot;xord&quot;
+  from (
+    select
+      unnest(_source_keys.&quot;aor&quot;) as &quot;st&quot;
+    from (
+      select
+        first_value(&quot;aor&quot;) ignore nulls as &quot;aor&quot;
+      from step_aor__w0
+    ) as _source_keys
+  ) as _unnested
+), keys_source_import__w1 as (
+  select
+    t2.&quot;k&quot; as &quot;k&quot;,
+    t2.&quot;v&quot; as &quot;v&quot;,
+    t2.&quot;xord&quot; as &quot;xord&quot;
+  from (
+    select
+      &quot;k&quot;,
+      &quot;v&quot;,
+      &quot;xord&quot;
+    from cte_source_grouped__w0
+  ) as t2
+), step_k__w1 as (
+  select
+    cast(&quot;k&quot; as bigint) as &quot;k&quot;,
+    cast(&quot;v&quot; as bigint) as &quot;v&quot;,
+    cast(&quot;xord&quot; as bigint) as &quot;xord&quot;
+  from keys_source_import__w1
+), cte_2_aggregation__w1 as (
+  select
+    &quot;k&quot; as &quot;k&quot;,
+    cast(count(*) as bigint) as &quot;feature_or_field_cx3349mw&quot;,
+    case
+      when not (
+        sum(cast(&quot;v&quot; as decimal(38, 0))) &gt;= -9223372036854775808
+        and sum(cast(&quot;v&quot; as decimal(38, 0))) &lt;= 9223372036854775807
+      )
+      then cast(featuremesh_raise(
+        &#x27;ARITHMETIC-OVERFLOW at runtime when computing the feature SV. Please check your data or adapt the definition.&#x27;
+      ) as bigint)
+      else cast(sum(cast(&quot;v&quot; as decimal(38, 0))) as bigint)
+    end as &quot;feature_or_field_2a7eje7t&quot;,
+    cast(min(&quot;xord&quot;) as bigint) as &quot;feature_or_field_tydupd1e&quot;
+  from step_k__w1
+  group by
+    &quot;k&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;k&quot;,
+    named_struct(
+      &#x27;feature_or_field_cx3349mw&#x27;,
+      &quot;feature_or_field_cx3349mw&quot;,
+      &#x27;feature_or_field_2a7eje7t&#x27;,
+      &quot;feature_or_field_2a7eje7t&quot;,
+      &#x27;feature_or_field_tydupd1e&#x27;,
+      &quot;feature_or_field_tydupd1e&quot;
+    ) as &quot;aggregate_46r91ewm&quot;
+  from cte_2_aggregation__w1
+), cte_2__w1 as (
+  select
+    &quot;k&quot;,
+    &quot;aggregate_46r91ewm&quot;
+  from cte_2_aggregation_pack__w1
+), step_cnt__w1 as (
+  select
+    &quot;aggregate_46r91ewm&quot;[&#x27;feature_or_field_cx3349mw&#x27;] as &quot;cnt&quot;,
+    &quot;aggregate_46r91ewm&quot;[&#x27;feature_or_field_2a7eje7t&#x27;] as &quot;sv&quot;,
+    &quot;aggregate_46r91ewm&quot;[&#x27;feature_or_field_tydupd1e&#x27;] as &quot;xord_first&quot;,
+    &quot;k&quot;,
+    &quot;aggregate_46r91ewm&quot;
+  from cte_2__w1
+), cte_1_transformation__w0 as (
+  select
+    &quot;k&quot; as &quot;k&quot;,
+    &quot;cnt&quot; as &quot;cnt&quot;,
+    &quot;sv&quot; as &quot;sv&quot;,
+    &quot;xord_first&quot; as &quot;xord_first&quot;
+  from step_cnt__w1
+  order by
+    &quot;k&quot; asc nulls first
+), cte_1_packing__w0 as (
+  select
+    array_slice(
+      extract_field(
+        array_sort(
+          array_agg(
+            named_struct(&#x27;k0_0&#x27;, &quot;k&quot;, &#x27;k1_0&#x27;, &quot;xord_first&quot;, &#x27;v_0&#x27;, named_struct(&#x27;k&#x27;, &quot;k&quot;, &#x27;cnt&#x27;, &quot;cnt&quot;, &#x27;sv&#x27;, &quot;sv&quot;))
+          ),
+          &#x27;ASC&#x27;,
+          &#x27;NULLS FIRST&#x27;
+        ),
+        named_struct(&#x27;v_0&#x27;, &#x27;_&#x27;)
+      ),
+      cast(1 as int),
+      cast(9999999 as int)
+    ) as &quot;grouped&quot;
+  from cte_1_transformation__w0
+), cte_1__w0 as (
+  select
+    case
+      when s.&quot;aor&quot; is null
+      then null
+      else coalesce(
+        p.&quot;grouped&quot;,
+        array_slice(
+          make_array(
+            named_struct(&#x27;k&#x27;, cast(null as bigint), &#x27;cnt&#x27;, cast(null as bigint), &#x27;sv&#x27;, cast(null as bigint))
+          ),
+          1,
+          0
+        )
+      )
+    end as &quot;grouped&quot;
+  from step_aor__w0 as s
+  left join cte_1_packing__w0 as p
+    on true
+), step_ngrp__w0 as (
+  select
+    array_length(&quot;grouped&quot;, 1) as &quot;ngrp&quot;,
+    array_element(extract_field(&quot;grouped&quot;, named_struct(&#x27;sv&#x27;, &#x27;_&#x27;)), cast(cast(1 as bigint) as int)) as &quot;s1&quot;,
+    array_element(extract_field(&quot;grouped&quot;, named_struct(&#x27;sv&#x27;, &#x27;_&#x27;)), cast(cast(2 as bigint) as int)) as &quot;s2&quot;
+  from cte_1__w0
+)
+select
+  &quot;ngrp&quot; as &quot;ngrp&quot;,
+  &quot;s1&quot; as &quot;s1&quot;,
+  &quot;s2&quot; as &quot;s2&quot;
+from step_ngrp__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+<section class=snippet id="help_null_array_distinct_keep_vs_drop"><h2>help_null_array_distinct_keep_vs_drop</h2>
+<p class=muted>Id <code>llms/10-misc/null_handling.slt#006.help_null_array_distinct_keep_vs_drop</code>; tags: null_handling, structural_keys_null, array_distinct</p>
+<h3>FeatureQL</h3><pre>RETURN
+    ad_scalar := ARRAY_DISTINCT(ARRAY(1::BIGINT, NULL::BIGINT, 2::BIGINT)),
+    ad_row := ARRAY_DISTINCT(
+        ARRAY(
+            ROW(1::BIGINT AS a, NULL::BIGINT AS b),
+            ROW(1::BIGINT AS a, NULL::BIGINT AS b),
+            NULL::ROW&lt;a BIGINT, b BIGINT&gt;
+        )
+    )
+;</pre>
+<h3>Expected result</h3><table><tr><th>AD_SCALAR <span class=muted>ARRAY</span></th><th>AD_ROW <span class=muted>Q</span></th></tr><tr><td>[1, null, 2]</td><td>[{a: 1, b: NULL}, NULL]</td></tr><tr><td>==== postgres OR snowflake OR databricks OR bigquery</td></tr><tr><td>ERROR UE/ARRAY-DISTINCT-NOT-SUPPORTED-DIALECT</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>refused as expected</td><td>UE/ARRAY-DISTINCT-NOT-SUPPORTED-DIALECT</td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH step_unnamed_feature_211zna__w0 AS (
+  SELECT
+    LIST_VALUE(
+      {&#x27;a&#x27;: CAST(1 AS BIGINT), &#x27;b&#x27;: CAST(NULL AS BIGINT)},
+      {&#x27;a&#x27;: CAST(1 AS BIGINT), &#x27;b&#x27;: CAST(NULL AS BIGINT)},
+      CAST(NULL AS STRUCT(&quot;a&quot; BIGINT, &quot;b&quot; BIGINT))
+    ) AS &quot;UNNAMED_FEATURE_211ZNA&quot;,
+    CAST([CAST(1 AS BIGINT), CAST(NULL AS BIGINT), CAST(2 AS BIGINT)] AS BIGINT[]) AS &quot;UNNAMED_FEATURE_2WV9Z4&quot;
+), step_ad_row__w0 AS (
+  SELECT
+    COALESCE(
+      LIST_FILTER(
+        &quot;UNNAMED_FEATURE_211ZNA&quot;,
+        LAMBDA _fm_x, _fm_i : ARRAY_POSITION(&quot;UNNAMED_FEATURE_211ZNA&quot;, _fm_x) = _fm_i
+      ),
+      CAST([] AS STRUCT(&quot;a&quot; BIGINT, &quot;b&quot; BIGINT)[])
+    ) AS &quot;AD_ROW&quot;,
+    LIST_FILTER(
+      &quot;UNNAMED_FEATURE_2WV9Z4&quot;,
+      LAMBDA _fm_x, _fm_i : CASE
+        WHEN _fm_x IS NULL
+        THEN _fm_i = ARRAY_POSITION(LIST_TRANSFORM(&quot;UNNAMED_FEATURE_2WV9Z4&quot;, LAMBDA _fm_y : _fm_y IS NULL), TRUE)
+        ELSE _fm_i = ARRAY_POSITION(&quot;UNNAMED_FEATURE_2WV9Z4&quot;, _fm_x)
+      END
+    ) AS &quot;AD_SCALAR&quot;
+  FROM step_unnamed_feature_211zna__w0
+)
+SELECT
+  &quot;AD_SCALAR&quot; AS &quot;AD_SCALAR&quot;,
+  &quot;AD_ROW&quot; AS &quot;AD_ROW&quot;
+FROM step_ad_row__w0</pre>
+<p>Trino:</p><pre>WITH step_ad_row__w0 AS (
+  SELECT
+    (
+      SELECT
+        ARRAY_AGG(_fm_e ORDER BY _fm_ord)
+      FROM (
+        SELECT
+          ARBITRARY(_fm_elem) AS _fm_e,
+          MIN(_fm_ord) AS _fm_ord
+        FROM UNNEST(TRANSFORM(
+          CAST(ARRAY[CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(a BIGINT, b BIGINT)), CAST(ROW(CAST(1 AS BIGINT), CAST(NULL AS BIGINT)) AS ROW(a BIGINT, b BIGINT)), CAST(NULL AS ROW(a BIGINT, b BIGINT))] AS ARRAY(ROW(a BIGINT, b BIGINT))),
+          _fm_x -&gt; ROW(_fm_x)
+        )) WITH ORDINALITY AS _fm_u(_fm_elem, _fm_ord)
+        GROUP BY
+          _fm_elem IS NULL,
+          _fm_elem.a,
+          _fm_elem.b
+      ) AS _fm_d
+    ) AS &quot;AD_ROW&quot;,
+    ARRAY_DISTINCT(
+      CAST(ARRAY[CAST(1 AS BIGINT), CAST(NULL AS BIGINT), CAST(2 AS BIGINT)] AS ARRAY(BIGINT))
+    ) AS &quot;AD_SCALAR&quot;
+)
+SELECT
+  &quot;AD_SCALAR&quot; AS &quot;AD_SCALAR&quot;,
+  &quot;AD_ROW&quot; AS &quot;AD_ROW&quot;
+FROM step_ad_row__w0</pre>
+<p>ClickHouse:</p><pre>WITH step_ad_row__w0 AS (
+  SELECT
+    arrayFilter(
+      (_fm_x, _fm_u) -&gt; _fm_u = 1,
+      CAST(CAST([
+        CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;a&quot; Nullable(Int64), &quot;b&quot; Nullable(Int64)))),
+        CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;a&quot; Nullable(Int64), &quot;b&quot; Nullable(Int64)))),
+        CAST(NULL AS Nullable(Tuple(a Nullable(Int64), b Nullable(Int64))))
+      ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(a Nullable(Int64), b Nullable(Int64))))),
+      arrayEnumerateUniq(
+        CAST(CAST([
+          CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;a&quot; Nullable(Int64), &quot;b&quot; Nullable(Int64)))),
+          CAST(tuple(CAST(1 AS Nullable(Int64)), CAST(NULL AS Nullable(Int64))) AS Nullable(Tuple(&quot;a&quot; Nullable(Int64), &quot;b&quot; Nullable(Int64)))),
+          CAST(NULL AS Nullable(Tuple(a Nullable(Int64), b Nullable(Int64))))
+        ] AS Array(Nullable(Tuple(Nullable(Int64), Nullable(Int64))))) AS Array(Nullable(Tuple(a Nullable(Int64), b Nullable(Int64)))))
+      )
+    ) AS &quot;AD_ROW&quot;,
+    arrayFilter(
+      (_fm_x, _fm_u) -&gt; _fm_u = 1,
+      CAST([
+        CAST(1 AS Nullable(Int64)),
+        CAST(NULL AS Nullable(Int64)),
+        CAST(2 AS Nullable(Int64))
+      ] AS Array(Nullable(Int64))),
+      arrayEnumerateUniq(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(NULL AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      )
+    ) AS &quot;AD_SCALAR&quot;
+)
+SELECT
+  &quot;AD_SCALAR&quot; AS &quot;AD_SCALAR&quot;,
+  &quot;AD_ROW&quot; AS &quot;AD_ROW&quot;
+FROM step_ad_row__w0
+SETTINGS enable_nullable_tuple_type = 1</pre>
+<p>Serving:</p><pre>/* start_of_query reference: default */
+
+with step_ad_row__w0 as (
+  select
+    array_distinct(
+      make_array(
+        named_struct(&#x27;a&#x27;, cast(1 as bigint), &#x27;b&#x27;, cast(null as bigint)),
+        named_struct(&#x27;a&#x27;, cast(1 as bigint), &#x27;b&#x27;, cast(null as bigint)),
+        case
+          when false
+          then named_struct(&#x27;a&#x27;, cast(null as bigint), &#x27;b&#x27;, cast(null as bigint))
+          else null
+        end
+      )
+    ) as &quot;ad_row&quot;,
+    array_distinct(make_array(cast(1 as bigint), cast(null as bigint), cast(2 as bigint))) as &quot;ad_scalar&quot;
+)
+select
+  &quot;ad_scalar&quot; as &quot;ad_scalar&quot;,
+  &quot;ad_row&quot; as &quot;ad_row&quot;
+from step_ad_row__w0
+
+/* end_of_query reference: default */</pre>
+</section>
+</body>
+</html>
