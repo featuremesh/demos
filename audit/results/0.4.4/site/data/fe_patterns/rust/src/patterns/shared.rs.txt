@@ -1,0 +1,52 @@
+//! Helpers used by more than one pattern.
+
+use crate::prelude::*;
+
+pub(crate) async fn baseline(r: &Reads) -> (Option<f64>, Option<f64>) {
+    let amounts: Vec<f64> = r
+        .card_window(days(30), NOW)
+        .await
+        .iter()
+        .map(|t| t.amount)
+        .collect();
+    let (avg, std, amount) = (mean(&amounts), stddev_samp(&amounts), r.req.raw.amount);
+    (
+        div(Some(amount), avg),
+        avg.and_then(|a| div(Some(amount - a), std)),
+    )
+}
+
+pub(crate) async fn card_prev(r: &Reads) -> Option<Tx> {
+    r.card_before().await.last().map(|t| (*t).clone())
+}
+
+/// REGEXP_EXTRACT_FIRST(ip, '^[0-9]+\.[0-9]+\.[0-9]+')
+pub(crate) fn ip_prefix_24(ip: &str) -> Option<String> {
+    let mut end = 0;
+    for group in 0..3 {
+        let digits = ip[end..].bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        end += digits;
+        if group < 2 {
+            if ip.as_bytes().get(end) != Some(&b'.') {
+                return None;
+            }
+            end += 1;
+        }
+    }
+    Some(ip[..end].to_string())
+}
+
+pub(crate) async fn other_users_on_device(r: &Reads) -> i64 {
+    let users: BTreeSet<Option<i64>> = r.device_30d().await.iter().map(|(u, _)| *u).collect();
+    users
+        .iter()
+        .filter(|u| **u != Some(r.req.raw.user_id))
+        .count() as i64
+}
+
+pub(crate) async fn seconds_since_prev(r: &Reads) -> Option<i64> {
+    card_prev(r).await.map(|p| seconds(r.ts(), p.ts))
+}

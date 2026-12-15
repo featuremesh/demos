@@ -1,0 +1,27 @@
+use crate::prelude::*;
+
+pub(crate) fn ua_norm(r: &Reads) -> Option<String> {
+    r.req
+        .raw
+        .user_agent
+        .as_ref()
+        .map(|ua| ua.trim_matches(' ').to_lowercase())
+}
+
+pub(crate) fn a10_string_parse(r: &Reads) -> Value {
+    let ua = ua_norm(r);
+    let first = |rules: &[(&str, &str)]| {
+        rules
+            .iter()
+            .find(|(needle, _)| ua.as_deref().is_some_and(|u| u.contains(needle)))
+            .map_or("other", |(_, name)| name)
+            .to_string()
+    };
+    json!({
+        "user_agent_norm": ua,
+        "browser": first(&[("firefox/", "firefox"), ("chrome/", "chrome"), ("safari/", "safari")]),
+        "os": first(&[("android", "android"), ("iphone", "ios"), ("windows", "windows"), ("mac os", "macos"), ("linux", "linux")]),
+        "ip_prefix_24": r.req.raw.ip.as_deref().and_then(ip_prefix_24),
+        "user_agent_hash": ua.as_deref().map(|u| (hash01(u) * 1048576.0).floor() as i64),
+    })
+}

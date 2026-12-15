@@ -1,0 +1,16 @@
+use crate::prelude::*;
+
+pub(crate) async fn c10_bucketed(r: &Reads) -> Value {
+    let mut counts: BTreeMap<Option<String>, i64> = BTreeMap::new();
+    for t in r.card_window(days(30), NOW).await {
+        *counts.entry(t.channel.clone()).or_default() += 1;
+    }
+    // A grouped TRANSFORM over no rows is [] (the empty-set value); NULL channels sort last
+    let mut rows: Vec<(Option<String>, i64)> = counts.into_iter().collect();
+    rows.sort_by(|a, b| (a.0.is_none(), &a.0).cmp(&(b.0.is_none(), &b.0)));
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .map(|(c, n)| json!({ "channel": c, "n": n }))
+        .collect();
+    json!({ "channel_counts_30d": rows })
+}

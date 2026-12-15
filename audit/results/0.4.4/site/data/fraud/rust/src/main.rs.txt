@@ -1,0 +1,461 @@
+//! R-custom and R-custom-mem: the fraud features hand-written in Rust, the fastest baseline
+//! FeatureMesh is compared with. Same contract and same feature code as the Python service
+//! (`../../python/service.py`); only the storage layer differs between the two setups:
+//!
+//!     cargo run --release -- --storage sources   # Redis + Postgres, one batched read per source
+//!     cargo run --release -- --storage memory    # everything loaded from the same sources at startup
+//!
+//! bench() checks the features against FeatureMesh's answers before it times anything.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::{Json, Router, extract::State, routing::post};
+use chrono::{Datelike, NaiveDateTime, Timelike};
+use redis::AsyncCommands;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio_postgres::{Client, NoTls, Row, Statement};
+
+const USERS_SQL: &str = "SELECT user_id, signup_ts, country, kyc_level, birth_year, credit_limit FROM loadtest.users";
+const MERCHANTS_SQL: &str =
+    "SELECT merchant_id, category, country, is_online, created_ts, base_risk FROM loadtest.merchants";
+const RECENT_SQL: &str = "SELECT user_id, recent_transactions FROM loadtest.user_recent_transactions";
+const HIGH_RISK_CATEGORIES: [&str; 4] = ["CRYPTO", "GAMING", "ELECTRONICS", "TRAVEL"];
+
+// ------------------------------------------------------------------------------------ data
+
+#[derive(Clone)]
+struct User {
+    signup_ts: Option<NaiveDateTime>,
+    country: Option<String>,
+    kyc_level: Option<i64>,
+    birth_year: Option<i64>,
+    credit_limit: Option<f64>,
+}
+
+#[derive(Clone)]
+struct Merchant {
+    category: Option<String>,
+    country: Option<String>,
+    is_online: Option<bool>,
+    created_ts: Option<NaiveDateTime>,
+    base_risk: Option<f64>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Txn {
+    merchant_id: Option<i64>,
+    txn_ts: String,
+    amount: Option<f64>,
+    country: Option<String>,
+    channel: Option<String>,
+    is_declined: Option<bool>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+struct UserAgg {
+    txn_count_1h: Option<i64>,
+    txn_count_24h: Option<i64>,
+    txn_count_7d: Option<i64>,
+    amount_sum_24h: Option<f64>,
+    amount_avg_30d: Option<f64>,
+    amount_std_30d: Option<f64>,
+    distinct_merchants_7d: Option<i64>,
+    declined_count_7d: Option<i64>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+struct MerchantAgg {
+    txn_count_24h: Option<i64>,
+    amount_avg_30d: Option<f64>,
+    declined_rate_30d: Option<f64>,
+    distinct_users_7d: Option<i64>,
+}
+
+#[derive(Default)]
+struct Fetched {
+    users: HashMap<i64, User>,
+    merchants: HashMap<i64, Merchant>,
+    recent: HashMap<i64, Vec<Txn>>,
+    user_aggs: HashMap<i64, UserAgg>,
+    merchant_aggs: HashMap<i64, MerchantAgg>,
+}
+
+fn user(row: &Row) -> (i64, User) {
+    (
+        row.get(0),
+        User {
+            signup_ts: row.get(1),
+            country: row.get(2),
+            kyc_level: row.get(3),
+            birth_year: row.get(4),
+            credit_limit: row.get(5),
+        },
+    )
+}
+
+fn merchant(row: &Row) -> (i64, Merchant) {
+    (
+        row.get(0),
+        Merchant {
+            category: row.get(1),
+            country: row.get(2),
+            is_online: row.get(3),
+            created_ts: row.get(4),
+            base_risk: row.get(5),
+        },
+    )
+}
+
+fn recent(row: &Row) -> (i64, Vec<Txn>) {
+    let text: String = row.get(1);
+    (row.get(0), serde_json::from_str(&text).expect("recent transactions JSON"))
+}
+
+// ------------------------------------------------------------------------------------ storage
+
+const PG_DEFAULT: &str = "host=localhost port=25432 user=featuremesh password=featuremesh dbname=featuremesh";
+const REDIS_DEFAULT: &str = "redis://localhost:26379";
+
+async fn pg_client(dsn: &str) -> Client {
+    let (client, connection) = tokio_postgres::connect(dsn, NoTls).await.expect("postgres");
+    tokio::spawn(connection);
+    client
+}
+
+enum Storage {
+    /// Postgres and Redis, read once per batch: one query per table, one MGET per key family
+    Sources {
+        /// Connections with their prepared users, merchants and recent-transactions lookups
+        pg: Vec<(Client, [Statement; 3])>,
+        next: AtomicUsize,
+        redis: redis::aio::ConnectionManager,
+    },
+    /// The same data, loaded from the same sources at startup
+    Memory(Fetched),
+}
+
+impl Storage {
+    async fn sources(pg_dsn: &str, redis_url: &str) -> Self {
+        let mut pg = Vec::new();
+        for _ in 0..8 {
+            let client = pg_client(pg_dsn).await;
+            let mut statements = Vec::new();
+            for (sql, key) in [(USERS_SQL, "user_id"), (MERCHANTS_SQL, "merchant_id"), (RECENT_SQL, "user_id")] {
+                let sql = format!("{sql} WHERE {key} = ANY($1)");
+                statements.push(client.prepare(&sql).await.expect("prepare"));
+            }
+            let statements: [Statement; 3] = statements.try_into().expect("three statements");
+            pg.push((client, statements));
+        }
+        let redis = redis::Client::open(redis_url).expect("redis url");
+        Storage::Sources {
+            pg,
+            next: AtomicUsize::new(0),
+            redis: redis::aio::ConnectionManager::new(redis).await.expect("redis"),
+        }
+    }
+
+    async fn memory(pg_dsn: &str, redis_url: &str) -> Self {
+        let pg = pg_client(pg_dsn).await;
+        let mut fetched = Fetched {
+            users: pg.query(USERS_SQL, &[]).await.unwrap().iter().map(user).collect(),
+            merchants: pg.query(MERCHANTS_SQL, &[]).await.unwrap().iter().map(merchant).collect(),
+            recent: pg.query(RECENT_SQL, &[]).await.unwrap().iter().map(recent).collect(),
+            ..Default::default()
+        };
+        let mut redis = redis::Client::open(redis_url).unwrap().get_multiplexed_async_connection().await.unwrap();
+        for (prefix, is_user) in [("lt:user:", true), ("lt:merchant:", false)] {
+            let keys: Vec<String> = redis.keys(format!("{prefix}*")).await.unwrap();
+            let values: Vec<Option<String>> = if keys.is_empty() { vec![] } else { redis.mget(&keys).await.unwrap() };
+            for (key, value) in keys.iter().zip(values) {
+                let (Ok(id), Some(value)) = (key[prefix.len()..].parse::<i64>(), value) else { continue };
+                if is_user {
+                    fetched.user_aggs.insert(id, serde_json::from_str(&value).unwrap());
+                } else {
+                    fetched.merchant_aggs.insert(id, serde_json::from_str(&value).unwrap());
+                }
+            }
+        }
+        Storage::Memory(fetched)
+    }
+
+    async fn fetch(&self, user_ids: &[i64], merchant_ids: &[i64]) -> Fetched {
+        match self {
+            Storage::Memory(all) => Fetched {
+                users: pick(&all.users, user_ids),
+                merchants: pick(&all.merchants, merchant_ids),
+                recent: pick(&all.recent, user_ids),
+                user_aggs: pick(&all.user_aggs, user_ids),
+                merchant_aggs: pick(&all.merchant_aggs, merchant_ids),
+            },
+            Storage::Sources { pg, next, redis } => {
+                let (client, [users_sql, merchants_sql, recent_sql]) = &pg[next.fetch_add(1, Ordering::Relaxed) % pg.len()];
+                let user_keys: Vec<String> = user_ids.iter().map(|id| format!("lt:user:{id}")).collect();
+                let merchant_keys: Vec<String> = merchant_ids.iter().map(|id| format!("lt:merchant:{id}")).collect();
+                let (mut r1, mut r2) = (redis.clone(), redis.clone());
+                let (user_param, merchant_param) = (&user_ids, &merchant_ids);
+                let user_params: [&(dyn tokio_postgres::types::ToSql + Sync); 1] = [user_param];
+                let merchant_params: [&(dyn tokio_postgres::types::ToSql + Sync); 1] = [merchant_param];
+                let (users, merchants, recent_rows, user_aggs, merchant_aggs) = tokio::join!(
+                    client.query(users_sql, &user_params),
+                    client.query(merchants_sql, &merchant_params),
+                    client.query(recent_sql, &user_params),
+                    r1.mget::<_, Vec<Option<String>>>(&user_keys),
+                    r2.mget::<_, Vec<Option<String>>>(&merchant_keys),
+                );
+                Fetched {
+                    users: users.expect("users").iter().map(user).collect(),
+                    merchants: merchants.expect("merchants").iter().map(merchant).collect(),
+                    recent: recent_rows.expect("recent").iter().map(recent).collect(),
+                    user_aggs: parse_json(user_ids, user_aggs.expect("redis users")),
+                    merchant_aggs: parse_json(merchant_ids, merchant_aggs.expect("redis merchants")),
+                }
+            }
+        }
+    }
+}
+
+fn pick<T: Clone>(table: &HashMap<i64, T>, ids: &[i64]) -> HashMap<i64, T> {
+    ids.iter().filter_map(|id| table.get(id).map(|v| (*id, v.clone()))).collect()
+}
+
+fn parse_json<T: for<'de> Deserialize<'de>>(ids: &[i64], values: Vec<Option<String>>) -> HashMap<i64, T> {
+    ids.iter()
+        .zip(values)
+        .filter_map(|(id, v)| v.map(|v| (*id, serde_json::from_str(&v).expect("aggregate JSON"))))
+        .collect()
+}
+
+// ------------------------------------------------------------------------------------ features
+
+#[derive(Deserialize, Serialize, Clone)]
+struct ScoreRequest {
+    user_id: i64,
+    merchant_id: i64,
+    amount: f64,
+    ts: String,
+    country: String,
+    channel: String,
+}
+
+/// SQL `<>`: NULL when either side is NULL
+fn ne<T: PartialEq>(a: Option<T>, b: Option<T>) -> Option<bool> {
+    Some(a? != b?)
+}
+
+/// a / NULLIF(b, 0)
+fn div(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) if b != 0.0 => Some(a / b),
+        _ => None,
+    }
+}
+
+/// IF(condition, 1e0, 0e0): NULL is false
+fn flag(condition: Option<bool>) -> f64 {
+    if condition == Some(true) { 1.0 } else { 0.0 }
+}
+
+/// DATE_DIFF(later, earlier, 'DAY'): calendar days crossed
+fn days_between(later: NaiveDateTime, earlier: Option<NaiveDateTime>) -> Option<i64> {
+    Some((later.date() - earlier?.date()).num_days())
+}
+
+fn timestamp(text: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S"))
+        .expect("timestamp")
+}
+
+fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let (sum, count) = values.fold((0.0, 0usize), |(s, c), v| (s + v, c + 1));
+    (count > 0).then(|| sum / count as f64)
+}
+
+#[derive(Default)]
+struct RecentStats {
+    txn_count: Option<i64>,
+    amount_avg: Option<f64>,
+    amount_max: Option<f64>,
+    same_merchant_count: Option<i64>,
+    distinct_countries: Option<i64>,
+    foreign_share: Option<f64>,
+    declined_count: Option<i64>,
+    night_share: Option<f64>,
+    channel_match_share: Option<f64>,
+    seconds_since_last_txn: Option<i64>,
+}
+
+fn recent_stats(txns: Option<&Vec<Txn>>, req: &ScoreRequest, home: Option<&str>, ts: NaiveDateTime) -> RecentStats {
+    let Some(txns) = txns else { return RecentStats::default() };
+    let times: Vec<NaiveDateTime> = txns.iter().map(|t| timestamp(&t.txn_ts)).collect();
+    let amounts = || txns.iter().filter_map(|t| t.amount);
+    RecentStats {
+        txn_count: Some(txns.len() as i64),
+        amount_avg: mean(amounts()),
+        amount_max: amounts().reduce(f64::max),
+        same_merchant_count: Some(txns.iter().filter(|t| t.merchant_id == Some(req.merchant_id)).count() as i64),
+        distinct_countries: Some(txns.iter().filter_map(|t| t.country.as_deref()).collect::<HashSet<_>>().len() as i64),
+        foreign_share: mean(txns.iter().map(|t| flag(ne(t.country.as_deref(), home)))),
+        declined_count: Some(txns.iter().filter(|t| t.is_declined == Some(true)).count() as i64),
+        night_share: mean(times.iter().map(|t| flag(Some(t.hour() < 6)))),
+        channel_match_share: mean(txns.iter().map(|t| flag(Some(t.channel.as_deref() == Some(req.channel.as_str()))))),
+        seconds_since_last_txn: times.iter().map(|t| (ts - *t).num_seconds()).min(),
+    }
+}
+
+fn features(req: &ScoreRequest, data: &Fetched) -> Value {
+    let amount = req.amount;
+    let ts = timestamp(&req.ts);
+    let user = data.users.get(&req.user_id);
+    let merchant = data.merchants.get(&req.merchant_id);
+    let default_user_agg = UserAgg::default();
+    let default_merchant_agg = MerchantAgg::default();
+    let user_agg = data.user_aggs.get(&req.user_id).unwrap_or(&default_user_agg);
+    let merchant_agg = data.merchant_aggs.get(&req.merchant_id).unwrap_or(&default_merchant_agg);
+
+    let req_hour = ts.hour() as i64;
+    let is_night = req_hour < 6;
+    let home_country = user.and_then(|u| u.country.as_deref());
+    let account_age_days = days_between(ts, user.and_then(|u| u.signup_ts));
+    let kyc_level = user.and_then(|u| u.kyc_level);
+    let amount_to_limit_ratio = div(Some(amount), user.and_then(|u| u.credit_limit));
+    let is_foreign_txn = ne(Some(req.country.as_str()), home_country);
+
+    let category = merchant.and_then(|m| m.category.as_deref());
+    let base_risk = merchant.and_then(|m| m.base_risk);
+    let is_cross_border = ne(merchant.and_then(|m| m.country.as_deref()), home_country);
+    let is_high_risk_category = category.map(|c| HIGH_RISK_CATEGORIES.contains(&c));
+
+    let stats = recent_stats(data.recent.get(&req.user_id), req, home_country, ts);
+    let same_merchant_count = stats.same_merchant_count.unwrap_or(0);
+
+    let count_1h = user_agg.txn_count_1h.unwrap_or(0);
+    let count_24h = user_agg.txn_count_24h.unwrap_or(0);
+    let count_7d = user_agg.txn_count_7d.unwrap_or(0);
+    let zscore = user_agg.amount_avg_30d.and_then(|avg| div(Some(amount - avg), user_agg.amount_std_30d));
+    let merchant_declined_rate = merchant_agg.declined_rate_30d.unwrap_or(0.0);
+
+    let is_unknown_user = home_country.is_none();
+    let logit = -4.0
+        + 2.0 * flag(Some(is_unknown_user))
+        + 1.2 * flag(is_foreign_txn)
+        + 0.8 * flag(is_cross_border)
+        + 1.5 * flag(is_high_risk_category)
+        + 2.0 * base_risk.unwrap_or(0.5)
+        + 0.6 * zscore.unwrap_or(0.0).clamp(0.0, 5.0)
+        + 0.3 * (count_1h as f64).min(10.0)
+        + 20.0 * merchant_declined_rate
+        + 1.0 * flag(Some(account_age_days.unwrap_or(0) < 30))
+        + 0.5 * flag(Some(is_night))
+        + 0.8 * flag(Some(amount_to_limit_ratio.unwrap_or(0.0) > 0.5))
+        - 0.3 * (kyc_level.unwrap_or(1) - 1) as f64
+        + 0.5 * flag(Some(stats.seconds_since_last_txn.unwrap_or(1_000_000) < 60))
+        + 0.4 * flag(Some(same_merchant_count == 0))
+        + 0.3 * stats.foreign_share.unwrap_or(0.0);
+    let risk_score = 1.0 / (1.0 + (-logit).exp());
+    let decision = if risk_score >= 0.8 {
+        "DECLINE"
+    } else if risk_score >= 0.5 {
+        "REVIEW"
+    } else {
+        "APPROVE"
+    };
+
+    json!({
+        "decision": decision,
+        "is_unknown_user": is_unknown_user,
+        "risk_score": risk_score,
+        "req_hour": req_hour,
+        "is_night": is_night,
+        "amount_log": (1.0 + amount).ln(),
+        "home_country": home_country,
+        "account_age_days": account_age_days,
+        "kyc_level": kyc_level,
+        "user_age": user.and_then(|u| u.birth_year).map(|y| ts.year() as i64 - y),
+        "amount_to_limit_ratio": amount_to_limit_ratio,
+        "is_foreign_txn": is_foreign_txn,
+        "merchant_category": category,
+        "merchant_is_online": merchant.and_then(|m| m.is_online),
+        "merchant_base_risk": base_risk,
+        "merchant_age_days": days_between(ts, merchant.and_then(|m| m.created_ts)),
+        "is_cross_border": is_cross_border,
+        "is_high_risk_category": is_high_risk_category,
+        "recent_txn_count": stats.txn_count.unwrap_or(0),
+        "recent_amount_avg": stats.amount_avg,
+        "recent_amount_max": stats.amount_max,
+        "amount_vs_recent_max": div(Some(amount), stats.amount_max),
+        "recent_same_merchant_count": same_merchant_count,
+        "recent_distinct_countries": stats.distinct_countries.unwrap_or(0),
+        "recent_foreign_share": stats.foreign_share,
+        "recent_declined_count": stats.declined_count.unwrap_or(0),
+        "recent_night_share": stats.night_share,
+        "recent_channel_match_share": stats.channel_match_share,
+        "seconds_since_last_txn": stats.seconds_since_last_txn,
+        "user_txn_count_1h": count_1h,
+        "user_txn_count_24h": count_24h,
+        "user_txn_count_7d": count_7d,
+        "velocity_ratio_24h_7d": count_24h as f64 / (count_7d as f64 / 7.0).max(1.0),
+        "amount_sum_24h_with_current": user_agg.amount_sum_24h.unwrap_or(0.0) + amount,
+        "amount_zscore_30d": zscore,
+        "user_distinct_merchants_7d": user_agg.distinct_merchants_7d.unwrap_or(0),
+        "user_declined_count_7d": user_agg.declined_count_7d.unwrap_or(0),
+        "merchant_txn_count_24h": merchant_agg.txn_count_24h.unwrap_or(0),
+        "merchant_declined_rate_30d": merchant_declined_rate,
+        "amount_vs_merchant_avg": div(Some(amount), merchant_agg.amount_avg_30d),
+        "merchant_distinct_users_7d": merchant_agg.distinct_users_7d.unwrap_or(0),
+    })
+}
+
+// ------------------------------------------------------------------------------------ service
+
+#[derive(Deserialize)]
+struct ScoreBody {
+    requests: Vec<ScoreRequest>,
+}
+
+async fn score(State(storage): State<Arc<Storage>>, Json(body): Json<ScoreBody>) -> Json<Value> {
+    let mut user_ids: Vec<i64> = body.requests.iter().map(|r| r.user_id).collect();
+    let mut merchant_ids: Vec<i64> = body.requests.iter().map(|r| r.merchant_id).collect();
+    for ids in [&mut user_ids, &mut merchant_ids] {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    let data = storage.fetch(&user_ids, &merchant_ids).await;
+    let rows: Vec<Value> = body
+        .requests
+        .iter()
+        .map(|r| {
+            let mut row = serde_json::to_value(r).unwrap();
+            row["features"] = features(r, &data);
+            row
+        })
+        .collect();
+    Json(json!({ "rows": rows }))
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str, default: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1).cloned())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let pg_dsn = std::env::var("LOADTEST_PG_DSN").unwrap_or_else(|_| PG_DEFAULT.to_string());
+    let redis_url = std::env::var("LOADTEST_REDIS_URL").unwrap_or_else(|_| REDIS_DEFAULT.to_string());
+    let storage = match arg("--storage", "sources").as_str() {
+        "memory" => Storage::memory(&pg_dsn, &redis_url).await,
+        "sources" => Storage::sources(&pg_dsn, &redis_url).await,
+        other => panic!("--storage must be sources or memory, got {other}"),
+    };
+    let port = arg("--port", "19201");
+    let app = Router::new().route("/score", post(score)).with_state(Arc::new(storage));
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    println!("listening on {port}");
+    axum::serve(listener, app).await.unwrap();
+}

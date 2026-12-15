@@ -1,0 +1,2 @@
+-- benchmarks/2-performance/1-batch/1-tpc_h/solutions_duckdb.slt#018.tpch_dbgen_q18_large_volume_duckdb
+SELECT c_name, c_custkey, o_orderkey, o_orderdate, o_totalprice, sum(l_quantity) FROM customer, orders, lineitem WHERE o_orderkey IN ( SELECT l_orderkey FROM lineitem GROUP BY (l_orderkey) HAVING sum(l_quantity) > 300) AND c_custkey = o_custkey AND o_orderkey = l_orderkey GROUP BY (c_name, c_custkey), o_orderkey, o_orderdate, o_totalprice ORDER BY o_totalprice DESC, o_orderdate LIMIT 20;

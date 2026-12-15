@@ -1,0 +1,3818 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funnel (llms/7-product_patterns/funnel.slt) · FeatureMesh audit 0.4.4</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;color:#1f2937;max-width:1100px;margin:0 auto;padding:16px}
+nav{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:16px}nav a{margin-right:14px}
+pre{background:#f6f8fa;padding:10px;overflow-x:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre}
+table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:3px 8px;text-align:left;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.bad{color:#b91c1c;font-weight:600}.muted{color:#64748b}
+section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui-monospace,monospace}
+</style>
+<body>
+<nav><a href="../index.html">Overview</a><a href="../failures.html">Failures</a><a href="../tpch.html">Batch performance</a><a href="../serving.html">Serving performance</a><a href="../environment.html">Environment</a><a href="../../index.html">Interactive version</a></nav>
+<p class=muted>Product patterns · <code>llms/7-product_patterns/funnel.slt</code></p><h1>Funnel</h1><p>Documentation page: <a href="https://docs.featuremesh.com/llms/funnel.md">https://docs.featuremesh.com/llms/funnel.md</a>. 4 snippets.</p><ul><li><a href="#help_funnel_steps">help_funnel_steps</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_funnel_ttv">help_funnel_ttv</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_funnel_aggregate">help_funnel_aggregate</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li><li><a href="#help_funnel_ordered">help_funnel_ordered</a>: DuckDB pass, PostgreSQL pass, Trino pass, ClickHouse pass, Serving (embedded) pass, Serving (featuremeshd) pass</li></ul><section class=snippet id="help_funnel_steps"><h2>help_funnel_steps</h2>
+<p class=muted>Id <code>llms/7-product_patterns/funnel.slt#001.help_funnel_steps</code>; tags: funnel, conversion_rate</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    events_keys := ENTITY(),
+    events_key := INPUT(BIGINT#events_keys),
+    events := INLINE_COLUMNS(
+        events_key BIGINT#events_keys BIND TO events_key,
+        user_id BIGINT,
+        event_type VARCHAR,
+        ts TIMESTAMP
+        FROM CSV(
+            events_key,user_id,event_type,ts
+            1,1,signup,2024-01-01 09:00:00
+            2,1,onboard,2024-01-01 09:10:00
+            3,1,play,2024-01-01 09:15:00
+            4,2,signup,2024-01-01 10:00:00
+            5,2,onboard,2024-01-02 14:30:00
+            6,3,signup,2024-01-03 08:00:00
+        )
+    ),
+    signup_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;signup&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    onboard_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;onboard&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    play_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;play&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    did_signup := COALESCE(signup_ts IS NOT NULL, FALSE),
+    did_onboard := COALESCE(onboard_ts &gt; signup_ts, FALSE),
+    did_play := COALESCE(
+        play_ts &gt; COALESCE(onboard_ts, TIMESTAMP &#x27;1900-01-01&#x27;),
+        FALSE
+    )
+RETURN
+    user_id,
+    did_signup,
+    did_onboard,
+    did_play
+FOR
+    user_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED events_key := BIND_VALUES(ARRAY(1, 2, 3, 4, 5, 6))
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>DID_SIGNUP <span class=muted>BOOLEAN</span></th><th>DID_ONBOARD <span class=muted>BOOLEAN</span></th><th>DID_PLAY <span class=muted>BOOLEAN</span></th></tr><tr><td>1</td><td>TRUE</td><td>TRUE</td><td>TRUE</td></tr><tr><td>2</td><td>TRUE</td><td>TRUE</td><td>FALSE</td></tr><tr><td>3</td><td>TRUE</td><td>FALSE</td><td>FALSE</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS TEXT) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2v4bdx6n__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT),
+    CAST(6 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_cyk5m24j__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2v4bdx6n__w3
+  ) AS &quot;source_UNNAMED_2V4BDX6N&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2V4BDX6N&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), step_did_onboard__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS TIMESTAMP(3)),
+      FALSE
+    ) AS &quot;DID_ONBOARD&quot;,
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS TIMESTAMP(3)),
+        CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+      ),
+      FALSE
+    ) AS &quot;DID_PLAY&quot;,
+    COALESCE(
+      (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS TIMESTAMP(3)) IS NOT NULL),
+      FALSE
+    ) AS &quot;DID_SIGNUP&quot;,
+    CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_cyk5m24j__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;DID_SIGNUP&quot;,
+  &quot;DID_ONBOARD&quot;,
+  &quot;DID_PLAY&quot;
+FROM step_did_onboard__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;EVENT_TYPE&quot; AS &quot;final_row__event_type&quot;,
+    &quot;TS&quot; AS &quot;final_row__ts&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2v4bdx6n__w3 AS (
+  SELECT
+    CAST(t_2.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT)),
+    (CAST(6 AS BIGINT))) AS t_2(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_cyk5m24j__w0 AS (
+  SELECT
+    CAST(t_1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;USER_ID&quot;)
+), step_events_key_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM keys_unnamed_2v4bdx6n__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;EVENTS_KEY&quot;
+    FROM step_events_key_2__w3 AS step_events_key
+  ) AS &quot;source_UNNAMED_2V4BDX6N&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2V4BDX6N&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), step_did_onboard__w0 AS NOT MATERIALIZED (
+  SELECT
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS TIMESTAMP(3)),
+      FALSE
+    ) AS &quot;DID_ONBOARD&quot;,
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS TIMESTAMP(3)),
+        CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+      ),
+      FALSE
+    ) AS &quot;DID_PLAY&quot;,
+    COALESCE(
+      (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS TIMESTAMP(3)) IS NOT NULL),
+      FALSE
+    ) AS &quot;DID_SIGNUP&quot;,
+    keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot;
+  FROM keys_unnamed_cyk5m24j__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;DID_SIGNUP&quot;,
+  &quot;DID_ONBOARD&quot;,
+  &quot;DID_PLAY&quot;
+FROM step_did_onboard__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(REPLACE(&quot;TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2v4bdx6n__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT), CAST(6 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_cyk5m24j__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(ROW(
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3)),
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3)),
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3))
+    ) AS ROW(
+      feature_or_field_nwbz2w92 TIMESTAMP(3),
+      feature_or_field_26u2c3sq TIMESTAMP(3),
+      feature_or_field_2h47kfad TIMESTAMP(3)
+    )) AS &quot;AGGREGATE_2RKASSXK&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2v4bdx6n__w3
+  ) AS &quot;source_UNNAMED_2V4BDX6N&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2V4BDX6N&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(ROW(
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_26u2c3sq&quot; AS TIMESTAMP(3)),
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_2h47kfad&quot; AS TIMESTAMP(3)),
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_nwbz2w92&quot; AS TIMESTAMP(3))
+    ) AS ROW(
+      related_batch_26u2c3sq TIMESTAMP(3),
+      related_batch_2h47kfad TIMESTAMP(3),
+      related_batch_nwbz2w92 TIMESTAMP(3)
+    )) AS &quot;RELATED_BATCH_ROW_25QYSR12&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), step_did_onboard__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2h47kfad&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_26u2c3sq&quot; AS TIMESTAMP(3)),
+      FALSE
+    ) AS &quot;DID_ONBOARD&quot;,
+    COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_nwbz2w92&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2h47kfad&quot; AS TIMESTAMP(3)),
+        CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+      ),
+      FALSE
+    ) AS &quot;DID_PLAY&quot;,
+    COALESCE(
+      (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_26u2c3sq&quot; AS TIMESTAMP(3)) IS NOT NULL),
+      FALSE
+    ) AS &quot;DID_SIGNUP&quot;,
+    CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_cyk5m24j__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;DID_SIGNUP&quot;,
+  &quot;DID_ONBOARD&quot;,
+  &quot;DID_PLAY&quot;
+FROM step_did_onboard__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;EVENT_TYPE&quot;) AS &quot;final_row__event_type&quot;,
+    toNullable(&quot;TS&quot;) AS &quot;final_row__ts&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;,
+      CAST(_source.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source.&quot;EVENT_TYPE&quot; AS Nullable(String)) AS &quot;EVENT_TYPE&quot;,
+      CAST(_source.&quot;TS&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;TS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENTS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;EVENT_TYPE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;TS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+              tuple(&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2v4bdx6n__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64)),
+          CAST(6 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENTS_KEY&quot;
+  ) AS t
+), keys_unnamed_cyk5m24j__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;play&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;signup&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;onboard&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2v4bdx6n__w3.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2v4bdx6n__w3
+  ) AS &quot;source_UNNAMED_2V4BDX6N&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2V4BDX6N&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64))
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_nwbz2w92&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_26u2c3sq&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2h47kfad&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), step_did_onboard__w0 AS (
+  SELECT
+    CAST(COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+      FALSE
+    ) AS Nullable(Bool)) AS &quot;DID_ONBOARD&quot;,
+    CAST(COALESCE(
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_nwbz2w92&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt; COALESCE(
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2h47kfad&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+        CAST(&#x27;1900-01-01&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+      ),
+      FALSE
+    ) AS Nullable(Bool)) AS &quot;DID_PLAY&quot;,
+    CAST(COALESCE(
+      (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_26u2c3sq&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) IS NOT NULL),
+      FALSE
+    ) AS Nullable(Bool)) AS &quot;DID_SIGNUP&quot;,
+    CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_cyk5m24j__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_cyk5m24j__w0.&quot;USER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;DID_SIGNUP&quot;,
+  &quot;DID_ONBOARD&quot;,
+  &quot;DID_PLAY&quot;
+FROM step_did_onboard__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_events_query__w2&quot; as (
+  select
+    *,
+    &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+    &quot;ts&quot; as &quot;final_row__ts&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;)) as _source(&quot;events_key&quot;, &quot;user_id&quot;, &quot;event_type&quot;, &quot;ts&quot;)
+  ) as _wrapped
+), step_user_id__w0 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;user_id&quot;
+  ) as t_2
+), source_external_with_bindings_ax22qebk__w1 as (
+  select
+    &quot;source_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_2eq86c&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__ts&quot; as &quot;unnamed_feature_2ts3rb&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_qayvpx&quot;
+  from (
+    select distinct
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;
+    from (
+      select
+        unnest(
+          make_array(
+            cast(1 as bigint),
+            cast(2 as bigint),
+            cast(3 as bigint),
+            cast(4 as bigint),
+            cast(5 as bigint),
+            cast(6 as bigint)
+          )
+        ) as &quot;events_key&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_2v4bdx6n&quot;
+  left join &quot;_fm_isolated_events_query__w2&quot; as &quot;source_events_query&quot;
+    on &quot;source_events_query&quot;.&quot;events_key&quot; = &quot;source_unnamed_2v4bdx6n&quot;.&quot;events_key&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;play&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_nwbz2w92&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;signup&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_26u2c3sq&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;onboard&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_2h47kfad&quot;
+  from source_external_with_bindings_ax22qebk__w1
+  group by
+    &quot;unnamed_feature_qayvpx&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    named_struct(
+      &#x27;feature_or_field_nwbz2w92&#x27;,
+      &quot;feature_or_field_nwbz2w92&quot;,
+      &#x27;feature_or_field_26u2c3sq&#x27;,
+      &quot;feature_or_field_26u2c3sq&quot;,
+      &#x27;feature_or_field_2h47kfad&#x27;,
+      &quot;feature_or_field_2h47kfad&quot;
+    ) as &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation__w1
+), step_related_batch_row_25qysr12__w1 as (
+  select
+    named_struct(
+      &#x27;related_batch_26u2c3sq&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_26u2c3sq&#x27;],
+      &#x27;related_batch_2h47kfad&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_2h47kfad&#x27;],
+      &#x27;related_batch_nwbz2w92&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_nwbz2w92&#x27;]
+    ) as &quot;related_batch_row_25qysr12&quot;,
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation_pack__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;related_batch_row_25qysr12&quot;
+  from step_related_batch_row_25qysr12__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;related_batch_row_25qysr12&quot; as &quot;related_batch_25qysr12&quot;
+  from step_user_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;unnamed_feature_qayvpx&quot;
+)
+select
+  &quot;user_id&quot;,
+  coalesce((&quot;related_batch_25qysr12&quot;[&#x27;related_batch_26u2c3sq&#x27;] is not null), false) as &quot;did_signup&quot;,
+  coalesce(
+    &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2h47kfad&#x27;] &gt; &quot;related_batch_25qysr12&quot;[&#x27;related_batch_26u2c3sq&#x27;],
+    false
+  ) as &quot;did_onboard&quot;,
+  coalesce(
+    &quot;related_batch_25qysr12&quot;[&#x27;related_batch_nwbz2w92&#x27;] &gt; coalesce(
+      &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2h47kfad&#x27;],
+      cast(&#x27;1900-01-01&#x27; as timestamp(6))
+    ),
+    false
+  ) as &quot;did_play&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_funnel_ttv"><h2>help_funnel_ttv</h2>
+<p class=muted>Id <code>llms/7-product_patterns/funnel.slt#002.help_funnel_ttv</code>; tags: funnel, feature_adoption</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    events_keys := ENTITY(),
+    events_key := INPUT(BIGINT#events_keys),
+    events := INLINE_COLUMNS(
+        events_key BIGINT#events_keys BIND TO events_key,
+        user_id BIGINT,
+        event_type VARCHAR,
+        ts TIMESTAMP
+        FROM CSV(
+            events_key,user_id,event_type,ts
+            1,1,signup,2024-01-01 09:00:00
+            2,1,play,2024-01-01 09:15:00
+            3,2,signup,2024-01-01 10:00:00
+            4,3,signup,2024-01-03 08:00:00
+            5,3,play,2024-01-03 08:25:00
+        )
+    ),
+    signup_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;signup&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    play_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;play&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    ttv_min := DATE_SUBTRACT(play_ts, signup_ts, &#x27;minute&#x27;)
+RETURN
+    user_id,
+    ttv_min
+FOR
+    user_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED events_key := BIND_VALUES(ARRAY(1, 2, 3, 4, 5))
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>TTV_MIN <span class=muted>BIGINT</span></th></tr><tr><td>1</td><td>15</td></tr><tr><td>2</td><td>NULL</td></tr><tr><td>3</td><td>25</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS TEXT) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;play&#x27;, &#x27;2024-01-03 08:25:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_mvzwebcd__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_azmbugdx__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_mvzwebcd__w3
+  ) AS &quot;source_UNNAMED_MVZWEBCD&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_MVZWEBCD&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_21hr791e__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;
+  FROM step_related_batch_row_21hr791e__w1
+), step_ttv_min__w0 AS (
+  SELECT
+    DATE_SUB(
+      &#x27;minute&#x27;,
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS TIMESTAMP(3)),
+      CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS TIMESTAMP(3))
+    ) AS &quot;TTV_MIN&quot;,
+    CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_azmbugdx__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;TTV_MIN&quot;
+FROM step_ttv_min__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;EVENT_TYPE&quot; AS &quot;final_row__event_type&quot;,
+    &quot;TS&quot; AS &quot;final_row__ts&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;play&#x27;, &#x27;2024-01-03 08:25:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_mvzwebcd__w3 AS (
+  SELECT
+    CAST(t_2.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT))) AS t_2(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_azmbugdx__w0 AS (
+  SELECT
+    CAST(t_1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_1(&quot;USER_ID&quot;)
+), step_events_key_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM keys_unnamed_mvzwebcd__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;EVENTS_KEY&quot;
+    FROM step_events_key_2__w3 AS step_events_key
+  ) AS &quot;source_UNNAMED_MVZWEBCD&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_MVZWEBCD&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_21hr791e__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;
+  FROM step_related_batch_row_21hr791e__w1
+), step_ttv_min__w0 AS NOT MATERIALIZED (
+  SELECT
+    CAST(TRUNC(
+      CAST(EXTRACT(EPOCH FROM (
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS TIMESTAMP(3)) - CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS TIMESTAMP(3))
+      )) AS DOUBLE PRECISION) / 60
+    ) AS BIGINT) AS &quot;TTV_MIN&quot;,
+    keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot;
+  FROM keys_unnamed_azmbugdx__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;TTV_MIN&quot;
+FROM step_ttv_min__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(REPLACE(&quot;TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;play&#x27;, &#x27;2024-01-03 08:25:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_mvzwebcd__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_azmbugdx__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(ROW(
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3)),
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3))
+    ) AS ROW(feature_or_field_2g5d12jc TIMESTAMP(3), feature_or_field_3yfrpk1r TIMESTAMP(3))) AS &quot;AGGREGATE_2RKASSXK&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_mvzwebcd__w3
+  ) AS &quot;source_UNNAMED_MVZWEBCD&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_MVZWEBCD&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_21hr791e__w1 AS (
+  SELECT
+    CAST(ROW(
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_3yfrpk1r&quot; AS TIMESTAMP(3)),
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3))
+    ) AS ROW(related_batch_3yfrpk1r TIMESTAMP(3), related_batch_2g5d12jc TIMESTAMP(3))) AS &quot;RELATED_BATCH_ROW_21HR791E&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E&quot;
+  FROM step_related_batch_row_21hr791e__w1
+), step_ttv_min__w0 AS (
+  SELECT
+    CASE
+      WHEN DATE_ADD(
+        &#x27;MINUTE&#x27;,
+        CAST(DATE_DIFF(
+          &#x27;MINUTE&#x27;,
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_3yfrpk1r&quot; AS TIMESTAMP(3)),
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3))
+        ) AS BIGINT),
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_3yfrpk1r&quot; AS TIMESTAMP(3))
+      ) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3))
+      THEN CAST(DATE_DIFF(
+        &#x27;MINUTE&#x27;,
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_3yfrpk1r&quot; AS TIMESTAMP(3)),
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3))
+      ) AS BIGINT) - 1
+      ELSE CAST(DATE_DIFF(
+        &#x27;MINUTE&#x27;,
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_3yfrpk1r&quot; AS TIMESTAMP(3)),
+        CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3))
+      ) AS BIGINT)
+    END AS &quot;TTV_MIN&quot;,
+    CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_azmbugdx__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;TTV_MIN&quot;
+FROM step_ttv_min__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;EVENT_TYPE&quot;) AS &quot;final_row__event_type&quot;,
+    toNullable(&quot;TS&quot;) AS &quot;final_row__ts&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;,
+      CAST(_source.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source.&quot;EVENT_TYPE&quot; AS Nullable(String)) AS &quot;EVENT_TYPE&quot;,
+      CAST(_source.&quot;TS&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;TS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENTS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;EVENT_TYPE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;TS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;3&#x27;, &#x27;play&#x27;, &#x27;2024-01-03 08:25:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_mvzwebcd__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENTS_KEY&quot;
+  ) AS t
+), keys_unnamed_azmbugdx__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;play&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;signup&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_mvzwebcd__w3.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_mvzwebcd__w3
+  ) AS &quot;source_UNNAMED_MVZWEBCD&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_MVZWEBCD&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64))
+), step_related_batch_row_21hr791e__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_3yfrpk1r&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot;,
+    &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot;
+  FROM step_related_batch_row_21hr791e__w1
+), step_ttv_min__w0 AS (
+  SELECT
+    CAST(TRUNC(
+      (
+        (
+          toUnixTimestamp64Micro(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_2g5d12jc&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ) - toUnixTimestamp64Micro(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_21HR791E__related_batch_3yfrpk1r&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          )
+        ) / 1000000
+      ) / 60
+    ) AS Nullable(Int64)) AS &quot;TTV_MIN&quot;,
+    CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_azmbugdx__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_azmbugdx__w0.&quot;USER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;TTV_MIN&quot;
+FROM step_ttv_min__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_events_query__w2&quot; as (
+  select
+    *,
+    &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+    &quot;ts&quot; as &quot;final_row__ts&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;3&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;3&#x27;, &#x27;play&#x27;, &#x27;2024-01-03 08:25:00&#x27;)) as _source(&quot;events_key&quot;, &quot;user_id&quot;, &quot;event_type&quot;, &quot;ts&quot;)
+  ) as _wrapped
+), step_user_id__w0 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;user_id&quot;
+  ) as t_2
+), source_external_with_bindings_j7qsxs7r__w1 as (
+  select
+    &quot;source_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_2eq86c&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__ts&quot; as &quot;unnamed_feature_2ts3rb&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_qayvpx&quot;
+  from (
+    select distinct
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;
+    from (
+      select
+        unnest(
+          make_array(
+            cast(1 as bigint),
+            cast(2 as bigint),
+            cast(3 as bigint),
+            cast(4 as bigint),
+            cast(5 as bigint)
+          )
+        ) as &quot;events_key&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_mvzwebcd&quot;
+  left join &quot;_fm_isolated_events_query__w2&quot; as &quot;source_events_query&quot;
+    on &quot;source_events_query&quot;.&quot;events_key&quot; = &quot;source_unnamed_mvzwebcd&quot;.&quot;events_key&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;play&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_2g5d12jc&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;signup&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_3yfrpk1r&quot;
+  from source_external_with_bindings_j7qsxs7r__w1
+  group by
+    &quot;unnamed_feature_qayvpx&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    named_struct(
+      &#x27;feature_or_field_2g5d12jc&#x27;,
+      &quot;feature_or_field_2g5d12jc&quot;,
+      &#x27;feature_or_field_3yfrpk1r&#x27;,
+      &quot;feature_or_field_3yfrpk1r&quot;
+    ) as &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation__w1
+), step_related_batch_row_21hr791e__w1 as (
+  select
+    named_struct(
+      &#x27;related_batch_3yfrpk1r&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_3yfrpk1r&#x27;],
+      &#x27;related_batch_2g5d12jc&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_2g5d12jc&#x27;]
+    ) as &quot;related_batch_row_21hr791e&quot;,
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation_pack__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;related_batch_row_21hr791e&quot;
+  from step_related_batch_row_21hr791e__w1
+), cte_2__w0 as (
+  select
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;related_batch_row_21hr791e&quot; as &quot;related_batch_21hr791e&quot;
+  from step_user_id__w0 as prev
+  left join cte_2_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;unnamed_feature_qayvpx&quot;
+)
+select
+  &quot;user_id&quot;,
+  cast(date_part(
+    &#x27;minute&#x27;,
+    cast(&quot;related_batch_21hr791e&quot;[&#x27;related_batch_2g5d12jc&#x27;] as timestamp(6)) - cast(&quot;related_batch_21hr791e&quot;[&#x27;related_batch_3yfrpk1r&#x27;] as timestamp(6))
+  ) as bigint) as &quot;ttv_min&quot;
+from cte_2__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_funnel_aggregate"><h2>help_funnel_aggregate</h2>
+<p class=muted>Id <code>llms/7-product_patterns/funnel.slt#003.help_funnel_aggregate</code>; tags: funnel, conversion_rate</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    events_keys := ENTITY(),
+    events_key := INPUT(BIGINT#events_keys),
+    events := INLINE_COLUMNS(
+        events_key BIGINT#events_keys BIND TO events_key,
+        user_id BIGINT,
+        event_type VARCHAR,
+        ts TIMESTAMP
+        FROM CSV(
+            events_key,user_id,event_type,ts
+            1,1,signup,2024-01-01 09:00:00
+            2,1,onboard,2024-01-01 09:10:00
+            3,1,play,2024-01-01 09:15:00
+            4,2,signup,2024-01-01 10:00:00
+            5,2,onboard,2024-01-02 14:30:00
+            6,3,signup,2024-01-03 08:00:00
+            7,4,signup,2024-01-05 12:00:00
+            8,4,onboard,2024-01-05 12:30:00
+            9,4,play,2024-01-05 12:35:00
+        )
+    ),
+    signup_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;signup&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    onboard_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;onboard&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    play_ts := user_id.RELATED(
+        MIN(IF(events[event_type] = &#x27;play&#x27;, events[ts], NULL::TIMESTAMP))
+        GROUP BY (events[user_id])
+    ),
+    did_signup := COALESCE(signup_ts IS NOT NULL, FALSE),
+    did_onboard := COALESCE(onboard_ts &gt; signup_ts, FALSE),
+    did_play := COALESCE(
+        play_ts &gt; COALESCE(onboard_ts, TIMESTAMP &#x27;1900-01-01&#x27;),
+        FALSE
+    ),
+    signed_up := COUNT_IF(did_signup),
+    onboarded := COUNT_IF(did_onboard),
+    played := COUNT_IF(did_play)
+RETURN
+    signed_up,
+    onboarded,
+    played
+FOR
+    user_id := BIND_VALUES(ARRAY(1, 2, 3, 4)),
+    NESTED events_key := BIND_VALUES(ARRAY(1, 2, 3, 4, 5, 6, 7, 8, 9))
+;</pre>
+<h3>Expected result</h3><table><tr><th>SIGNED_UP <span class=muted>BIGINT</span></th><th>ONBOARDED <span class=muted>BIGINT</span></th><th>PLAYED <span class=muted>BIGINT</span></th></tr><tr><td>4</td><td>3</td><td>2</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS TEXT) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;4&#x27;, &#x27;signup&#x27;, &#x27;2024-01-05 12:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;4&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-05 12:30:00&#x27;),
+      (&#x27;9&#x27;, &#x27;4&#x27;, &#x27;play&#x27;, &#x27;2024-01-05 12:35:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2ud5ra3u__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST([
+    CAST(1 AS BIGINT),
+    CAST(2 AS BIGINT),
+    CAST(3 AS BIGINT),
+    CAST(4 AS BIGINT),
+    CAST(5 AS BIGINT),
+    CAST(6 AS BIGINT),
+    CAST(7 AS BIGINT),
+    CAST(8 AS BIGINT),
+    CAST(9 AS BIGINT)
+  ] AS BIGINT[])) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_2grn49h4__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      CASE
+        WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+        THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+        ELSE CAST(NULL AS TIMESTAMP(3))
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2ud5ra3u__w3
+  ) AS &quot;source_UNNAMED_2UD5RA3U&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2UD5RA3U&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(COUNT_IF(
+        COALESCE(
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS TIMESTAMP(3)),
+          FALSE
+        )
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot;,
+    COALESCE(
+      CAST(COUNT_IF(
+        COALESCE(
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS TIMESTAMP(3)),
+            CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+          ),
+          FALSE
+        )
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot;,
+    COALESCE(
+      CAST(COUNT_IF(
+        COALESCE(
+          (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS TIMESTAMP(3)) IS NOT NULL),
+          FALSE
+        )
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot;
+  FROM keys_unnamed_2grn49h4__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2grn49h4__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot; AS BIGINT) AS &quot;SIGNED_UP&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot; AS BIGINT) AS &quot;ONBOARDED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot; AS BIGINT) AS &quot;PLAYED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;EVENT_TYPE&quot; AS &quot;final_row__event_type&quot;,
+    &quot;TS&quot; AS &quot;final_row__ts&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;4&#x27;, &#x27;signup&#x27;, &#x27;2024-01-05 12:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;4&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-05 12:30:00&#x27;),
+      (&#x27;9&#x27;, &#x27;4&#x27;, &#x27;play&#x27;, &#x27;2024-01-05 12:35:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2ud5ra3u__w3 AS (
+  SELECT
+    CAST(t_2.&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT)),
+    (CAST(5 AS BIGINT)),
+    (CAST(6 AS BIGINT)),
+    (CAST(7 AS BIGINT)),
+    (CAST(8 AS BIGINT)),
+    (CAST(9 AS BIGINT))) AS t_2(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_2grn49h4__w0 AS (
+  SELECT
+    CAST(t_1.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT)),
+    (CAST(4 AS BIGINT))) AS t_1(&quot;USER_ID&quot;)
+), step_events_key_2__w3 AS NOT MATERIALIZED (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM keys_unnamed_2ud5ra3u__w3
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      CASE
+        WHEN (
+          &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+        ) IS NULL
+        THEN CAST(NULL AS TIMESTAMP(3))
+        ELSE CASE
+          WHEN &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+          THEN &quot;EVENTS&quot;.&quot;final_row__ts&quot;
+          ELSE CAST(NULL AS TIMESTAMP(3))
+        END
+      END
+    ) AS TIMESTAMP(3)) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM (
+    SELECT DISTINCT
+      &quot;EVENTS_KEY&quot;
+    FROM step_events_key_2__w3 AS step_events_key
+  ) AS &quot;source_UNNAMED_2UD5RA3U&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2UD5RA3U&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS NOT MATERIALIZED (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS TIMESTAMP(3)) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(SUM(
+        CASE
+          WHEN COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS TIMESTAMP(3)),
+            FALSE
+          )
+          THEN 1
+          ELSE 0
+        END
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot;,
+    COALESCE(
+      CAST(SUM(
+        CASE
+          WHEN COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+              CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS TIMESTAMP(3)),
+              CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+            ),
+            FALSE
+          )
+          THEN 1
+          ELSE 0
+        END
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot;,
+    COALESCE(
+      CAST(SUM(
+        CASE
+          WHEN COALESCE(
+            (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS TIMESTAMP(3)) IS NOT NULL),
+            FALSE
+          )
+          THEN 1
+          ELSE 0
+        END
+      ) AS BIGINT),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot;
+  FROM keys_unnamed_2grn49h4__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON keys_unnamed_2grn49h4__w0.&quot;USER_ID&quot; = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot; AS BIGINT) AS &quot;SIGNED_UP&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot; AS BIGINT) AS &quot;ONBOARDED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot; AS BIGINT) AS &quot;PLAYED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    &quot;event_type&quot; AS &quot;final_row__event_type&quot;,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;EVENT_TYPE&quot; AS VARCHAR) AS &quot;EVENT_TYPE&quot;,
+      CAST(REPLACE(&quot;TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;4&#x27;, &#x27;signup&#x27;, &#x27;2024-01-05 12:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;4&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-05 12:30:00&#x27;),
+      (&#x27;9&#x27;, &#x27;4&#x27;, &#x27;play&#x27;, &#x27;2024-01-05 12:35:00&#x27;)) AS _source(&quot;EVENTS_KEY&quot;, &quot;USER_ID&quot;, &quot;EVENT_TYPE&quot;, &quot;TS&quot;)
+  ) AS _wrapped
+), keys_unnamed_2ud5ra3u__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT), CAST(5 AS BIGINT), CAST(6 AS BIGINT), CAST(7 AS BIGINT), CAST(8 AS BIGINT), CAST(9 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;EVENTS_KEY&quot;)
+), keys_unnamed_2grn49h4__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT), CAST(4 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(ROW(
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;play&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3)),
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;signup&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3)),
+      CAST(MIN(
+        IF(
+          (
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;
+          ) IS NULL,
+          CAST(NULL AS TIMESTAMP(3)),
+          IF(
+            &quot;EVENTS&quot;.&quot;final_row__event_type&quot; = &#x27;onboard&#x27;,
+            &quot;EVENTS&quot;.&quot;final_row__ts&quot;,
+            CAST(NULL AS TIMESTAMP(3))
+          )
+        )
+      ) AS TIMESTAMP(3))
+    ) AS ROW(
+      feature_or_field_2ejpf8md TIMESTAMP(3),
+      feature_or_field_2g5d12jc TIMESTAMP(3),
+      feature_or_field_2jvp8fse TIMESTAMP(3)
+    )) AS &quot;AGGREGATE_2RKASSXK&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(&quot;EVENTS_KEY&quot; AS BIGINT) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2ud5ra3u__w3
+  ) AS &quot;source_UNNAMED_2UD5RA3U&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2UD5RA3U&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    &quot;EVENTS&quot;.&quot;final_row__user_id&quot;
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(ROW(
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_2g5d12jc&quot; AS TIMESTAMP(3)),
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_2jvp8fse&quot; AS TIMESTAMP(3)),
+      CAST(&quot;AGGREGATE_2RKASSXK&quot;.&quot;feature_or_field_2ejpf8md&quot; AS TIMESTAMP(3))
+    ) AS ROW(
+      related_batch_2g5d12jc TIMESTAMP(3),
+      related_batch_2jvp8fse TIMESTAMP(3),
+      related_batch_2ejpf8md TIMESTAMP(3)
+    )) AS &quot;RELATED_BATCH_ROW_25QYSR12&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    CAST(ROW(
+      COALESCE(
+        CAST(COUNT_IF(
+          COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2jvp8fse&quot; AS TIMESTAMP(3)) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3)),
+            FALSE
+          )
+        ) AS BIGINT),
+        0
+      ),
+      COALESCE(
+        CAST(COUNT_IF(
+          COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2ejpf8md&quot; AS TIMESTAMP(3)) &gt; COALESCE(
+              CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2jvp8fse&quot; AS TIMESTAMP(3)),
+              CAST(&#x27;1900-01-01&#x27; AS TIMESTAMP)
+            ),
+            FALSE
+          )
+        ) AS BIGINT),
+        0
+      ),
+      COALESCE(
+        CAST(COUNT_IF(
+          COALESCE(
+            (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12&quot;.&quot;related_batch_2g5d12jc&quot; AS TIMESTAMP(3)) IS NOT NULL),
+            FALSE
+          )
+        ) AS BIGINT),
+        0
+      )
+    ) AS ROW(
+      feature_or_field_26z4v81a BIGINT,
+      feature_or_field_zcd8zecs BIGINT,
+      feature_or_field_2nqnh93f BIGINT
+    )) AS &quot;AGGREGATE_THA2H1DY&quot;
+  FROM keys_unnamed_2grn49h4__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2grn49h4__w0.&quot;USER_ID&quot; AS BIGINT) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_2nqnh93f&quot; AS BIGINT) AS &quot;SIGNED_UP&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_26z4v81a&quot; AS BIGINT) AS &quot;ONBOARDED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY&quot;.&quot;feature_or_field_zcd8zecs&quot; AS BIGINT) AS &quot;PLAYED&quot;
+FROM CTE_3_aggregation__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;EVENT_TYPE&quot;) AS &quot;final_row__event_type&quot;,
+    toNullable(&quot;TS&quot;) AS &quot;final_row__ts&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;
+  FROM (
+    SELECT
+      CAST(_source.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;,
+      CAST(_source.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source.&quot;EVENT_TYPE&quot; AS Nullable(String)) AS &quot;EVENT_TYPE&quot;,
+      CAST(_source.&quot;TS&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;TS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENTS_KEY&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;EVENT_TYPE&quot;,
+        tupleElement(_fm_t, 4) AS &quot;TS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+              tuple(&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+              tuple(&#x27;7&#x27;, &#x27;4&#x27;, &#x27;signup&#x27;, &#x27;2024-01-05 12:00:00&#x27;),
+              tuple(&#x27;8&#x27;, &#x27;4&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-05 12:30:00&#x27;),
+              tuple(&#x27;9&#x27;, &#x27;4&#x27;, &#x27;play&#x27;, &#x27;2024-01-05 12:35:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source
+  ) AS _wrapped
+), keys_unnamed_2ud5ra3u__w3 AS (
+  SELECT
+    &quot;EVENTS_KEY&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64)),
+          CAST(5 AS Nullable(Int64)),
+          CAST(6 AS Nullable(Int64)),
+          CAST(7 AS Nullable(Int64)),
+          CAST(8 AS Nullable(Int64)),
+          CAST(9 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;EVENTS_KEY&quot;
+  ) AS t
+), keys_unnamed_2grn49h4__w0 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64)),
+          CAST(4 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), CTE_2_aggregation__w1 AS (
+  SELECT
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;play&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;signup&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    CAST(MIN(
+      toNullable(
+        CASE
+          WHEN CAST(&quot;EVENTS&quot;.&quot;final_row__event_type&quot; AS Nullable(String)) = &#x27;onboard&#x27;
+          THEN CAST(&quot;EVENTS&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CAST(NULL AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+        END
+      )
+    ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM (
+    SELECT DISTINCT
+      CAST(keys_unnamed_2ud5ra3u__w3.&quot;EVENTS_KEY&quot; AS Nullable(Int64)) AS &quot;EVENTS_KEY&quot;
+    FROM keys_unnamed_2ud5ra3u__w3
+  ) AS &quot;source_UNNAMED_2UD5RA3U&quot;
+  LEFT JOIN &quot;_fm_isolated_EVENTS_QUERY__w2&quot; AS &quot;EVENTS&quot;
+    ON &quot;EVENTS&quot;.&quot;EVENTS_KEY&quot; = &quot;source_UNNAMED_2UD5RA3U&quot;.&quot;EVENTS_KEY&quot;
+  GROUP BY
+    CAST(&quot;EVENTS&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64))
+), step_related_batch_row_25qysr12__w1 AS (
+  SELECT
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    CAST(&quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;,
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2ejpf8md&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2g5d12jc&quot;,
+    &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot; AS &quot;AGGREGATE_2RKASSXK__feature_or_field_2jvp8fse&quot;
+  FROM CTE_2_aggregation__w1
+), CTE_2_base_aggregation__w0 AS (
+  SELECT
+    &quot;UNNAMED_FEATURE_QAYVPX&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot;,
+    &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS &quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot;
+  FROM step_related_batch_row_25qysr12__w1
+), CTE_3_aggregation__w0 AS (
+  SELECT
+    COALESCE(
+      CAST(countIf(
+        COALESCE(
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt; CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+          FALSE
+        )
+      ) AS Nullable(Int64)),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot;,
+    COALESCE(
+      CAST(countIf(
+        COALESCE(
+          CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2ejpf8md&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) &gt; COALESCE(
+            CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2jvp8fse&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))),
+            CAST(&#x27;1900-01-01&#x27; AS Nullable(DateTime64(6, &#x27;UTC&#x27;)))
+          ),
+          FALSE
+        )
+      ) AS Nullable(Int64)),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot;,
+    COALESCE(
+      CAST(countIf(
+        COALESCE(
+          (CAST(base_agg.&quot;RELATED_BATCH_ROW_25QYSR12__related_batch_2g5d12jc&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) IS NOT NULL),
+          FALSE
+        )
+      ) AS Nullable(Int64)),
+      0
+    ) AS &quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot;
+  FROM keys_unnamed_2grn49h4__w0
+  LEFT JOIN CTE_2_base_aggregation__w0 AS base_agg
+    ON CAST(keys_unnamed_2grn49h4__w0.&quot;USER_ID&quot; AS Nullable(Int64)) = base_agg.&quot;UNNAMED_FEATURE_QAYVPX&quot;
+)
+SELECT
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_2nqnh93f&quot; AS Nullable(Int64)) AS &quot;SIGNED_UP&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_26z4v81a&quot; AS Nullable(Int64)) AS &quot;ONBOARDED&quot;,
+  CAST(&quot;AGGREGATE_THA2H1DY__feature_or_field_zcd8zecs&quot; AS Nullable(Int64)) AS &quot;PLAYED&quot;
+FROM CTE_3_aggregation__w0
+SETTINGS query_plan_merge_expressions = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_events_query__w2&quot; as (
+  select
+    *,
+    &quot;event_type&quot; as &quot;final_row__event_type&quot;,
+    &quot;ts&quot; as &quot;final_row__ts&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;
+  from (
+    select
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;event_type&quot; as varchar) as &quot;event_type&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-01 09:10:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;play&#x27;, &#x27;2024-01-01 09:15:00&#x27;),
+      (&#x27;4&#x27;, &#x27;2&#x27;, &#x27;signup&#x27;, &#x27;2024-01-01 10:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-02 14:30:00&#x27;),
+      (&#x27;6&#x27;, &#x27;3&#x27;, &#x27;signup&#x27;, &#x27;2024-01-03 08:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;4&#x27;, &#x27;signup&#x27;, &#x27;2024-01-05 12:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;4&#x27;, &#x27;onboard&#x27;, &#x27;2024-01-05 12:30:00&#x27;),
+      (&#x27;9&#x27;, &#x27;4&#x27;, &#x27;play&#x27;, &#x27;2024-01-05 12:35:00&#x27;)) as _source(&quot;events_key&quot;, &quot;user_id&quot;, &quot;event_type&quot;, &quot;ts&quot;)
+  ) as _wrapped
+), source_external_with_bindings_ax22qebk__w1 as (
+  select
+    &quot;source_events_query&quot;.&quot;final_row__event_type&quot; as &quot;unnamed_feature_2eq86c&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__ts&quot; as &quot;unnamed_feature_2ts3rb&quot;,
+    &quot;source_events_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_qayvpx&quot;
+  from (
+    select distinct
+      cast(&quot;events_key&quot; as bigint) as &quot;events_key&quot;
+    from (
+      select
+        unnest(
+          make_array(
+            cast(1 as bigint),
+            cast(2 as bigint),
+            cast(3 as bigint),
+            cast(4 as bigint),
+            cast(5 as bigint),
+            cast(6 as bigint),
+            cast(7 as bigint),
+            cast(8 as bigint),
+            cast(9 as bigint)
+          )
+        ) as &quot;events_key&quot;
+    ) as t_1
+  ) as &quot;source_unnamed_2ud5ra3u&quot;
+  left join &quot;_fm_isolated_events_query__w2&quot; as &quot;source_events_query&quot;
+    on &quot;source_events_query&quot;.&quot;events_key&quot; = &quot;source_unnamed_2ud5ra3u&quot;.&quot;events_key&quot;
+), cte_2_aggregation__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;play&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_2ejpf8md&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;signup&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_2g5d12jc&quot;,
+    cast(min(
+      case
+        when &quot;unnamed_feature_2eq86c&quot; = &#x27;onboard&#x27;
+        then &quot;unnamed_feature_2ts3rb&quot;
+        else cast(null as timestamp(3))
+      end
+    ) as timestamp(3)) as &quot;feature_or_field_2jvp8fse&quot;
+  from source_external_with_bindings_ax22qebk__w1
+  group by
+    &quot;unnamed_feature_qayvpx&quot;
+), cte_2_aggregation_pack__w1 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    named_struct(
+      &#x27;feature_or_field_2ejpf8md&#x27;,
+      &quot;feature_or_field_2ejpf8md&quot;,
+      &#x27;feature_or_field_2g5d12jc&#x27;,
+      &quot;feature_or_field_2g5d12jc&quot;,
+      &#x27;feature_or_field_2jvp8fse&#x27;,
+      &quot;feature_or_field_2jvp8fse&quot;
+    ) as &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation__w1
+), step_related_batch_row_25qysr12__w1 as (
+  select
+    named_struct(
+      &#x27;related_batch_2g5d12jc&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_2g5d12jc&#x27;],
+      &#x27;related_batch_2jvp8fse&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_2jvp8fse&#x27;],
+      &#x27;related_batch_2ejpf8md&#x27;,
+      &quot;aggregate_2rkassxk&quot;[&#x27;feature_or_field_2ejpf8md&#x27;]
+    ) as &quot;related_batch_row_25qysr12&quot;,
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;aggregate_2rkassxk&quot;
+  from cte_2_aggregation_pack__w1
+), cte_2_base_aggregation__w0 as (
+  select
+    &quot;unnamed_feature_qayvpx&quot;,
+    &quot;related_batch_row_25qysr12&quot;
+  from step_related_batch_row_25qysr12__w1
+), cte_2__w0 as (
+  select
+    base_agg.&quot;related_batch_row_25qysr12&quot; as &quot;related_batch_25qysr12&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint), cast(4 as bigint))) as &quot;user_id&quot;
+  ) as t_2
+  left join cte_2_base_aggregation__w0 as base_agg
+    on cast(t_2.&quot;user_id&quot; as bigint) = base_agg.&quot;unnamed_feature_qayvpx&quot;
+), cte_3_aggregation__w0 as (
+  select
+    coalesce(
+      cast(sum(
+        case
+          when coalesce(
+            &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2jvp8fse&#x27;] &gt; &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2g5d12jc&#x27;],
+            false
+          )
+          then 1
+          else 0
+        end
+      ) as bigint),
+      0
+    ) as &quot;feature_or_field_26z4v81a&quot;,
+    coalesce(
+      cast(sum(
+        case
+          when coalesce(
+            &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2ejpf8md&#x27;] &gt; coalesce(
+              &quot;related_batch_25qysr12&quot;[&#x27;related_batch_2jvp8fse&#x27;],
+              cast(&#x27;1900-01-01&#x27; as timestamp(6))
+            ),
+            false
+          )
+          then 1
+          else 0
+        end
+      ) as bigint),
+      0
+    ) as &quot;feature_or_field_zcd8zecs&quot;,
+    coalesce(
+      cast(sum(
+        case
+          when coalesce((&quot;related_batch_25qysr12&quot;[&#x27;related_batch_2g5d12jc&#x27;] is not null), false)
+          then 1
+          else 0
+        end
+      ) as bigint),
+      0
+    ) as &quot;feature_or_field_2nqnh93f&quot;
+  from cte_2__w0
+), cte_3_aggregation_pack__w0 as (
+  select
+    named_struct(
+      &#x27;feature_or_field_26z4v81a&#x27;,
+      &quot;feature_or_field_26z4v81a&quot;,
+      &#x27;feature_or_field_zcd8zecs&#x27;,
+      &quot;feature_or_field_zcd8zecs&quot;,
+      &#x27;feature_or_field_2nqnh93f&#x27;,
+      &quot;feature_or_field_2nqnh93f&quot;
+    ) as &quot;aggregate_tha2h1dy&quot;
+  from cte_3_aggregation__w0
+)
+select
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_2nqnh93f&#x27;] as &quot;signed_up&quot;,
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_26z4v81a&#x27;] as &quot;onboarded&quot;,
+  &quot;aggregate_tha2h1dy&quot;[&#x27;feature_or_field_zcd8zecs&#x27;] as &quot;played&quot;
+from cte_3_aggregation_pack__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+<section class=snippet id="help_funnel_ordered"><h2>help_funnel_ordered</h2>
+<p class=muted>Id <code>llms/7-product_patterns/funnel.slt#004.help_funnel_ordered</code>; tags: funnel, conversion_rate, related_on</p>
+<h3>FeatureQL</h3><pre>DEFINE
+    users := ENTITY(),
+    events := ENTITY(),
+    user_id := INPUT(BIGINT#users),
+    event_id := INPUT(BIGINT#events),
+    ev := INLINE_COLUMNS(
+        event_id BIGINT#events BIND TO event_id,
+        user_id BIGINT#users,
+        step VARCHAR,
+        ts TIMESTAMP
+        FROM CSV(
+            event_id,user_id,step,ts
+            1,1,cart,2024-05-01 09:00:00
+            2,1,view,2024-05-01 10:00:00
+            3,1,cart,2024-05-01 10:00:00
+            4,1,purchase,2024-05-01 12:00:00
+            5,2,view,2024-05-01 10:00:00
+            6,2,purchase,2024-05-02 10:00:00
+            7,2,cart,2024-05-03 10:00:00
+            8,2,purchase,2024-05-12 10:00:00
+            9,3,view,2024-05-01 10:00:00
+            10,3,view,2024-05-02 10:00:00
+            11,3,cart,2024-05-02 11:00:00
+        )
+    ),
+    view_ts := RELATED(
+        MIN(ev[ts]) ON ev[user_id] = user_id AND ev[step] = &#x27;view&#x27;
+    ),
+    deadline := view_ts + INTERVAL &#x27;7 days&#x27;,
+    cart_ts := RELATED(
+        MIN(ev[ts]) ON ev[user_id] = user_id AND ev[step] = &#x27;cart&#x27;
+        AND ev[ts] &gt;= view_ts
+        AND ev[ts] &lt;= deadline
+    ),
+    purchase_ts := RELATED(
+        MIN(ev[ts]) ON ev[user_id] = user_id AND ev[step] = &#x27;purchase&#x27;
+        AND ev[ts] &gt;= cart_ts
+        AND ev[ts] &lt;= deadline
+    )
+RETURN
+    user_id,
+    view_ts,
+    cart_ts,
+    purchase_ts
+FOR
+    user_id := BIND_VALUES(ARRAY(1, 2, 3)),
+    NESTED event_id := BIND_VALUES(SEQUENCE(1, 11))
+;</pre>
+<h3>Expected result</h3><table><tr><th>USER_ID <span class=muted>BIGINT</span></th><th>VIEW_TS <span class=muted>TIMESTAMP</span></th><th>CART_TS <span class=muted>TIMESTAMP</span></th><th>PURCHASE_TS <span class=muted>TIMESTAMP</span></th></tr><tr><td>1</td><td>2024-05-01 10:00:00</td><td>2024-05-01 10:00:00</td><td>2024-05-01 12:00:00</td></tr><tr><td>2</td><td>2024-05-01 10:00:00</td><td>2024-05-03 10:00:00</td><td>NULL</td></tr><tr><td>3</td><td>2024-05-01 10:00:00</td><td>2024-05-02 11:00:00</td><td>NULL</td></tr></table>
+<h3>Status per engine</h3><table><tr><th>Engine</th><th>Status</th><th>Reason</th></tr><tr><td>DuckDB</td><td>pass</td><td></td></tr><tr><td>PostgreSQL</td><td>pass</td><td></td></tr><tr><td>Trino</td><td>pass</td><td></td></tr><tr><td>ClickHouse</td><td>pass</td><td></td></tr><tr><td>Serving (embedded)</td><td>pass</td><td></td></tr><tr><td>Serving (featuremeshd)</td><td>pass</td><td></td></tr></table>
+<h3>SQL generated from FeatureQL</h3>
+<p>DuckDB:</p><pre>WITH &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS (
+  SELECT
+    *,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;,
+    &quot;step&quot; AS &quot;final_row__step&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;STEP&quot; AS TEXT) AS &quot;STEP&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+      (&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)) AS _source_7(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;STEP&quot;, &quot;TS&quot;)
+  ) AS _wrapped_7
+), keys_unnamed_2q834k9v_2_2__w27 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST([CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS BIGINT[])) AS t(&quot;USER_ID&quot;)
+), step_event_id_4__w25 AS (
+  SELECT
+    CAST(t.&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    &quot;EV&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_7BHWXF&quot;,
+    &quot;EV&quot;.&quot;final_row__ts&quot; AS &quot;UNNAMED_FEATURE_GT6Z4F&quot;,
+    &quot;EV&quot;.&quot;final_row__step&quot; AS &quot;UNNAMED_FEATURE_KHXNH6&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(11 AS BIGINT)) AS t(&quot;EVENT_ID&quot;)
+  LEFT JOIN &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS &quot;EV&quot;
+    ON &quot;EV&quot;.&quot;EVENT_ID&quot; = CAST(t.&quot;EVENT_ID&quot; AS BIGINT)
+), step_user_id_2_2__w27 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2q834k9v_2_2__w27 AS keys_unnamed_2q834k9v
+), CTE_2_base_aggregation_2__w17 AS (
+  SELECT
+    _fm_fa_g_4._fm_fa_p0 AS &quot;USER_ID&quot;,
+    _fm_fa_g_4.&quot;UNNAMED_FEATURE_2YNT79&quot;
+  FROM (
+    SELECT
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2YNT79&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot; AS _fm_fa_p0
+      FROM step_user_id_2_2__w27 AS step_user_id
+    ) AS _fm_fa_k_4
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k_4._fm_fa_p0
+    WHERE
+      step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;view&#x27;
+    GROUP BY
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+  ) AS _fm_fa_g_4
+), CTE_2_2__w17 AS (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2YNT79&quot; AS &quot;VIEW_TS&quot;
+  FROM step_user_id_2_2__w27 AS prev
+  LEFT JOIN CTE_2_base_aggregation_2__w17 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_3_base_aggregation_2__w7 AS (
+  SELECT
+    _fm_fa_v_6.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2JF1CM&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_3.&quot;USER_ID&quot;,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2JF1CM&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_3&quot; IS NULL
+          THEN CAST(&quot;VIEW_TS&quot; + TO_MONTHS(
+            CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+          ) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_3&quot; &gt;= 1 AND &quot;_FM_SHARED_3&quot; &lt;= 9999
+          THEN CAST(&quot;VIEW_TS&quot; + TO_MONTHS(
+            CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+          ) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))
+          ELSE ERROR(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+          )
+        END AS &quot;DEADLINE&quot;,
+        &quot;VIEW_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(&quot;VIEW_TS&quot; + TO_MONTHS(CAST(&quot;_FM_SHARED_4&quot; AS INT)) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(&quot;_FM_SHARED_4&quot; AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))) AS &quot;_FM_SHARED_3&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS &quot;_FM_SHARED_4&quot;
+          FROM CTE_2_2__w17 AS CTE_2
+        ) AS CTE_2
+      ) AS CTE_2
+    ) AS _fm_fa_q_3
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;cart&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_3.&quot;VIEW_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_3.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_3.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_6
+), CTE_3_2__w7 AS (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2JF1CM&quot; AS &quot;CART_TS&quot;
+  FROM CTE_2_2__w17 AS prev
+  LEFT JOIN CTE_3_base_aggregation_2__w7 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_3.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_7DWAR4&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;USER_ID&quot;,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_7DWAR4&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_1&quot; IS NULL
+          THEN CAST(&quot;VIEW_TS&quot; + TO_MONTHS(
+            CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+          ) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_1&quot; &gt;= 1 AND &quot;_FM_SHARED_1&quot; &lt;= 9999
+          THEN CAST(&quot;VIEW_TS&quot; + TO_MONTHS(
+            CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS INT)
+          ) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))
+          ELSE ERROR(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+          )
+        END AS &quot;DEADLINE&quot;,
+        &quot;CART_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(&quot;VIEW_TS&quot; + TO_MONTHS(CAST(&quot;_FM_SHARED_2&quot; AS INT)) + TO_MICROSECONDS(
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(&quot;_FM_SHARED_2&quot; AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT)
+          ) AS TIMESTAMP(3))) AS &quot;_FM_SHARED_1&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS &quot;_FM_SHARED_2&quot;
+          FROM CTE_3_2__w7 AS CTE_3
+        ) AS CTE_3
+      ) AS CTE_3
+    ) AS _fm_fa_q_2
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;purchase&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_2.&quot;CART_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_2.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_3
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;CART_TS&quot;,
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_7DWAR4&quot; AS &quot;PURCHASE_TS&quot;
+  FROM CTE_3_2__w7 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;VIEW_TS&quot;,
+  &quot;CART_TS&quot;,
+  &quot;PURCHASE_TS&quot;
+FROM CTE_4__w0</pre>
+<p>PostgreSQL:</p><pre>WITH &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS (
+  SELECT
+    *,
+    &quot;TS&quot; AS &quot;final_row__ts&quot;,
+    &quot;USER_ID&quot; AS &quot;final_row__user_id&quot;,
+    &quot;STEP&quot; AS &quot;final_row__step&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;STEP&quot; AS VARCHAR) AS &quot;STEP&quot;,
+      CAST(&quot;TS&quot; AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+      (&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)) AS _source_7(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;STEP&quot;, &quot;TS&quot;)
+  ) AS _wrapped_7
+), keys_unnamed_2q834k9v_2_2__w27 AS (
+  SELECT
+    CAST(t_8.&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM (VALUES
+    (CAST(1 AS BIGINT)),
+    (CAST(2 AS BIGINT)),
+    (CAST(3 AS BIGINT))) AS t_8(&quot;USER_ID&quot;)
+), step_event_id_4__w25 AS (
+  SELECT
+    CAST(t.&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    &quot;EV&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_7BHWXF&quot;,
+    &quot;EV&quot;.&quot;final_row__ts&quot; AS &quot;UNNAMED_FEATURE_GT6Z4F&quot;,
+    &quot;EV&quot;.&quot;final_row__step&quot; AS &quot;UNNAMED_FEATURE_KHXNH6&quot;
+  FROM GENERATE_SERIES(CAST(1 AS BIGINT), CAST(11 AS BIGINT)) AS t(&quot;EVENT_ID&quot;)
+  LEFT JOIN &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS &quot;EV&quot;
+    ON &quot;EV&quot;.&quot;EVENT_ID&quot; = CAST(t.&quot;EVENT_ID&quot; AS BIGINT)
+), step_user_id_2_2__w27 AS NOT MATERIALIZED (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM keys_unnamed_2q834k9v_2_2__w27 AS keys_unnamed_2q834k9v
+), step_unnamed_feature_2sc8fb_2__w13 AS NOT MATERIALIZED (
+  SELECT
+    &quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;cart&#x27; AS &quot;UNNAMED_FEATURE_2SC8FB&quot;,
+    &quot;UNNAMED_FEATURE_7BHWXF&quot;,
+    &quot;UNNAMED_FEATURE_GT6Z4F&quot;
+  FROM step_event_id_4__w25 AS step_event_id
+), CTE_2_base_aggregation_2__w17 AS (
+  SELECT
+    _fm_fa_g_4._fm_fa_p0 AS &quot;USER_ID&quot;,
+    _fm_fa_g_4.&quot;UNNAMED_FEATURE_2YNT79&quot;
+  FROM (
+    SELECT
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2YNT79&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot; AS _fm_fa_p0
+      FROM step_user_id_2_2__w27 AS step_user_id
+    ) AS _fm_fa_k_4
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k_4._fm_fa_p0
+    WHERE
+      step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;view&#x27;
+    GROUP BY
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+  ) AS _fm_fa_g_4
+), CTE_2_2__w17 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2YNT79&quot; AS &quot;VIEW_TS&quot;
+  FROM step_user_id_2_2__w27 AS prev
+  LEFT JOIN CTE_2_base_aggregation_2__w17 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_3_base_aggregation_2__w7 AS (
+  SELECT
+    _fm_fa_v_6.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2JF1CM&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_3.&quot;USER_ID&quot;,
+      CAST(MIN(step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2JF1CM&quot;
+    FROM step_unnamed_feature_2sc8fb_2__w13 AS step_unnamed_feature_2sc8fb
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_5&quot; IS NULL
+          THEN CAST(&quot;VIEW_TS&quot; + CAST(ROUND(
+            CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+          ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_5&quot; &gt;= 1 AND &quot;_FM_SHARED_5&quot; &lt;= 9999
+          THEN CAST(&quot;VIEW_TS&quot; + CAST(ROUND(
+            CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+          ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+          ELSE CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS TIMESTAMP(3))
+        END AS &quot;DEADLINE&quot;,
+        &quot;VIEW_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(&quot;VIEW_TS&quot; + &quot;_FM_SHARED_6&quot; * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(&quot;_FM_SHARED_6&quot; AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))) AS &quot;_FM_SHARED_5&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS &quot;_FM_SHARED_6&quot;
+          FROM CTE_2_2__w17 AS CTE_2
+        ) AS CTE_2
+      ) AS CTE_2
+    ) AS _fm_fa_q_3
+      ON step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+            AND step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_2SC8FB&quot;
+          )
+          AND step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_3.&quot;VIEW_TS&quot;
+        )
+        AND step_unnamed_feature_2sc8fb.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_3.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_3.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_6
+), CTE_3_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_2.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2JF1CM&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_1.&quot;USER_ID&quot;,
+      CAST(MIN(step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2JF1CM&quot;
+    FROM step_unnamed_feature_2sc8fb_2__w13 AS step_unnamed_feature_2sc8fb__w1
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_3&quot; IS NULL
+          THEN CAST(&quot;VIEW_TS&quot; + CAST(ROUND(
+            CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+          ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_3&quot; &gt;= 1 AND &quot;_FM_SHARED_3&quot; &lt;= 9999
+          THEN CAST(&quot;VIEW_TS&quot; + CAST(ROUND(
+            CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+          ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+          ELSE CAST(CAST(CAST(NULLIF(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;,
+            CAST(RANDOM() AS TEXT)
+          ) AS INT) AS TEXT) AS TIMESTAMP(3))
+        END AS &quot;DEADLINE&quot;,
+        &quot;VIEW_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(&quot;VIEW_TS&quot; + &quot;_FM_SHARED_4&quot; * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+            CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(&quot;_FM_SHARED_4&quot; AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+          ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))) AS &quot;_FM_SHARED_3&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(
+              CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+            ) AS BIGINT) AS &quot;_FM_SHARED_4&quot;
+          FROM CTE_2_2__w17 AS CTE_2
+        ) AS CTE_2
+      ) AS CTE_2
+    ) AS _fm_fa_q_1
+      ON step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_1.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_1.&quot;USER_ID&quot;
+            AND step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_2SC8FB&quot;
+          )
+          AND step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_1.&quot;VIEW_TS&quot;
+        )
+        AND step_unnamed_feature_2sc8fb__w1.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_1.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_1.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_2
+), step_deadline_3__w7 AS (
+  SELECT
+    CASE
+      WHEN prev.&quot;_FM_SHARED_1&quot; IS NULL
+      THEN CAST(prev.&quot;VIEW_TS&quot; + CAST(ROUND(
+        CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+      ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+        CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+          CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+        ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+      ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+      WHEN prev.&quot;_FM_SHARED_1&quot; &gt;= 1 AND prev.&quot;_FM_SHARED_1&quot; &lt;= 9999
+      THEN CAST(prev.&quot;VIEW_TS&quot; + CAST(ROUND(
+        CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+      ) AS BIGINT) * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+        CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(
+          CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+        ) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+      ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))
+      ELSE CAST(CAST(CAST(NULLIF(
+        &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;,
+        CAST(RANDOM() AS TEXT)
+      ) AS INT) AS TEXT) AS TIMESTAMP(3))
+    END AS &quot;DEADLINE&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2JF1CM&quot; AS &quot;CART_TS&quot;,
+    prev.&quot;USER_ID&quot;
+  FROM (
+    SELECT
+      *,
+      EXTRACT(YEAR FROM CAST(prev.&quot;VIEW_TS&quot; + &quot;_FM_SHARED_2&quot; * INTERVAL &#x27;1 MONTH&#x27; + CAST((
+        CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(&quot;_FM_SHARED_2&quot; AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+      ) AS BIGINT) * INTERVAL &#x27;1 MICROSECOND&#x27; AS TIMESTAMP(3))) AS &quot;_FM_SHARED_1&quot;
+    FROM (
+      SELECT
+        *,
+        CAST(ROUND(
+          CAST(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE PRECISION) / 1e20 AS DECIMAL)
+        ) AS BIGINT) AS &quot;_FM_SHARED_2&quot;
+      FROM CTE_2_2__w17 AS prev
+    ) AS prev
+  ) AS prev
+  LEFT JOIN CTE_3_base_aggregation_2__w7 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_3__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2JF1CM&quot; AS &quot;CART_TS&quot;
+  FROM CTE_2_2__w17 AS prev
+  LEFT JOIN CTE_3_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_3.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_7DWAR4&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;USER_ID&quot;,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_7DWAR4&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        &quot;DEADLINE&quot;,
+        &quot;CART_TS&quot;
+      FROM step_deadline_3__w7 AS step_deadline
+    ) AS _fm_fa_q_2
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;purchase&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_2.&quot;CART_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_2.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_3
+), CTE_4__w0 AS NOT MATERIALIZED (
+  SELECT
+    prev.&quot;CART_TS&quot;,
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_7DWAR4&quot; AS &quot;PURCHASE_TS&quot;
+  FROM CTE_3__w0 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;VIEW_TS&quot;,
+  &quot;CART_TS&quot;,
+  &quot;PURCHASE_TS&quot;
+FROM CTE_4__w0</pre>
+<p>Trino:</p><pre>WITH &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS (
+  SELECT
+    *,
+    &quot;ts&quot; AS &quot;final_row__ts&quot;,
+    &quot;user_id&quot; AS &quot;final_row__user_id&quot;,
+    &quot;step&quot; AS &quot;final_row__step&quot;
+  FROM (
+    SELECT
+      CAST(&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+      CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;,
+      CAST(&quot;STEP&quot; AS VARCHAR) AS &quot;STEP&quot;,
+      CAST(REPLACE(&quot;TS&quot;, &#x27;T&#x27;, &#x27; &#x27;) AS TIMESTAMP(3)) AS &quot;TS&quot;
+    FROM (VALUES
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+      (&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)) AS _source_7(&quot;EVENT_ID&quot;, &quot;USER_ID&quot;, &quot;STEP&quot;, &quot;TS&quot;)
+  ) AS _wrapped_7
+), keys_unnamed_2bzenh2j_3__w28 AS (
+  SELECT
+    &quot;EVENT_ID&quot;
+  FROM UNNEST(CAST(IF(
+    CAST(1 AS BIGINT) = CAST(11 AS BIGINT),
+    ARRAY[CAST(1 AS BIGINT)],
+    IF(
+      CAST(CEIL((
+        CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+      ) * 1E0 / 1) AS BIGINT) &lt; 1,
+      FILTER(ARRAY[CAST(1 AS BIGINT)], _fm_x -&gt; FALSE),
+      FILTER(
+        TRANSFORM(
+          ARRAY_UNION(
+            FLATTEN(
+              TRANSFORM(
+                SEQUENCE(
+                  0,
+                  CAST(CEIL(
+                    CAST(CEIL((
+                      CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT) / CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    )
+                  ) AS BIGINT) - 1
+                ),
+                _fm_i -&gt; TRANSFORM(
+                  SEQUENCE(
+                    0,
+                    CAST(CEIL(
+                      SQRT(CAST(CEIL((
+                        CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+                      ) * 1E0 / 1) AS BIGINT))
+                    ) AS BIGINT) - 1
+                  ),
+                  _fm_j -&gt; _fm_i * CAST(CEIL(
+                    SQRT(CAST(CEIL((
+                      CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+                    ) * 1E0 / 1) AS BIGINT))
+                  ) AS BIGINT) + _fm_j
+                )
+              )
+            ),
+            ARRAY[CAST(CEIL((
+              CAST(11 AS BIGINT) - CAST(1 AS BIGINT)
+            ) * 1E0 / 1) AS BIGINT)]
+          ),
+          _fm_x -&gt; CAST(1 AS BIGINT) + _fm_x * 1
+        ),
+        _fm_x -&gt; CASE
+          WHEN CAST(11 AS BIGINT) &lt; CAST(1 AS BIGINT)
+          THEN _fm_x &gt;= CAST(11 AS BIGINT) AND _fm_x &lt;= CAST(1 AS BIGINT)
+          ELSE _fm_x &gt;= CAST(1 AS BIGINT) AND _fm_x &lt;= CAST(11 AS BIGINT)
+        END
+      )
+    )
+  ) AS ARRAY(BIGINT))) AS t(&quot;EVENT_ID&quot;)
+), keys_unnamed_2q834k9v_2_2__w27 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM UNNEST(CAST(ARRAY[CAST(1 AS BIGINT), CAST(2 AS BIGINT), CAST(3 AS BIGINT)] AS ARRAY(BIGINT))) AS t(&quot;USER_ID&quot;)
+), step_event_id_4__w25 AS (
+  SELECT
+    CAST(keys_unnamed_2bzenh2j.&quot;EVENT_ID&quot; AS BIGINT) AS &quot;EVENT_ID&quot;,
+    &quot;EV&quot;.&quot;final_row__user_id&quot; AS &quot;UNNAMED_FEATURE_7BHWXF&quot;,
+    &quot;EV&quot;.&quot;final_row__ts&quot; AS &quot;UNNAMED_FEATURE_GT6Z4F&quot;,
+    &quot;EV&quot;.&quot;final_row__step&quot; AS &quot;UNNAMED_FEATURE_KHXNH6&quot;
+  FROM keys_unnamed_2bzenh2j_3__w28 AS keys_unnamed_2bzenh2j
+  LEFT JOIN &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS &quot;EV&quot;
+    ON &quot;EV&quot;.&quot;EVENT_ID&quot; = CAST(keys_unnamed_2bzenh2j.&quot;EVENT_ID&quot; AS BIGINT)
+), step_user_id_2_2__w27 AS (
+  SELECT
+    CAST(&quot;USER_ID&quot; AS BIGINT) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2q834k9v_2_2__w27 AS keys_unnamed_2q834k9v
+), CTE_2_base_aggregation_2__w17 AS (
+  SELECT
+    _fm_fa_g_4._fm_fa_p0 AS &quot;USER_ID&quot;,
+    _fm_fa_g_4.&quot;UNNAMED_FEATURE_2YNT79&quot;
+  FROM (
+    SELECT
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; AS _fm_fa_p0,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2YNT79&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot; AS _fm_fa_p0
+      FROM step_user_id_2_2__w27 AS step_user_id
+    ) AS _fm_fa_k_4
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_k_4._fm_fa_p0
+    WHERE
+      step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;view&#x27;
+    GROUP BY
+      step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot;
+  ) AS _fm_fa_g_4
+), CTE_2_2__w17 AS (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2YNT79&quot; AS &quot;VIEW_TS&quot;
+  FROM step_user_id_2_2__w27 AS prev
+  LEFT JOIN CTE_2_base_aggregation_2__w17 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_3_base_aggregation_2__w7 AS (
+  SELECT
+    _fm_fa_v_6.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2JF1CM&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_3.&quot;USER_ID&quot;,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_2JF1CM&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_3&quot; IS NULL
+          THEN CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            (
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000
+            ) % 86400000,
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 86400000000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_3&quot; &gt;= 1 AND &quot;_FM_SHARED_3&quot; &lt;= 9999
+          THEN CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            (
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000
+            ) % 86400000,
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 86400000000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))
+          ELSE FAIL(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+          )
+        END AS &quot;DEADLINE&quot;,
+        &quot;VIEW_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            CAST((
+              &quot;_FM_SHARED_4&quot; / 1000
+            ) % 86400000 AS BIGINT),
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST(&quot;_FM_SHARED_4&quot; / 86400000000 AS BIGINT),
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))) AS &quot;_FM_SHARED_3&quot;
+        FROM (
+          SELECT
+            *,
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) AS &quot;_FM_SHARED_4&quot;
+          FROM CTE_2_2__w17 AS CTE_2
+        ) AS CTE_2
+      ) AS CTE_2
+    ) AS _fm_fa_q_3
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;cart&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_3.&quot;VIEW_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_3.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_3.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_6
+), CTE_3_2__w7 AS (
+  SELECT
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2JF1CM&quot; AS &quot;CART_TS&quot;
+  FROM CTE_2_2__w17 AS prev
+  LEFT JOIN CTE_3_base_aggregation_2__w7 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_3.&quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_7DWAR4&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_2.&quot;USER_ID&quot;,
+      CAST(MIN(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;) AS TIMESTAMP(3)) AS &quot;UNNAMED_FEATURE_7DWAR4&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_1&quot; IS NULL
+          THEN CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            (
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000
+            ) % 86400000,
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 86400000000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))
+          WHEN &quot;_FM_SHARED_1&quot; &gt;= 1 AND &quot;_FM_SHARED_1&quot; &lt;= 9999
+          THEN CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            (
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 1000
+            ) % 86400000,
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST((
+                CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+              ) AS BIGINT) / 86400000000,
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))
+          ELSE FAIL(
+            &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+          )
+        END AS &quot;DEADLINE&quot;,
+        &quot;CART_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(DATE_ADD(
+            &#x27;MILLISECOND&#x27;,
+            CAST((
+              &quot;_FM_SHARED_2&quot; / 1000
+            ) % 86400000 AS BIGINT),
+            DATE_ADD(
+              &#x27;DAY&#x27;,
+              CAST(&quot;_FM_SHARED_2&quot; / 86400000000 AS BIGINT),
+              DATE_ADD(
+                &#x27;MONTH&#x27;,
+                CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT),
+                &quot;VIEW_TS&quot;
+              )
+            )
+          ) AS TIMESTAMP(3))) AS &quot;_FM_SHARED_1&quot;
+        FROM (
+          SELECT
+            *,
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) - CAST(CAST(ROUND(CAST(CAST(&#x27;604800000000&#x27; AS DECIMAL(38, 0)) AS DOUBLE) / 1e20) AS BIGINT) AS DECIMAL(38, 0)) * CAST(&#x27;100000000000000000000&#x27; AS DECIMAL(38, 0))
+            ) AS BIGINT) AS &quot;_FM_SHARED_2&quot;
+          FROM CTE_3_2__w7 AS CTE_3
+        ) AS CTE_3
+      ) AS CTE_3
+    ) AS _fm_fa_q_2
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_2.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;purchase&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_2.&quot;CART_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_2.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_2.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_3
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;CART_TS&quot;,
+    prev.&quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_7DWAR4&quot; AS &quot;PURCHASE_TS&quot;
+  FROM CTE_3_2__w7 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;VIEW_TS&quot;,
+  &quot;CART_TS&quot;,
+  &quot;PURCHASE_TS&quot;
+FROM CTE_4__w0</pre>
+<p>ClickHouse:</p><pre>WITH &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS (
+  SELECT
+    *,
+    toNullable(&quot;TS&quot;) AS &quot;final_row__ts&quot;,
+    toNullable(&quot;USER_ID&quot;) AS &quot;final_row__user_id&quot;,
+    toNullable(&quot;STEP&quot;) AS &quot;final_row__step&quot;
+  FROM (
+    SELECT
+      CAST(_source_7.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;,
+      CAST(_source_7.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;,
+      CAST(_source_7.&quot;STEP&quot; AS Nullable(String)) AS &quot;STEP&quot;,
+      CAST(_source_7.&quot;TS&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;TS&quot;
+    FROM (
+      SELECT
+        tupleElement(_fm_t, 1) AS &quot;EVENT_ID&quot;,
+        tupleElement(_fm_t, 2) AS &quot;USER_ID&quot;,
+        tupleElement(_fm_t, 3) AS &quot;STEP&quot;,
+        tupleElement(_fm_t, 4) AS &quot;TS&quot;
+      FROM (
+        SELECT
+          arrayJoin(
+            [
+              tuple(&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+              tuple(&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+              tuple(&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+              tuple(&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+              tuple(&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+              tuple(&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+              tuple(&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+              tuple(&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+              tuple(&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+              tuple(&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+              tuple(&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)
+            ]
+          ) AS _fm_t
+      )
+    ) AS _source_7
+  ) AS _wrapped_7
+), keys_unnamed_2q834k9v_2_2__w27 AS (
+  SELECT
+    &quot;USER_ID&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST([
+          CAST(1 AS Nullable(Int64)),
+          CAST(2 AS Nullable(Int64)),
+          CAST(3 AS Nullable(Int64))
+        ] AS Array(Nullable(Int64)))
+      ) AS &quot;USER_ID&quot;
+  ) AS t
+), step_event_id_4__w25 AS (
+  SELECT
+    CAST(t_7.&quot;EVENT_ID&quot; AS Nullable(Int64)) AS &quot;EVENT_ID&quot;,
+    CAST(&quot;EV&quot;.&quot;final_row__user_id&quot; AS Nullable(Int64)) AS &quot;UNNAMED_FEATURE_7BHWXF&quot;,
+    CAST(&quot;EV&quot;.&quot;final_row__ts&quot; AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_GT6Z4F&quot;,
+    CAST(&quot;EV&quot;.&quot;final_row__step&quot; AS Nullable(String)) AS &quot;UNNAMED_FEATURE_KHXNH6&quot;
+  FROM (
+    SELECT
+      arrayJoin(
+        CAST(range(
+          toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0)),
+          assumeNotNull(
+            CASE
+              WHEN CAST(1 AS Nullable(Int64)) IS NULL
+              OR CAST(11 AS Nullable(Int64)) IS NULL
+              OR 1 IS NULL
+              THEN toInt64(ifNull(CAST(1 AS Nullable(Int64)), 0))
+              ELSE toInt64(CAST(11 AS Nullable(Int64)) + CASE WHEN 1 &lt; 0 THEN -1 ELSE 1 END)
+            END
+          ),
+          toInt64(ifNull(1, 1))
+        ) AS Array(Nullable(Int64)))
+      ) AS &quot;EVENT_ID&quot;
+  ) AS t_7
+  LEFT JOIN &quot;_fm_isolated_EV_QUERY_3__w26&quot; AS &quot;EV&quot;
+    ON &quot;EV&quot;.&quot;EVENT_ID&quot; = CAST(t_7.&quot;EVENT_ID&quot; AS Nullable(Int64))
+), step_user_id_2_2__w27 AS (
+  SELECT
+    CAST(keys_unnamed_2q834k9v.&quot;USER_ID&quot; AS Nullable(Int64)) AS &quot;USER_ID&quot;
+  FROM keys_unnamed_2q834k9v_2_2__w27 AS keys_unnamed_2q834k9v
+), CTE_2_base_aggregation_2__w21 AS (
+  SELECT
+    _fm_fa_v_7.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2YNT79&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_7.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+      CAST(MIN(toNullable(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;)) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_2YNT79&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;
+      FROM step_user_id_2_2__w27 AS step_user_id
+    ) AS _fm_fa_q_7
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_7.&quot;USER_ID&quot;
+    WHERE
+      (
+        step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_7.&quot;USER_ID&quot;
+        AND (
+          step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;view&#x27;
+        )
+      )
+    GROUP BY
+      _fm_fa_q_7.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_7
+), CTE_2_2__w21 AS (
+  SELECT
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2YNT79&quot; AS &quot;VIEW_TS&quot;
+  FROM step_user_id_2_2__w27 AS prev
+  LEFT JOIN CTE_2_base_aggregation_2__w21 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_3_base_aggregation_2__w9 AS (
+  SELECT
+    _fm_fa_v_6.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_2JF1CM&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_6.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+      CAST(MIN(toNullable(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;)) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_2JF1CM&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_3&quot; IS NULL
+          THEN CAST(addMicroseconds(
+            addMonths(
+              toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;),
+              CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64))
+            ),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          WHEN &quot;_FM_SHARED_3&quot; &gt;= 1 AND &quot;_FM_SHARED_3&quot; &lt;= 9999
+          THEN CAST(addMicroseconds(
+            addMonths(
+              toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;),
+              CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64))
+            ),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CASE
+            WHEN throwIf(
+              1,
+              &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(DateTime(3))&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(DateTime(3))&#x27;))
+          END
+        END AS &quot;DEADLINE&quot;,
+        &quot;VIEW_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(addMicroseconds(
+            addMonths(toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;), &quot;_FM_SHARED_4&quot;),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(&quot;_FM_SHARED_4&quot; AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))) AS &quot;_FM_SHARED_3&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(
+              CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+            ) AS Nullable(Int64)) AS &quot;_FM_SHARED_4&quot;
+          FROM CTE_2_2__w21 AS CTE_2
+        ) AS CTE_2
+      ) AS CTE_2
+    ) AS _fm_fa_q_6
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_6.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_6.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;cart&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_6.&quot;VIEW_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_6.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_6.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_6
+), CTE_3_2__w9 AS (
+  SELECT
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot; AS &quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_2JF1CM&quot; AS &quot;CART_TS&quot;
+  FROM CTE_2_2__w21 AS prev
+  LEFT JOIN CTE_3_base_aggregation_2__w9 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+), CTE_4_base_aggregation__w0 AS (
+  SELECT
+    _fm_fa_v_3.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    &quot;UNNAMED_FEATURE_7DWAR4&quot;
+  FROM (
+    SELECT
+      _fm_fa_q_3.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+      CAST(MIN(toNullable(step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot;)) AS Nullable(DateTime64(3, &#x27;UTC&#x27;))) AS &quot;UNNAMED_FEATURE_7DWAR4&quot;
+    FROM step_event_id_4__w25 AS step_event_id
+    INNER JOIN (
+      SELECT DISTINCT
+        &quot;USER_ID&quot;,
+        CASE
+          WHEN &quot;_FM_SHARED_1&quot; IS NULL
+          THEN CAST(addMicroseconds(
+            addMonths(
+              toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;),
+              CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64))
+            ),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          WHEN &quot;_FM_SHARED_1&quot; &gt;= 1 AND &quot;_FM_SHARED_1&quot; &lt;= 9999
+          THEN CAST(addMicroseconds(
+            addMonths(
+              toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;),
+              CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64))
+            ),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(CAST(ROUND(
+                CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+              ) AS Nullable(Int64)) AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))
+          ELSE CASE
+            WHEN throwIf(
+              2,
+              &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+            ) = 0
+            THEN defaultValueOfTypeName(&#x27;Nullable(DateTime(3))&#x27;)
+            ELSE materialize(defaultValueOfTypeName(&#x27;Nullable(DateTime(3))&#x27;))
+          END
+        END AS &quot;DEADLINE&quot;,
+        &quot;CART_TS&quot;
+      FROM (
+        SELECT
+          *,
+          EXTRACT(YEAR FROM CAST(addMicroseconds(
+            addMonths(toDateTime64(&quot;VIEW_TS&quot;, 6, &#x27;UTC&#x27;), &quot;_FM_SHARED_2&quot;),
+            CAST((
+              CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) - CAST(&quot;_FM_SHARED_2&quot; AS Nullable(Decimal(38, 0))) * CAST(&#x27;100000000000000000000&#x27; AS Nullable(Decimal(38, 0)))
+            ) AS Nullable(Int64))
+          ) AS Nullable(DateTime64(3, &#x27;UTC&#x27;)))) AS &quot;_FM_SHARED_1&quot;
+        FROM (
+          SELECT
+            *,
+            CAST(ROUND(
+              CAST(CAST(&#x27;604800000000&#x27; AS Nullable(Decimal(38, 0))) AS Nullable(Float64)) / 1e20
+            ) AS Nullable(Int64)) AS &quot;_FM_SHARED_2&quot;
+          FROM CTE_3_2__w9 AS CTE_3
+        ) AS CTE_3
+      ) AS CTE_3
+    ) AS _fm_fa_q_3
+      ON step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+    WHERE
+      (
+        (
+          (
+            step_event_id.&quot;UNNAMED_FEATURE_7BHWXF&quot; = _fm_fa_q_3.&quot;USER_ID&quot;
+            AND (
+              step_event_id.&quot;UNNAMED_FEATURE_KHXNH6&quot; = &#x27;purchase&#x27;
+            )
+          )
+          AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &gt;= _fm_fa_q_3.&quot;CART_TS&quot;
+        )
+        AND step_event_id.&quot;UNNAMED_FEATURE_GT6Z4F&quot; &lt;= _fm_fa_q_3.&quot;DEADLINE&quot;
+      )
+    GROUP BY
+      _fm_fa_q_3.&quot;USER_ID&quot;
+  ) AS _fm_fa_v_3
+), CTE_4__w0 AS (
+  SELECT
+    prev.&quot;CART_TS&quot; AS &quot;CART_TS&quot;,
+    prev.&quot;USER_ID&quot; AS &quot;USER_ID&quot;,
+    prev.&quot;VIEW_TS&quot; AS &quot;VIEW_TS&quot;,
+    base_agg.&quot;UNNAMED_FEATURE_7DWAR4&quot; AS &quot;PURCHASE_TS&quot;
+  FROM CTE_3_2__w9 AS prev
+  LEFT JOIN CTE_4_base_aggregation__w0 AS base_agg
+    ON prev.&quot;USER_ID&quot; = base_agg.&quot;USER_ID&quot;
+)
+SELECT
+  &quot;USER_ID&quot;,
+  &quot;VIEW_TS&quot;,
+  &quot;CART_TS&quot;,
+  &quot;PURCHASE_TS&quot;
+FROM CTE_4__w0
+SETTINGS query_plan_merge_expressions = 0, enable_join_runtime_filters = 0</pre>
+<p>Serving (embedded):</p><pre>/* start_of_query reference: default */
+
+with &quot;_fm_isolated_ev_query_2_2__w20&quot; as (
+  select
+    *,
+    &quot;ts&quot; as &quot;final_row__ts&quot;,
+    &quot;user_id&quot; as &quot;final_row__user_id&quot;,
+    &quot;step&quot; as &quot;final_row__step&quot;
+  from (
+    select
+      cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;step&quot; as varchar) as &quot;step&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+      (&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)) as _source_1(&quot;event_id&quot;, &quot;user_id&quot;, &quot;step&quot;, &quot;ts&quot;)
+  ) as _wrapped_1
+), &quot;_fm_isolated_ev_query_3__w11&quot; as (
+  select
+    *,
+    named_struct(&#x27;ts&#x27;, &quot;ts&quot;, &#x27;user_id&#x27;, &quot;user_id&quot;, &#x27;step&#x27;, &quot;step&quot;) as &quot;final_row&quot;
+  from (
+    select
+      cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;,
+      cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;,
+      cast(&quot;step&quot; as varchar) as &quot;step&quot;,
+      cast(&quot;ts&quot; as timestamp(3)) as &quot;ts&quot;
+    from (values
+      (&#x27;1&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 09:00:00&#x27;),
+      (&#x27;2&#x27;, &#x27;1&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;3&#x27;, &#x27;1&#x27;, &#x27;cart&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;4&#x27;, &#x27;1&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-01 12:00:00&#x27;),
+      (&#x27;5&#x27;, &#x27;2&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;6&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;7&#x27;, &#x27;2&#x27;, &#x27;cart&#x27;, &#x27;2024-05-03 10:00:00&#x27;),
+      (&#x27;8&#x27;, &#x27;2&#x27;, &#x27;purchase&#x27;, &#x27;2024-05-12 10:00:00&#x27;),
+      (&#x27;9&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-01 10:00:00&#x27;),
+      (&#x27;10&#x27;, &#x27;3&#x27;, &#x27;view&#x27;, &#x27;2024-05-02 10:00:00&#x27;),
+      (&#x27;11&#x27;, &#x27;3&#x27;, &#x27;cart&#x27;, &#x27;2024-05-02 11:00:00&#x27;)) as _source_3(&quot;event_id&quot;, &quot;user_id&quot;, &quot;step&quot;, &quot;ts&quot;)
+  ) as _wrapped_3
+), step_user_id_2_2__w27 as (
+  select
+    cast(&quot;user_id&quot; as bigint) as &quot;user_id&quot;
+  from (
+    select
+      unnest(make_array(cast(1 as bigint), cast(2 as bigint), cast(3 as bigint))) as &quot;user_id&quot;
+  ) as t_1
+), step_event_id_2_2__w28 as (
+  select
+    cast(&quot;event_id&quot; as bigint) as &quot;event_id&quot;
+  from (
+    select
+      unnest(cast(generate_series(cast(1 as bigint), cast(11 as bigint)) as array&lt;bigint&gt;)) as &quot;event_id&quot;
+  ) as t_2
+), source_external_with_bindings_ma1bhzx2_2__w12 as (
+  select
+    source_unnamed_2q834k9v_1.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_ev_query&quot;.&quot;final_row__ts&quot; as &quot;unnamed_feature_gt6z4f&quot;,
+    &quot;source_ev_query&quot;.&quot;final_row__user_id&quot; as &quot;unnamed_feature_7bhwxf&quot;,
+    &quot;source_ev_query&quot;.&quot;final_row__step&quot; as &quot;unnamed_feature_khxnh6&quot;
+  from (
+    select distinct
+      &quot;user_id&quot;
+    from step_user_id_2_2__w27 as step_user_id
+  ) as source_unnamed_2q834k9v_1
+  cross join (
+    select distinct
+      &quot;event_id&quot;
+    from step_event_id_2_2__w28 as step_event_id
+  ) as source_unnamed_2bzenh2j_1
+  left join &quot;_fm_isolated_ev_query_2_2__w20&quot; as &quot;source_ev_query&quot;
+    on (&quot;source_ev_query&quot;.&quot;event_id&quot; = source_unnamed_2bzenh2j_1.&quot;event_id&quot;)
+    and (&quot;source_ev_query&quot;.&quot;user_id&quot; = source_unnamed_2q834k9v_1.&quot;user_id&quot;)
+), source_external_with_bindings_x6fws15s_2__w8 as (
+  select
+    source_unnamed_2q834k9v_3.&quot;user_id&quot; as &quot;user_id&quot;, /*  */
+    &quot;source_ev_query&quot;.&quot;final_row&quot; as &quot;ev&quot;
+  from (
+    select distinct
+      &quot;user_id&quot;
+    from step_user_id_2_2__w27 as step_user_id
+  ) as source_unnamed_2q834k9v_3
+  cross join (
+    select distinct
+      &quot;event_id&quot;
+    from step_event_id_2_2__w28 as step_event_id
+  ) as source_unnamed_2bzenh2j_3
+  left join &quot;_fm_isolated_ev_query_3__w11&quot; as &quot;source_ev_query&quot;
+    on (&quot;source_ev_query&quot;.&quot;event_id&quot; = source_unnamed_2bzenh2j_3.&quot;event_id&quot;)
+    and (&quot;source_ev_query&quot;.&quot;user_id&quot; = source_unnamed_2q834k9v_3.&quot;user_id&quot;)
+), step_ev_2__w8 as (
+  select
+    &quot;ev&quot;,
+    &quot;user_id&quot;
+  from source_external_with_bindings_x6fws15s_2__w8 as source_external_with_bindings_x6fws15s
+), cte_3_aggregation_2__w12 as (
+  select
+    &quot;user_id&quot;,
+    cast(min(&quot;unnamed_feature_gt6z4f&quot;) as timestamp(3)) as &quot;unnamed_feature_2ynt79&quot;
+  from source_external_with_bindings_ma1bhzx2_2__w12 as source_external_with_bindings_ma1bhzx2
+  where
+    (
+      (&quot;unnamed_feature_7bhwxf&quot; = &quot;user_id&quot;) and (&quot;unnamed_feature_khxnh6&quot; = &#x27;view&#x27;)
+    )
+  group by
+    &quot;user_id&quot;
+), cte_2_base_aggregation_2__w8 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_2ynt79&quot;
+  from cte_3_aggregation_2__w12 as cte_3_aggregation
+), cte_2_2__w8 as (
+  select
+    prev.&quot;ev&quot; as &quot;ev&quot;,
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;unnamed_feature_2ynt79&quot; as &quot;view_ts&quot;
+  from step_ev_2__w8 as prev
+  left join cte_2_base_aggregation_2__w8 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), cte_2__w0 as (
+  select
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;unnamed_feature_2ynt79&quot; as &quot;view_ts&quot;
+  from step_user_id_2_2__w27 as prev
+  left join cte_2_base_aggregation_2__w8 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), step_unnamed_feature_gt6z4f_2__w8 as (
+  select
+    &quot;ev&quot;[&#x27;ts&#x27;] as &quot;unnamed_feature_gt6z4f&quot;,
+    &quot;ev&quot;,
+    &quot;user_id&quot;,
+    &quot;view_ts&quot;
+  from cte_2_2__w8 as cte_2
+), cte_5_aggregation_2__w8 as (
+  select
+    &quot;user_id&quot;,
+    cast(min(&quot;unnamed_feature_gt6z4f&quot;) as timestamp(3)) as &quot;unnamed_feature_2jf1cm&quot;
+  from step_unnamed_feature_gt6z4f_2__w8 as step_unnamed_feature_gt6z4f
+  where
+    (
+      (
+        (
+          (&quot;ev&quot;[&#x27;user_id&#x27;] = &quot;user_id&quot;) and (&quot;ev&quot;[&#x27;step&#x27;] = &#x27;cart&#x27;)
+        )
+        and &quot;unnamed_feature_gt6z4f&quot; &gt;= &quot;view_ts&quot;
+      )
+      and &quot;unnamed_feature_gt6z4f&quot; &lt;= case
+        when extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) is null
+        then cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))
+        when extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) &gt;= 1
+        and extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) &lt;= 9999
+        then cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))
+        else cast(featuremesh_raise(
+          &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+        ) as timestamp(3))
+      end
+    )
+  group by
+    &quot;user_id&quot;
+), cte_2_base_aggregation_4__w3 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_2jf1cm&quot;
+  from cte_5_aggregation_2__w8 as cte_5_aggregation
+), cte_2_4__w3 as (
+  select
+    prev.&quot;ev&quot; as &quot;ev&quot;,
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;unnamed_feature_2jf1cm&quot; as &quot;cart_ts&quot;
+  from step_ev_2__w8 as prev
+  left join cte_2_base_aggregation_4__w3 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), cte_3__w0 as (
+  select
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    prev.&quot;view_ts&quot; as &quot;view_ts&quot;,
+    base_agg.&quot;unnamed_feature_2jf1cm&quot; as &quot;cart_ts&quot;
+  from cte_2__w0 as prev
+  left join cte_2_base_aggregation_4__w3 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), cte_4_2__w3 as (
+  select
+    cte_2.&quot;cart_ts&quot; as &quot;cart_ts&quot;,
+    cte_2.&quot;ev&quot; as &quot;ev&quot;,
+    cte_2.&quot;ev&quot;[&#x27;ts&#x27;] as &quot;unnamed_feature_gt6z4f&quot;,
+    cte_2.&quot;user_id&quot; as &quot;user_id&quot;,
+    base_agg.&quot;unnamed_feature_2ynt79&quot; as &quot;view_ts&quot;
+  from cte_2_4__w3 as cte_2
+  left join cte_2_base_aggregation_2__w8 as base_agg
+    on cte_2.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+), cte_6_aggregation__w3 as (
+  select
+    &quot;user_id&quot;,
+    cast(min(&quot;unnamed_feature_gt6z4f&quot;) as timestamp(3)) as &quot;unnamed_feature_7dwar4&quot;
+  from cte_4_2__w3 as cte_4
+  where
+    (
+      (
+        (
+          (&quot;ev&quot;[&#x27;user_id&#x27;] = &quot;user_id&quot;) and (&quot;ev&quot;[&#x27;step&#x27;] = &#x27;purchase&#x27;)
+        )
+        and &quot;unnamed_feature_gt6z4f&quot; &gt;= &quot;cart_ts&quot;
+      )
+      and &quot;unnamed_feature_gt6z4f&quot; &lt;= case
+        when extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) is null
+        then cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))
+        when extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) &gt;= 1
+        and extract(year from cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))) &lt;= 9999
+        then cast(&quot;view_ts&quot; + cast(cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as varchar) || &#x27; months &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) / 86400000000
+        ) as varchar) || &#x27; days &#x27; || cast((
+          cast((
+            cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+          ) as bigint) - (
+            cast((
+              cast(&#x27;604800000000&#x27; as decimal(38, 0)) - cast(cast(round(cast(cast(&#x27;604800000000&#x27; as decimal(38, 0)) as double) / 1e20) as bigint) as decimal(38, 0)) * cast(&#x27;100000000000000000000&#x27; as decimal(38, 0))
+            ) as bigint) / 86400000000
+          ) * 86400000000
+        ) as varchar) || &#x27; microseconds&#x27; as interval) as timestamp(3))
+        else cast(featuremesh_raise(
+          &#x27;RUNTIME/DATE-OUT-OF-RANGE: The result is outside the FeatureQL date range (years 0001 through 9999) at runtime when computing the feature DEADLINE. Please check your data or adapt the definition.&#x27;
+        ) as timestamp(3))
+      end
+    )
+  group by
+    &quot;user_id&quot;
+), cte_4_base_aggregation__w0 as (
+  select
+    &quot;user_id&quot;,
+    &quot;unnamed_feature_7dwar4&quot;
+  from cte_6_aggregation__w3
+), cte_4__w0 as (
+  select
+    prev.&quot;cart_ts&quot; as &quot;cart_ts&quot;,
+    prev.&quot;user_id&quot; as &quot;user_id&quot;,
+    prev.&quot;view_ts&quot; as &quot;view_ts&quot;,
+    base_agg.&quot;unnamed_feature_7dwar4&quot; as &quot;purchase_ts&quot;
+  from cte_3__w0 as prev
+  left join cte_4_base_aggregation__w0 as base_agg
+    on prev.&quot;user_id&quot; = base_agg.&quot;user_id&quot;
+)
+select
+  &quot;user_id&quot;,
+  &quot;view_ts&quot;,
+  &quot;cart_ts&quot;,
+  &quot;purchase_ts&quot;
+from cte_4__w0
+
+/* end_of_query reference: default */</pre>
+<p>Serving (featuremeshd): same SQL as Serving (embedded).</p>
+</section>
+</body>
+</html>

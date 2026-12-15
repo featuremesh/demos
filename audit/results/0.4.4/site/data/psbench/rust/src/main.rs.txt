@@ -1,0 +1,361 @@
+//! R-custom for the psbench patterns: the per-key forms of the synthetic perf patterns
+//! (registry benchmarks/2-performance/2-serving/3-patterns/setup.slt) hand-written in Rust, one batched read per
+//! source per call, as the fraud service does. bench() builds and starts it (context/serving.yaml):
+//!
+//!     cargo build --release && target/release/psbench-twin --port 19221
+//!
+//! POST /<pattern> {"requests": [{"order_id": 1}]} -> {"rows": [{"order_id": 1, "features": {...}}]}
+//! (b01, d04 and b01r take user_id; h01 and h01n account_id: both run the same grouped query). DECIMAL results are exact (scaled integers) and sent as text.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::{Json, Router, extract::{Path, State}, routing::post};
+use chrono::NaiveDateTime;
+use redis::AsyncCommands;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio_postgres::{Client, NoTls, Statement};
+
+const PG_DEFAULT: &str = "host=localhost port=25432 user=featuremesh password=featuremesh dbname=featuremesh";
+const REDIS_DEFAULT: &str = "redis://localhost:26379";
+const SQL: [&str; 7] = [
+    "SELECT product_id, category_id FROM psbench.products WHERE product_id = ANY($1)",
+    "SELECT order_id, user_id, order_ts FROM psbench.orders WHERE order_id = ANY($1)",
+    "SELECT user_id, segment FROM psbench.users WHERE user_id = ANY($1)",
+    "SELECT user_id, orders FROM psbench.user_orders WHERE user_id = ANY($1)",
+    // Raw tables, aggregated by PostgreSQL (the twins of A01R, B01R, H01 / H01N)
+    "SELECT order_id, sum(qty * unit_price * (1 - discount))::text FROM psbench.order_lines \
+     WHERE order_id = ANY($1) GROUP BY order_id",
+    "SELECT user_id, count(*) FROM psbench.orders WHERE user_id = ANY($1) AND status = 'cancelled' GROUP BY user_id",
+    "SELECT account_id, count(*), sum(amount)::text, max(amount)::text, count(*) FILTER (WHERE kind = 'refund') \
+     FROM psbench.account_events WHERE account_id = ANY($1) GROUP BY account_id",
+];
+
+// ------------------------------------------------------------------------------------ data
+
+/// A DECIMAL in JSON (a number with at most `scale` decimals) as an integer at that scale
+fn scaled(value: f64, scale: u32) -> i128 {
+    (value * 10f64.powi(scale as i32)).round() as i128
+}
+
+fn decimal_text(value: i128, scale: u32) -> String {
+    let unit = 10i128.pow(scale);
+    let sign = if value < 0 { "-" } else { "" };
+    let v = value.abs();
+    format!("{sign}{}.{:0width$}", v / unit, v % unit, width = scale as usize)
+}
+
+#[derive(Deserialize)]
+struct Line {
+    product_id: Option<i64>,
+    qty: Option<i64>,
+    unit_price: Option<f64>,
+    discount: Option<f64>,
+}
+
+impl Line {
+    /// qty * unit_price * (1 - discount), DECIMAL scale 4
+    fn amount(&self) -> Option<i128> {
+        Some(self.qty? as i128 * scaled(self.unit_price?, 2) * (100 - scaled(self.discount?, 2)))
+    }
+}
+
+#[derive(Deserialize)]
+struct OrderDoc {
+    #[allow(dead_code)]
+    status: Option<String>,
+    lines: Option<Vec<Line>>,
+}
+
+#[derive(Deserialize)]
+struct Tier {
+    time_update: Option<String>,
+    value: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UserDoc {
+    tier_history: Option<Vec<Tier>>,
+}
+
+#[derive(Deserialize)]
+struct UserOrder {
+    status: Option<String>,
+    lines: Option<Vec<Line>>,
+}
+
+struct Sources {
+    /// Connections with the prepared lookups of SQL
+    pg: Vec<(Client, Vec<Statement>)>,
+    next: AtomicUsize,
+    redis: redis::aio::ConnectionManager,
+}
+
+type Param<'a> = [&'a (dyn tokio_postgres::types::ToSql + Sync); 1];
+
+impl Sources {
+    async fn new(pg_dsn: &str, redis_url: &str) -> Self {
+        let mut pg = Vec::new();
+        for _ in 0..8 {
+            let (client, connection) = tokio_postgres::connect(pg_dsn, NoTls).await.expect("postgres");
+            tokio::spawn(connection);
+            let mut statements = Vec::new();
+            for sql in SQL {
+                statements.push(client.prepare(sql).await.expect("prepare"));
+            }
+            pg.push((client, statements));
+        }
+        let redis = redis::Client::open(redis_url).expect("redis url");
+        Sources { pg, next: AtomicUsize::new(0), redis: redis::aio::ConnectionManager::new(redis).await.expect("redis") }
+    }
+
+    fn pg(&self) -> &(Client, Vec<Statement>) {
+        &self.pg[self.next.fetch_add(1, Ordering::Relaxed) % self.pg.len()]
+    }
+
+    /// One MGET: the JSON documents of the keys, parsed
+    async fn docs<T: for<'de> Deserialize<'de>>(&self, prefix: &str, ids: &[i64]) -> HashMap<i64, T> {
+        if ids.is_empty() {
+            return HashMap::new();
+        }
+        let keys: Vec<String> = ids.iter().map(|id| format!("{prefix}{id}")).collect();
+        let values: Vec<Option<String>> = self.redis.clone().mget(&keys).await.expect("redis mget");
+        ids.iter()
+            .zip(values)
+            .filter_map(|(id, v)| v.map(|v| (*id, serde_json::from_str(&v).expect("document JSON"))))
+            .collect()
+    }
+}
+
+fn unique(ids: impl Iterator<Item = i64>) -> Vec<i64> {
+    let mut ids: Vec<i64> = ids.collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+// ------------------------------------------------------------------------------------ patterns
+
+/// SUM over the lines (NULL when no line has an amount)
+fn sum_amounts<'a>(lines: impl Iterator<Item = &'a Line>) -> Option<i128> {
+    lines.filter_map(Line::amount).fold(None, |acc, a| Some(acc.unwrap_or(0) + a))
+}
+
+fn order_features(pattern: &str, doc: Option<&OrderDoc>, categories: &HashMap<i64, Option<i64>>) -> Value {
+    let lines = doc.and_then(|d| d.lines.as_deref());
+    match pattern {
+        "a01" => json!({ "order_total": lines.and_then(|l| sum_amounts(l.iter())).map(|v| decimal_text(v, 4)) }),
+        "a03" => {
+            let big: Option<Vec<&Line>> = lines.map(|l| l.iter().filter(|l| l.qty.is_some_and(|q| q >= 5)).collect());
+            json!({
+                "n_big_lines": big.as_ref().map(|b| b.len() as i64),
+                "big_quantity": big.as_ref().and_then(|b| b.iter().filter_map(|l| l.qty).reduce(|a, q| a + q)),
+            })
+        }
+        "g01" => json!({
+            "total_qty": lines.and_then(|l| l.iter().filter_map(|l| l.qty).reduce(|a, q| a + q)),
+            "top_price": lines
+                .and_then(|l| l.iter().filter_map(|l| l.unit_price.map(|p| scaled(p, 2))).max())
+                .map(|v| decimal_text(v, 2)),
+        }),
+        "g02" => json!({
+            "promo_products": lines.map(|l| {
+                let discounted = l.iter().filter(|l| l.discount.is_some_and(|d| d > 0.0));
+                let bulk = l.iter().filter(|l| l.qty.is_some_and(|q| q >= 5));
+                discounted.chain(bulk).map(|l| l.product_id).collect::<HashSet<_>>().len() as i64
+            }),
+        }),
+        "b03" => json!({
+            "low_category_lines": lines.map(|l| {
+                l.iter()
+                    .filter(|l| {
+                        l.product_id.and_then(|p| categories.get(&p).copied().flatten()).is_some_and(|c| c <= 150)
+                    })
+                    .count() as i64
+            }),
+        }),
+        _ => unreachable!(),
+    }
+}
+
+async fn order_pattern(sources: &Sources, pattern: &str, ids: &[i64]) -> HashMap<i64, Value> {
+    let docs: HashMap<i64, OrderDoc> = sources.docs("psbench:order:", ids).await;
+    let mut categories = HashMap::new();
+    if pattern == "b03" {
+        let products = unique(docs.values().flat_map(|d| d.lines.iter().flatten().filter_map(|l| l.product_id)));
+        let (client, statements) = sources.pg();
+        let params: Param = [&products];
+        for row in client.query(&statements[0], &params).await.expect("products") {
+            categories.insert(row.get::<_, i64>(0), row.get::<_, Option<i64>>(1));
+        }
+    }
+    ids.iter().map(|id| (*id, order_features(pattern, docs.get(id), &categories))).collect()
+}
+
+async fn f03(sources: &Sources, ids: &[i64]) -> HashMap<i64, Value> {
+    let (client, statements) = sources.pg();
+    let params: Param = [&ids];
+    let orders: HashMap<i64, (Option<i64>, Option<NaiveDateTime>)> = client
+        .query(&statements[1], &params)
+        .await
+        .expect("orders")
+        .iter()
+        .map(|row| (row.get(0), (row.get(1), row.get(2))))
+        .collect();
+    let users = unique(orders.values().filter_map(|(u, _)| *u));
+    let docs: HashMap<i64, UserDoc> = sources.docs("psbench:user:", &users).await;
+    ids.iter()
+        .map(|id| {
+            let (user_id, order_ts) = orders.get(id).cloned().unwrap_or((None, None));
+            let at = order_ts.map(|ts| ts.format("%Y-%m-%dT%H:%M:%S").to_string());
+            let history = user_id.and_then(|u| docs.get(&u)).and_then(|d| d.tier_history.as_deref());
+            // SCD_AT_TIME: the last change at or before the time, in time order
+            let tier = match (history, at) {
+                (Some(h), Some(at)) => h
+                    .iter()
+                    .filter(|t| t.time_update.as_deref().is_some_and(|t| t <= at.as_str()))
+                    .next_back()
+                    .and_then(|t| t.value.clone()),
+                _ => None,
+            };
+            (*id, json!({ "user_id": user_id, "tier_at_order": tier }))
+        })
+        .collect()
+}
+
+async fn user_pattern(sources: &Sources, pattern: &str, ids: &[i64]) -> HashMap<i64, Value> {
+    let (client, statements) = sources.pg();
+    let params: Param = [&ids];
+    let (segments, orders) = if pattern == "b01" {
+        let (users, orders) = tokio::join!(client.query(&statements[2], &params), client.query(&statements[3], &params));
+        (users.expect("users"), orders.expect("user_orders"))
+    } else {
+        (Vec::new(), client.query(&statements[3], &params).await.expect("user_orders"))
+    };
+    let segments: HashMap<i64, Option<String>> = segments.iter().map(|r| (r.get(0), r.get(1))).collect();
+    let orders: HashMap<i64, Vec<UserOrder>> = orders
+        .iter()
+        .filter_map(|r| {
+            let text: Option<String> = r.get(1);
+            text.map(|t| (r.get::<_, i64>(0), serde_json::from_str(&t).expect("user orders JSON")))
+        })
+        .collect();
+    ids.iter()
+        .map(|id| {
+            let user_orders = orders.get(id);
+            let features = if pattern == "b01" {
+                json!({
+                    "segment": segments.get(id).cloned().flatten(),
+                    "n_cancelled": user_orders
+                        .map(|o| o.iter().filter(|o| o.status.as_deref() == Some("cancelled")).count() as i64),
+                })
+            } else {
+                json!({
+                    "user_total": user_orders
+                        .and_then(|o| sum_amounts(o.iter().flat_map(|o| o.lines.iter().flatten())))
+                        .map(|v| decimal_text(v, 4)),
+                })
+            };
+            (*id, features)
+        })
+        .collect()
+}
+
+/// A01R, B01R, H01 / H01N: one grouped query on the raw tables (B01R adds the users' segments)
+async fn raw_pattern(sources: &Sources, pattern: &str, ids: &[i64]) -> HashMap<i64, Value> {
+    let (client, statements) = sources.pg();
+    let params: Param = [&ids];
+    match pattern {
+        "a01r" => {
+            let rows = client.query(&statements[4], &params).await.expect("order_lines");
+            let totals: HashMap<i64, Option<String>> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+            ids.iter()
+                .map(|id| (*id, json!({ "order_total": totals.get(id).cloned().flatten() })))
+                .collect()
+        }
+        "b01r" => {
+            let (users, cancelled) =
+                tokio::join!(client.query(&statements[2], &params), client.query(&statements[5], &params));
+            let segments: HashMap<i64, Option<String>> =
+                users.expect("users").iter().map(|r| (r.get(0), r.get(1))).collect();
+            let cancelled: HashMap<i64, i64> = cancelled.expect("orders").iter().map(|r| (r.get(0), r.get(1))).collect();
+            ids.iter()
+                .map(|id| {
+                    (*id, json!({
+                        "segment": segments.get(id).cloned().flatten(),
+                        "n_cancelled": cancelled.get(id).copied().unwrap_or(0),
+                    }))
+                })
+                .collect()
+        }
+        _ => {
+            let rows = client.query(&statements[6], &params).await.expect("account_events");
+            let accounts: HashMap<i64, Value> = rows
+                .iter()
+                .map(|r| {
+                    (r.get::<_, i64>(0), json!({
+                        "n_events": r.get::<_, i64>(1),
+                        "total": r.get::<_, Option<String>>(2),
+                        "max_amount": r.get::<_, Option<String>>(3),
+                        "n_refunds": r.get::<_, i64>(4),
+                    }))
+                })
+                .collect();
+            let empty = json!({ "n_events": 0, "total": null, "max_amount": null, "n_refunds": 0 });
+            ids.iter().map(|id| (*id, accounts.get(id).cloned().unwrap_or_else(|| empty.clone()))).collect()
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------ service
+
+#[derive(Deserialize)]
+struct Body {
+    requests: Vec<HashMap<String, i64>>,
+}
+
+async fn serve(
+    State(sources): State<Arc<Sources>>,
+    Path(pattern): Path<String>,
+    Json(body): Json<Body>,
+) -> Result<Json<Value>, (axum::http::StatusCode, String)> {
+    let key = match pattern.as_str() {
+        "b01" | "d04" | "b01r" => "user_id",
+        "h01" | "h01n" => "account_id",
+        _ => "order_id",
+    };
+    let ids = unique(body.requests.iter().filter_map(|r| r.get(key).copied()));
+    let features = match pattern.as_str() {
+        "a01" | "a03" | "g01" | "g02" | "b03" => order_pattern(&sources, &pattern, &ids).await,
+        "f03" => f03(&sources, &ids).await,
+        "b01" | "d04" => user_pattern(&sources, &pattern, &ids).await,
+        "a01r" | "b01r" | "h01" | "h01n" => raw_pattern(&sources, &pattern, &ids).await,
+        _ => return Err((axum::http::StatusCode::NOT_FOUND, format!("unknown pattern {pattern}"))),
+    };
+    let rows: Vec<Value> = body
+        .requests
+        .iter()
+        .filter_map(|r| r.get(key))
+        .map(|id| json!({ key: id, "features": features[id] }))
+        .collect();
+    Ok(Json(json!({ "rows": rows })))
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let port = args
+        .iter()
+        .position(|a| a == "--port")
+        .and_then(|i| args.get(i + 1).cloned())
+        .unwrap_or_else(|| "19221".to_string());
+    let pg_dsn = std::env::var("LOADTEST_PG_DSN").unwrap_or_else(|_| PG_DEFAULT.to_string());
+    let redis_url = std::env::var("LOADTEST_REDIS_URL").unwrap_or_else(|_| REDIS_DEFAULT.to_string());
+    let sources = Sources::new(&pg_dsn, &redis_url).await;
+    let app = Router::new().route("/{pattern}", post(serve)).with_state(Arc::new(sources));
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    println!("listening on {port}");
+    axum::serve(listener, app).await.unwrap();
+}

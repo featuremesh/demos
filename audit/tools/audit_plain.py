@@ -59,6 +59,16 @@ section.snippet{border-top:1px solid #e2e8f0;margin-top:24px}code{font-family:ui
 """
 
 
+def server_size_html(sv: dict) -> str:
+    """The bold sentence on the size every timed server got, when the runs were isolated."""
+    size = sv.get("server")
+    if not size:
+        return ""
+    return (f"<b>Each server runs alone on {size['vcpu']} vCPU and {size['memory_gb']} GB of RAM (featuremeshd, the Python server "
+            f"hosting the pip library's embedded runtime, and the hand-written Rust services alike; the load driver and the stores "
+            f"run on other cores): every latency and throughput below is for that size.</b> ")
+
+
 def e(value: Any) -> str:
     return escape("" if value is None else str(value))
 
@@ -464,7 +474,7 @@ def serving_page(sv: dict) -> str:
         code += [task_html(t, by_suite[t["suite"]]) for t in tasks]
     title = f"{len(sv['tasks'])} request-time tasks in {len(suites)} suites" if many else f"{len(sv['tasks'])} request-time patterns"
     return (f"<h1>Serving performance: {title}, FeatureQL against hand-written Rust</h1>"
-            f"<p>The same requests, the same data and the same stores, on one machine. Before any timing, "
+            f"<p>The same requests, the same data and the same stores, on one machine. {server_size_html(sv)}Before any timing, "
             f"both sides answer a sample of requests and must return the same values. Latency is per call in milliseconds; throughput is "
             f"completed calls per second with that many callers in a closed loop. Over {SLOW}x the Rust p50 is over the target. {unmeasured(sv)}</p>"
             + ("<p>Suites: " + ", ".join(f'<a href="#suite-{e(h["suite"])}">{e(h["suite"])}</a>' for h in suites) + ".</p>" if many else "")
