@@ -924,6 +924,26 @@ def serving_suite(lock: dict, corpus: dict, raw: Path, out: Path, name: str) -> 
     return head, tasks
 
 
+def server_size(raw: Path, names: list[str]) -> dict | None:
+    """The CPU and memory every timed server got (featuremeshd, the embedded runtime's server, the Rust
+    services), from the isolation block of the serving runs' headers; None when a run was not isolated or
+    the runs disagree (then the site states no size)."""
+    sizes = set()
+    for name in names:
+        for header, _ in load_rows(raw, f"{name}.*.jsonl").values():
+            iso = header.get("isolation") or {}
+            cpuset, memory = str(iso.get("server_cpuset") or ""), str(iso.get("server_memory") or "")
+            if not cpuset or not memory.lower().endswith("g"):
+                return None
+            vcpu = sum(int(b) - int(a) + 1 if "-" in part else 1
+                       for part in cpuset.split(",") for a, _, b in [part.partition("-")])
+            sizes.add((vcpu, int(memory[:-1])))
+    if len(sizes) != 1:
+        return None
+    vcpu, memory_gb = sizes.pop()
+    return {"vcpu": vcpu, "memory_gb": memory_gb}
+
+
 def serving(lock: dict, corpus: dict, raw: Path, out: Path) -> dict:
     """data/serving.json: {suites: [header], tasks: [task with its suite], sf, levels, runtimes (over every suite)}.
     fe_patterns first, then the other serving suites in lock order."""
@@ -935,7 +955,7 @@ def serving(lock: dict, corpus: dict, raw: Path, out: Path) -> dict:
         tasks += ts
     runtimes = {k: v for k, v in RUNTIMES.items() if any(k in h["runtimes"] for h in suites)}
     data = {"sf": suites[0]["sf"] if suites else None, "levels": sorted({c for h in suites for c in h["levels"]}),
-            "runtimes": runtimes, "suites": suites, "tasks": tasks}
+            "runtimes": runtimes, "suites": suites, "tasks": tasks, "server": server_size(raw, names)}
     (out / "serving.json").write_text(json.dumps(data))
     return data
 
