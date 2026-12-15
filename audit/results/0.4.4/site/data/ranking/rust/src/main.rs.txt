@@ -1,0 +1,455 @@
+//! R-custom and R-custom-mem for the ranking suite: FM.RANKING.RANKING hand-written in Rust. Same
+//! contract and feature code as `../../python/ranking_service.py` (code/python); only the storage differs:
+//!
+//!     target/release/ranking-twin --storage sources   # Postgres, one query per table per call
+//!     target/release/ranking-twin --storage memory    # the same tables loaded at startup
+//!     target/release/ranking-twin --activity redis    # rank-redis: activity from Redis
+//!
+//! `--activity redis` is the twin of FM.RANKING_REDIS (setup_redis.slt): the restaurants' activity
+//! comes from Redis (`MGET rk:restaurant:<id>...`, JSON, loaded by bench()), concurrently with
+//! their profile from Postgres.
+//!
+//! One model call per ranking request carries all its candidates, as EXTERNAL_HTTP does.
+//! bench("ranking") builds and starts it (context/serving.yaml) and checks it against FeatureMesh.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::{Json, Router, extract::State, routing::post};
+use chrono::{Datelike, NaiveDateTime, Timelike};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio_postgres::{Client, NoTls, Row, Statement};
+
+const USERS_SQL: &str = "SELECT user_id, home_area_id FROM ranking.users";
+const HISTORY_SQL: &str = "SELECT user_id, recent_orders FROM ranking.user_order_history";
+const CANDIDATES_SQL: &str = "SELECT area_id, candidate_ids FROM ranking.area_candidates";
+const RESTAURANTS_SQL: &str =
+    "SELECT restaurant_id, cuisine, price_level, rating, prep_minutes, opens_hour, closes_hour FROM ranking.restaurants";
+const ACTIVITY_SQL: &str =
+    "SELECT restaurant_id, orders_7d, orders_30d, avg_amount_30d, distinct_users_30d FROM ranking.restaurant_agg";
+const PG_DEFAULT: &str = "host=localhost port=25432 user=featuremesh password=featuremesh dbname=featuremesh";
+const MODEL_DEFAULT: &str = "http://localhost:18011/v1/models/ranking:predict";
+
+// ------------------------------------------------------------------------------------ data
+
+#[derive(Clone, Deserialize)]
+struct Order {
+    restaurant_id: Option<i64>,
+    cuisine: Option<String>,
+    price_level: Option<i64>,
+}
+
+#[derive(Clone)]
+struct Restaurant {
+    cuisine: Option<String>,
+    price_level: Option<i64>,
+    rating: Option<f64>,
+    prep_minutes: Option<i64>,
+    opens_hour: Option<i64>,
+    closes_hour: Option<i64>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Activity {
+    orders_7d: Option<i64>,
+    orders_30d: Option<i64>,
+    avg_amount_30d: Option<f64>,
+    distinct_users_30d: Option<i64>,
+}
+
+#[derive(Default)]
+struct RequestData {
+    home_area: HashMap<i64, Option<i64>>,
+    history: HashMap<i64, Vec<Order>>,
+    candidates: HashMap<i64, Vec<i64>>,
+}
+
+#[derive(Default)]
+struct RestaurantData {
+    restaurants: HashMap<i64, Restaurant>,
+    activity: HashMap<i64, Activity>,
+}
+
+fn home_area(row: &Row) -> (i64, Option<i64>) {
+    (row.get(0), row.get(1))
+}
+
+fn json_list<T: for<'de> Deserialize<'de>>(row: &Row) -> Option<(i64, Vec<T>)> {
+    let text: Option<String> = row.get(1);
+    Some((row.get(0), serde_json::from_str(&text?).expect("JSON list")))
+}
+
+fn restaurant(row: &Row) -> (i64, Restaurant) {
+    (
+        row.get(0),
+        Restaurant {
+            cuisine: row.get(1),
+            price_level: row.get(2),
+            rating: row.get(3),
+            prep_minutes: row.get(4),
+            opens_hour: row.get(5),
+            closes_hour: row.get(6),
+        },
+    )
+}
+
+fn activity(row: &Row) -> (i64, Activity) {
+    (
+        row.get(0),
+        Activity {
+            orders_7d: row.get(1),
+            orders_30d: row.get(2),
+            avg_amount_30d: row.get(3),
+            distinct_users_30d: row.get(4),
+        },
+    )
+}
+
+// ------------------------------------------------------------------------------------ storage
+
+async fn pg_client(dsn: &str) -> Client {
+    let (client, connection) = tokio_postgres::connect(dsn, NoTls).await.expect("postgres");
+    tokio::spawn(connection);
+    client
+}
+
+// One instance per process: the size difference between the variants costs nothing
+#[allow(clippy::large_enum_variant)]
+enum Storage {
+    /// Postgres, one query per table per call
+    Sources {
+        /// Connections with their prepared users, history, candidates, restaurants, activity lookups
+        pg: Vec<(Client, [Statement; 5])>,
+        next: AtomicUsize,
+        /// --activity redis: the activity from Redis instead of Postgres
+        redis: Option<redis::aio::ConnectionManager>,
+    },
+    /// The same tables, loaded at startup
+    Memory(RequestData, RestaurantData),
+}
+
+type Param<'a> = [&'a (dyn tokio_postgres::types::ToSql + Sync); 1];
+
+impl Storage {
+    async fn sources(dsn: &str, redis_url: Option<&str>) -> Self {
+        let mut pg = Vec::new();
+        for _ in 0..8 {
+            let client = pg_client(dsn).await;
+            let mut statements = Vec::new();
+            for (sql, key) in [
+                (USERS_SQL, "user_id"),
+                (HISTORY_SQL, "user_id"),
+                (CANDIDATES_SQL, "area_id"),
+                (RESTAURANTS_SQL, "restaurant_id"),
+                (ACTIVITY_SQL, "restaurant_id"),
+            ] {
+                statements.push(client.prepare(&format!("{sql} WHERE {key} = ANY($1)")).await.expect("prepare"));
+            }
+            pg.push((client, statements.try_into().unwrap_or_else(|_| panic!("five statements"))));
+        }
+        let redis = match redis_url {
+            Some(url) => {
+                let client = redis::Client::open(url).expect("redis url");
+                Some(redis::aio::ConnectionManager::new(client).await.expect("redis"))
+            }
+            None => None,
+        };
+        Storage::Sources { pg, next: AtomicUsize::new(0), redis }
+    }
+
+    async fn memory(dsn: &str) -> Self {
+        let pg = pg_client(dsn).await;
+        let all = |sql| {
+            let pg = &pg;
+            async move { pg.query(sql, &[]).await.expect(sql) }
+        };
+        let requests = RequestData {
+            home_area: all(USERS_SQL).await.iter().map(home_area).collect(),
+            history: all(HISTORY_SQL).await.iter().filter_map(json_list).collect(),
+            candidates: all(CANDIDATES_SQL).await.iter().filter_map(json_list).collect(),
+        };
+        let restaurants = RestaurantData {
+            restaurants: all(RESTAURANTS_SQL).await.iter().map(restaurant).collect(),
+            activity: all(ACTIVITY_SQL).await.iter().map(activity).collect(),
+        };
+        Storage::Memory(requests, restaurants)
+    }
+
+    fn connection(&self) -> Option<&(Client, [Statement; 5])> {
+        match self {
+            Storage::Sources { pg, next, .. } => Some(&pg[next.fetch_add(1, Ordering::Relaxed) % pg.len()]),
+            Storage::Memory(..) => None,
+        }
+    }
+
+    async fn fetch_requests(&self, user_ids: &[i64], area_ids: &[i64]) -> RequestData {
+        if let Storage::Memory(all, _) = self {
+            return RequestData {
+                home_area: pick(&all.home_area, user_ids),
+                history: pick(&all.history, user_ids),
+                candidates: pick(&all.candidates, area_ids),
+            };
+        }
+        let (client, [users, history, candidates, _, _]) = self.connection().expect("sources");
+        let (user_param, area_param): (Param, Param) = ([&user_ids], [&area_ids]);
+        let (users, history, candidates) = tokio::join!(
+            client.query(users, &user_param),
+            client.query(history, &user_param),
+            client.query(candidates, &area_param),
+        );
+        RequestData {
+            home_area: users.expect("users").iter().map(home_area).collect(),
+            history: history.expect("history").iter().filter_map(json_list).collect(),
+            candidates: candidates.expect("candidates").iter().filter_map(json_list).collect(),
+        }
+    }
+
+    async fn fetch_restaurants(&self, ids: &[i64]) -> RestaurantData {
+        if let Storage::Memory(_, all) = self {
+            return RestaurantData {
+                restaurants: pick(&all.restaurants, ids),
+                activity: pick(&all.activity, ids),
+            };
+        }
+        if ids.is_empty() {
+            return RestaurantData::default();
+        }
+        let (client, [_, _, _, restaurants, activities]) = self.connection().expect("sources");
+        let param: Param = [&ids];
+        if let Storage::Sources { redis: Some(redis), .. } = self {
+            let keys: Vec<String> = ids.iter().map(|id| format!("rk:restaurant:{id}")).collect();
+            let mut redis = redis.clone();
+            let mut mget = redis::cmd("MGET");
+            mget.arg(&keys);
+            let (restaurants, values) = tokio::join!(
+                client.query(restaurants, &param),
+                mget.query_async::<Vec<Option<String>>>(&mut redis),
+            );
+            return RestaurantData {
+                restaurants: restaurants.expect("restaurants").iter().map(restaurant).collect(),
+                activity: ids
+                    .iter()
+                    .zip(values.expect("redis activity"))
+                    .filter_map(|(id, v)| Some((*id, serde_json::from_str(&v?).expect("activity JSON"))))
+                    .collect(),
+            };
+        }
+        let (restaurants, activities) =
+            tokio::join!(client.query(restaurants, &param), client.query(activities, &param));
+        RestaurantData {
+            restaurants: restaurants.expect("restaurants").iter().map(restaurant).collect(),
+            activity: activities.expect("activity").iter().map(activity).collect(),
+        }
+    }
+}
+
+fn pick<T: Clone>(table: &HashMap<i64, T>, ids: &[i64]) -> HashMap<i64, T> {
+    ids.iter().filter_map(|id| table.get(id).map(|v| (*id, v.clone()))).collect()
+}
+
+// ------------------------------------------------------------------------------------ features
+
+#[derive(Serialize, Deserialize)]
+struct RankRequest {
+    user_id: i64,
+    ts: String,
+    area_id: i64,
+}
+
+/// The per-request features of setup.slt: context, history stats and top cuisines
+struct Context {
+    hour: i64,
+    dow: i64,
+    is_weekend: i64,
+    is_home_area: i64,
+    user_orders: i64,
+    avg_price: Option<f64>,
+    top: Vec<(Option<String>, f64)>,
+    top_cuisine: Option<String>,
+    past: Option<HashSet<i64>>,
+}
+
+fn context(req: &RankRequest, home_area: Option<i64>, history: Option<&Vec<Order>>) -> Context {
+    let ts = NaiveDateTime::parse_from_str(&req.ts, "%Y-%m-%dT%H:%M:%S").expect("ts");
+    let dow = i64::from(ts.weekday().number_from_monday()); // DATE_PART('dow'): 1 Monday .. 7 Sunday
+    let orders = history.map(Vec::as_slice).unwrap_or_default();
+    let user_orders = orders.len() as i64;
+    let prices: Vec<f64> = orders.iter().filter_map(|o| o.price_level.map(|p| p as f64)).collect();
+    let avg_price = (!prices.is_empty()).then(|| prices.iter().sum::<f64>() / prices.len() as f64);
+    // TRANSFORM(... GROUP BY (cuisine) ORDER BY n DESC, cuisine LIMIT 3): NULL cuisine sorts last
+    let mut counts: HashMap<Option<&str>, i64> = HashMap::new();
+    for order in orders {
+        *counts.entry(order.cuisine.as_deref()).or_default() += 1;
+    }
+    let mut ranked: Vec<(Option<&str>, i64)> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.is_none().cmp(&b.0.is_none())).then(a.0.cmp(&b.0)));
+    ranked.truncate(3);
+    let top_cuisine = ranked.first().and_then(|(c, _)| c.map(str::to_string));
+    let share = |n: i64| n as f64 / user_orders.max(1) as f64;
+    Context {
+        hour: i64::from(ts.hour()),
+        dow,
+        is_weekend: i64::from(dow >= 6),
+        is_home_area: i64::from(home_area == Some(req.area_id)),
+        user_orders,
+        avg_price,
+        top: ranked.iter().map(|(c, n)| (c.map(str::to_string), share(*n))).collect(),
+        top_cuisine,
+        past: history.map(|orders| orders.iter().filter_map(|o| o.restaurant_id).collect()),
+    }
+}
+
+fn model_input(ctx: &Context, id: i64, restaurant: Option<&Restaurant>, activity: Option<&Activity>) -> Value {
+    let cuisine = restaurant.and_then(|r| r.cuisine.as_deref());
+    let price_level = restaurant.and_then(|r| r.price_level);
+    let (opens, closes) = (restaurant.and_then(|r| r.opens_hour), restaurant.and_then(|r| r.closes_hour));
+    let (rank, share) = cuisine
+        // A NULL top cuisine equals nothing (CASE WHEN cuisine = top1 ...)
+        .and_then(|cuisine| ctx.top.iter().position(|(top, _)| top.as_deref() == Some(cuisine)))
+        .map(|i| (i as i64 + 1, ctx.top[i].1))
+        .unwrap_or((0, 0.0));
+    let is_open = matches!((opens, closes), (Some(o), Some(c)) if o <= ctx.hour && ctx.hour < c);
+    json!({
+        "hour": ctx.hour,
+        "dow": ctx.dow,
+        "is_weekend": ctx.is_weekend,
+        "is_home_area": ctx.is_home_area,
+        "user_orders": ctx.user_orders,
+        "price_level": price_level,
+        "rating": restaurant.and_then(|r| r.rating),
+        "prep_minutes": restaurant.and_then(|r| r.prep_minutes),
+        "is_open": i64::from(is_open),
+        "orders_7d": activity.and_then(|a| a.orders_7d).unwrap_or(0),
+        "orders_30d": activity.and_then(|a| a.orders_30d).unwrap_or(0),
+        "avg_amount_30d": activity.and_then(|a| a.avg_amount_30d),
+        "distinct_users_30d": activity.and_then(|a| a.distinct_users_30d).unwrap_or(0),
+        "cuisine_rank": rank,
+        "cuisine_share": share,
+        "ordered_here": i64::from(ctx.past.as_ref().is_some_and(|past| past.contains(&id))),
+        "price_gap": price_level.zip(ctx.avg_price).map(|(p, avg)| p as f64 - avg),
+    })
+}
+
+#[derive(Deserialize)]
+struct Predictions {
+    predictions: Vec<f64>,
+}
+
+async fn rank_one(
+    http: &reqwest::Client,
+    model_url: &str,
+    ctx: Context,
+    candidates: Option<&Vec<i64>>,
+    data: &RestaurantData,
+) -> Value {
+    let (top_restaurants, count) = match candidates {
+        None => (Value::Null, Value::Null),
+        Some(ids) => {
+            let instances: Vec<Value> = ids
+                .iter()
+                .map(|id| model_input(&ctx, *id, data.restaurants.get(id), data.activity.get(id)))
+                .collect();
+            let response = http
+                .post(model_url)
+                .json(&json!({ "instances": instances }))
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .expect("model call");
+            let scores = response.json::<Predictions>().await.expect("predictions").predictions;
+            let mut ranked: Vec<(i64, f64)> = ids.iter().copied().zip(scores).collect();
+            ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            ranked.truncate(10);
+            let top: Vec<Value> = ranked.iter().map(|(id, score)| json!({ "id": id, "score": score })).collect();
+            (Value::Array(top), json!(ids.len()))
+        }
+    };
+    json!({
+        "top_restaurants": top_restaurants,
+        "candidates": count,
+        "user_orders": ctx.user_orders,
+        "top_cuisine": ctx.top_cuisine,
+        "is_home_area": ctx.is_home_area,
+    })
+}
+
+// ------------------------------------------------------------------------------------ service
+
+struct App {
+    storage: Storage,
+    http: reqwest::Client,
+    model_url: String,
+}
+
+#[derive(Deserialize)]
+struct RankBody {
+    requests: Vec<RankRequest>,
+}
+
+fn sorted_unique(values: impl Iterator<Item = i64>) -> Vec<i64> {
+    let mut values: Vec<i64> = values.collect();
+    values.sort_unstable();
+    values.dedup();
+    values
+}
+
+async fn rank(State(app): State<Arc<App>>, Json(body): Json<RankBody>) -> Json<Value> {
+    let user_ids = sorted_unique(body.requests.iter().map(|r| r.user_id));
+    let area_ids = sorted_unique(body.requests.iter().map(|r| r.area_id));
+    let requests = app.storage.fetch_requests(&user_ids, &area_ids).await;
+    let restaurant_ids = sorted_unique(requests.candidates.values().flatten().copied());
+    let restaurants = app.storage.fetch_restaurants(&restaurant_ids).await;
+    let rankings = futures::future::join_all(body.requests.iter().map(|r| {
+        let home = requests.home_area.get(&r.user_id).copied().flatten();
+        let ctx = context(r, home, requests.history.get(&r.user_id));
+        rank_one(&app.http, &app.model_url, ctx, requests.candidates.get(&r.area_id), &restaurants)
+    }))
+    .await;
+    let rows: Vec<Value> = body
+        .requests
+        .iter()
+        .zip(rankings)
+        .map(|(r, ranking)| {
+            let mut row = serde_json::to_value(r).unwrap();
+            row["features"] = ranking;
+            row
+        })
+        .collect();
+    Json(json!({ "rows": rows }))
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str, default: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1).cloned())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let dsn = std::env::var("LOADTEST_PG_DSN").unwrap_or_else(|_| PG_DEFAULT.to_string());
+    let storage = match arg("--storage", "sources").as_str() {
+        "memory" => Storage::memory(&dsn).await,
+        "sources" => {
+            let redis_url = std::env::var("LOADTEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:26379".to_string());
+            Storage::sources(&dsn, (arg("--activity", "postgres") == "redis").then_some(redis_url.as_str())).await
+        }
+        other => panic!("--storage must be sources or memory, got {other}"),
+    };
+    let app = App {
+        storage,
+        http: reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .pool_max_idle_per_host(64)
+            .build()
+            .expect("http client"),
+        model_url: std::env::var("LOADTEST_MODEL_URL").unwrap_or_else(|_| MODEL_DEFAULT.to_string()),
+    };
+    let port = arg("--port", "19211");
+    let router = Router::new().route("/rank", post(rank)).with_state(Arc::new(app));
+    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    println!("listening on {port}");
+    axum::serve(listener, router).await.unwrap();
+}

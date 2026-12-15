@@ -1,0 +1,20 @@
+use crate::prelude::*;
+
+pub(crate) async fn f01_two_hop(r: &Reads) -> Value {
+    let devices: Vec<i64> = r
+        .card_window(days(30), NOW)
+        .await
+        .iter()
+        .filter_map(|t| t.device_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut best = 0;
+    if !devices.is_empty() {
+        let lo = r.ts() - days(30);
+        for row in r.pg.query("devices", &[&devices, &lo, &r.req.ts]).await {
+            best = best.max(row.get::<_, i64>(0) - 1);
+        }
+    }
+    json!({ "max_other_cards_on_one_device_30d": best })
+}
