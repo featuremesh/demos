@@ -38,7 +38,15 @@ def main() -> int:
     ap.add_argument("--sf", default=None, help="scale factor of the data (default: the lock's)")
     ap.add_argument("--runtime", choices=["embedded", "featuremeshd"], default="embedded")
     ap.add_argument("--concurrency", default="1,8,32", help="callers in flight, comma list")
+    ap.add_argument("--rounds", type=int, default=3, help="rounds per task and concurrency level (fewer: a smoke run, not publishable)")
     ap.add_argument("--featuremeshd-host", default="http://host.docker.internal:10090", help="featuremeshd's HTTP serving address")
+    ap.add_argument("--registry-host", default=None,
+                    help="registry featuremeshd syncs from (default: the managed registry, https://api.featuremesh.com)")
+    ap.add_argument("--token-env", default="AUDIT_FEATUREMESHD_TOKEN",
+                    help="variable holding the project token of that registry, the one featuremeshd was started with")
+    ap.add_argument("--isolate", default=os.environ.get("FAIRBENCH_ISOLATION"),
+                    help="JSON of the isolated deployment (featuremesh-demos apps/loadtest/fairbench/run.sh writes it): "
+                         "every server and the load driver in containers of their own")
     args = ap.parse_args()
 
     lock = json.loads(Path(args.lock).read_text())
@@ -54,11 +62,13 @@ def main() -> int:
         serving_client = featuremesh.ServingClient()
         fetch_client = featuremesh.BatchClient(backend="duckdb")
     else:
-        token = os.environ.get("AUDIT_FEATUREMESHD_TOKEN")
+        token = os.environ.get(args.token_env)
         if not token:
-            print("--runtime featuremeshd needs AUDIT_FEATUREMESHD_TOKEN: the managed registry token featuremeshd syncs from")
+            print(f"--runtime featuremeshd needs {args.token_env}: the registry token featuremeshd syncs from")
             return 2
         featuremesh.set_default("registry", featuremesh.RegistryDeployment.MANAGED)
+        if args.registry_host:
+            featuremesh.set_default("managed.host", args.registry_host)
         featuremesh.set_default("serving", featuremesh.ServingDeployment.ONPREM)
         featuremesh.set_default("serving.host", args.featuremeshd_host)
         serving_client = featuremesh.ServingClient(token)
@@ -82,7 +92,8 @@ def main() -> int:
         where="TASK IN (" + ", ".join(f"'{t}'" for t in names or locked) + ")",
         contenders=serving["contenders"],
         params={"sf": sf},
-        serving_options={"concurrency": [int(c) for c in args.concurrency.split(",")]},
+        serving_options={"concurrency": [int(c) for c in args.concurrency.split(",")], "rounds": args.rounds,
+                         **({"isolation": json.loads(Path(args.isolate).read_text())} if args.isolate else {})},
         quiet=False,
     )
     out = Path(args.out)
@@ -90,8 +101,11 @@ def main() -> int:
     with out.open("w") as fh:
         fh.write(json.dumps({"kind": "header", "backend": "serving", "suite": args.suite, "featuremesh": wheel_fingerprint(),
                              "selection_sha256": lock["selection_sha256"], "names": names or None, "sample": None,
-                             "sf": sf, "runtime": args.runtime, "concurrency": args.concurrency,
-                             "featuremeshd_host": args.featuremeshd_host if args.runtime == "featuremeshd" else None, "wall_seconds": round(time.time() - started, 1), "env": result.env}) + "\n")
+                             "sf": sf, "runtime": args.runtime, "concurrency": args.concurrency, "rounds": args.rounds,
+                             "featuremeshd_host": args.featuremeshd_host if args.runtime == "featuremeshd" else None,
+                             "registry_host": args.registry_host if args.runtime == "featuremeshd" else None,
+                             "featuremeshd_image": os.environ.get("FEATUREMESHD_IMAGE") if args.runtime == "featuremeshd" else None,
+                             "isolation": json.loads(Path(args.isolate).read_text()) if args.isolate else None, "wall_seconds": round(time.time() - started, 1), "env": result.env}) + "\n")
         for record in result.records:
             if record.get("measure") == "serving":
                 fh.write(json.dumps({"serving": record}, default=str) + "\n")

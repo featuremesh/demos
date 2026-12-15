@@ -48,6 +48,7 @@ import shutil
 import sys
 from collections import defaultdict
 from datetime import date
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -1115,7 +1116,11 @@ def build(lock_dir: Path, raw: Path, env_path: Path, out: Path, *, smoke: bool =
     coverage(lock, statuses, {**{b["suite"]: b["backends"] for b in bt["suites"]},
                               **{h["suite"]: [RUNTIME_TARGET[r] for r in h["runtimes"]] for h in sv["suites"]}}, data)
     ov = overview(lock, env, stats, data, smoke=smoke, runtimes=sv["runtimes"])
-    shutil.copy(SITE / "index.html", out / "index.html")
+    # The release in the header and the title before any script runs (the template carries none)
+    page = (SITE / "index.html").read_text()
+    page = page.replace('<small id="rel"></small>', f'<small id="rel">{escape(ov["release"])}</small>', 1)
+    page = re.sub(r"<title>[^<]*</title>", f"<title>FeatureMesh audit {escape(ov['release'])}</title>", page, count=1)
+    (out / "index.html").write_text(page)
     plain = audit_plain.build(out)
     size = sum(p.stat().st_size for p in data.rglob("*.json"))
     return {"release": ov["release"], "snippets": ov["snippets"], "backends": stats["backends_run"],

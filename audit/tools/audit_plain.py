@@ -195,6 +195,14 @@ Derived from {e(tp['title'])}; not an audited TPC result. <a href="{page_}">Ever
 """
 
 
+def unmeasured(sv: dict) -> str:
+    """"Not measured: 3 on pip library (embedded), 4 on featuremeshd. ..." when a task has no timed level on a runtime."""
+    miss = [(name, sum(not any((lv["runs"].get(rt) or {}).get("fql") and (lv["runs"].get(rt) or {}).get("rust") for lv in t["levels"])
+                       for t in sv["tasks"])) for rt, name in sv["runtimes"].items()]
+    miss = [(name, n) for name, n in miss if n]
+    return f"Not measured: {', '.join(f'{n} on {e(name)}' for name, n in miss)}. Each such row says why." if miss else ""
+
+
 def performance_section(bt: dict, sv: dict) -> str:
     """The interactive overview's "Performance at a glance", as tables."""
     serving = []
@@ -219,7 +227,7 @@ faster; over {SLOW}x is over the target.</p>
 {''.join(batch_summary(tp) for tp in bt['suites'])}
 <h3>Serving: {len(sv['tasks'])} request-time {f"tasks in {len(sv['suites'])} suites" if len(sv['suites']) > 1 else 'patterns'}, FeatureQL served against hand-written Rust</h3>
 <p>Both sides answer the same requests from the same stores and must return the same values
-before any timing. Callers run in a closed loop; calls/s is the median over the tasks.
+before any timing. Callers run in a closed loop; calls/s is the median over the tasks. {unmeasured(sv)}
 <a href="serving.html">Every pattern, with its latencies, FeatureQL and Rust</a>.</p>
 <table><tr><th>FeatureQL served by</th><th>Callers</th><th>Patterns</th><th>Median p50 ratio</th><th>Median p99 ratio</th>
 <th>FeatureQL calls/s</th><th>Rust calls/s</th><th>Over {SLOW}x</th></tr>
@@ -458,7 +466,7 @@ def serving_page(sv: dict) -> str:
     return (f"<h1>Serving performance: {title}, FeatureQL against hand-written Rust</h1>"
             f"<p>The same requests, the same data and the same stores, on one machine. Before any timing, "
             f"both sides answer a sample of requests and must return the same values. Latency is per call in milliseconds; throughput is "
-            f"completed calls per second with that many callers in a closed loop. Over {SLOW}x the Rust p50 is over the target.</p>"
+            f"completed calls per second with that many callers in a closed loop. Over {SLOW}x the Rust p50 is over the target. {unmeasured(sv)}</p>"
             + ("<p>Suites: " + ", ".join(f'<a href="#suite-{e(h["suite"])}">{e(h["suite"])}</a>' for h in suites) + ".</p>" if many else "")
             + "".join(tables) + "\n".join(code))
 

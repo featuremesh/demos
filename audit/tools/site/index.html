@@ -228,7 +228,7 @@ td.rc { text-align: center !important; font: 600 12px var(--f-mono) }
 
 <header class="bar">
   <div class="wrap">
-    <div class="brand">FeatureMesh audit <small id="rel">0.4.2</small></div>
+    <div class="brand">FeatureMesh audit <small id="rel"></small></div>
     <nav id="nav">
       <a href="#overview">Overview</a><a href="#conformance">Conformance</a><a href="#batch">Batch performance</a><a href="#serving">Serving performance</a><a href="#failures">Failures<span class="cnt" id="fcnt"></span></a><a href="#environment">Environment</a><a href="plain/index.html" title="Static HTML, no JavaScript">Plain version</a>
     </nav>
@@ -248,6 +248,9 @@ const engineList = () => BACKENDS.includes("featuremeshd") ? "DuckDB, PostgreSQL
 let RUNTIMES = { featuremeshd: "featuremeshd (Rust engine)", embedded: "pip library (embedded)" };
 const run = (l, rt) => l.runs?.[rt];
 const okRun = x => x && x.fql && x.rust;
+// "Not measured: 3 on pip library (embedded), 4 on featuremeshd": a task counts as measured on a runtime when one level ran
+const svUnmeasured = () => { const miss = Object.keys(RUNTIMES).map(rt => [rt, D.serving.tasks.filter(t => !t.levels.some(l => okRun(run(l, rt)))).length]).filter(([, n]) => n);
+  return miss.length ? `Not measured: ${miss.map(([rt, n]) => `${n} on ${esc(RUNTIMES[rt])}`).join(", ")}. Each such row says why.` : ""; };
 let TB = ["duckdb"];  // the engines of the batch suite on screen
 const batchSuite = () => D.batch.suites.find(x => x.suite === state.bs) || D.batch.suites[0] || { suite: "", title: "", sf: null, backends: [], queries: [] };
 const servingSuite = t => D.serving.suites.find(x => x.suite === t.suite) || {};
@@ -408,7 +411,7 @@ function overview() {
         <a class="go" href="#batch">Batch performance →</a></div>
       <div class="card"><div class="eyebrow">Serving · ${sv.length} request-time patterns${D.serving.suites.length > 1 ? `, ${D.serving.suites.length} suites` : ""}</div><h3>FeatureQL served against hand-written Rust</h3>
         <div class="stack" style="gap:8px">${Object.keys(RUNTIMES).map(rt => `<div class="engine" style="grid-template-columns:170px minmax(0,1fr)"><div class="name">${RUNTIMES[rt]}</div>${rbar(svMed(rt))}</div>`).join("")}</div>
-        <p class="muted" style="font-size:13px">Median p50 ratio with ${lo} caller${lo > 1 ? "s" : ""}. With ${hi} callers, median calls per second: ${Object.keys(RUNTIMES).map(rt => `${RUNTIMES[rt]} <b class="num" style="color:var(--fg)">${fmt(qpsHi(rt, "fql"))}</b> (Rust <b class="num" style="color:var(--fg)">${fmt(qpsHi(rt, "rust"))}</b>)`).join(", ")}.</p>
+        <p class="muted" style="font-size:13px">${svUnmeasured()} Median p50 ratio with ${lo} caller${lo > 1 ? "s" : ""}. With ${hi} callers, median calls per second: ${Object.keys(RUNTIMES).map(rt => `${RUNTIMES[rt]} <b class="num" style="color:var(--fg)">${fmt(qpsHi(rt, "fql"))}</b> (Rust <b class="num" style="color:var(--fg)">${fmt(qpsHi(rt, "rust"))}</b>)`).join(", ")}.</p>
         <a class="go" href="#serving">Serving performance →</a></div>
     </div>
   </section>
@@ -639,7 +642,7 @@ function serving() {
   const how = S.suites.map(h => `<div class="panel"><h3>How both sides run${many ? ` · ${esc(h.suite)}` : ""}</h3>${many && h.selection ? `<p class="muted">${esc(h.selection)}</p>` : ""}<dl class="kv">${h.how.map(x => `<dt>${esc(x.title)}</dt><dd style="white-space:pre-wrap">${esc(x.text)}</dd>`).join("")}
       <dt>The full Rust service</dt><dd>${h.crate ? `As locked from the wheel: ${h.crate.map(f => `<a class="mono" href="data/${esc(h.benchmark)}/rust/${esc(f)}.txt" target="_blank" rel="noopener">${esc(f)}</a>`).join(", ")}.` : esc(h.crate_note || "")}</dd></dl></div>`).join("");
   return `<div class="stack"><div class="eyebrow">Serving performance</div><h1>${S.tasks.length} request-time ${many ? `tasks in ${S.suites.length} suites` : "patterns"}, FeatureQL against hand-written Rust</h1>
-    <p class="muted">The same requests, the same data and the same stores, on one machine. FeatureQL is served by the runtime embedded in the featuremesh pip library, inside your Python process${RUNTIMES.featuremeshd ? ", and by featuremeshd, the Rust serving engine (its statements are deployed through the managed registry it loads them from)" : ""}. Before any timing, both sides answer a sample of requests and must return the same values. Latency is per call in milliseconds; throughput is completed calls per second with that many callers in a closed loop. Over ${SLOW}x the Rust p50 is over the target (red).</p></div>
+    <p class="muted">The same requests, the same data and the same stores, on one machine. FeatureQL is served by the runtime embedded in the featuremesh pip library, inside your Python process${RUNTIMES.featuremeshd ? ", and by featuremeshd, the Rust serving engine (its statements are deployed through the managed registry it loads them from)" : ""}. Before any timing, both sides answer a sample of requests and must return the same values. Latency is per call in milliseconds; throughput is completed calls per second with that many callers in a closed loop. Over ${SLOW}x the Rust p50 is over the target (red). ${svUnmeasured()}</p></div>
     <div class="section" style="margin-top:24px">
     <div class="controls"><label>FeatureQL served by <div class="seg">${Object.entries(RUNTIMES).map(([k, v]) => `<button class="${k === RT ? "on" : ""}" data-rt="${k}">${v}</button>`).join("")}</div></label>
       <label>Concurrent callers <div class="seg">${S.levels.map(c => `<button class="${c === L ? "on" : ""}" data-level="${c}">${c}</button>`).join("")}</div></label></div>
