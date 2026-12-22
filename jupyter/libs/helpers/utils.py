@@ -115,6 +115,9 @@ def get_featuremesh_config() -> dict:
         # Alias used by notebooks / older call sites
         "access_token": registry_token,
         "identity_token": getenv_or_raise("FEATUREMESH_IDENTITY_TOKEN"),
+        # The client sends a token over http:// only to this machine. FEATUREMESH_ALLOW_INSECURE_HTTP=true
+        # opts in for a trusted network (the demos containers reach each other over plain http).
+        "allow_insecure_http": os.getenv("FEATUREMESH_ALLOW_INSECURE_HTTP", "false").lower() in ("1", "true", "yes"),
     }
 
 

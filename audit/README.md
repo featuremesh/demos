@@ -103,7 +103,7 @@ lock = json.load(open("../lock/0.4.2/selection.json"))
 pg = featuremesh.BatchClient(backend="postgres", sql_executor=sql_executor("postgres"))
 featuremesh.sltest_multi(
     [{"client": pg, "exclude_tags": ["backend_agnostic"],
-      "labels": ["exclude-managed-only", "exclude-timeout", "exclude-bugs", "exclude-sqlg-incompatibility"]}],
+      "labels": ["exclude-managed-only", "exclude-timeouts", "exclude-upstream-timeouts", "exclude-bugs", "exclude-sqlg-incompatibility"]}],
     where=lock["suites"]["correctness"]["where"],
 ).summary()
 

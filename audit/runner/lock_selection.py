@@ -191,7 +191,7 @@ CENSUS_TARGETS = {
     "duckdb": ("duckdb", []), "postgres": ("postgres", []), "trino": ("trino", []), "clickhouse": ("clickhouse", []),
     "serving": ("serving", ["exclude-featuremeshd-only"]), "featuremeshd": ("serving", []),
     "bigquery": ("bigquery", []), "snowflake": ("snowflake", []), "databricks": ("databricks", []),
-    "athena": ("trino/athena", []), "mysql": ("mysql", []), "jj_duckdb": ("jj_duckdb", []),
+    "athena": ("trino/athena", []), "mysql": ("mysql", []),
 }
 
 

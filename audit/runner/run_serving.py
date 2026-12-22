@@ -72,13 +72,10 @@ def main() -> int:
         featuremesh.set_default("serving", featuremesh.ServingDeployment.ONPREM)
         featuremesh.set_default("serving.host", args.featuremeshd_host)
         serving_client = featuremesh.ServingClient(token)
-        # featuremesh 0.4.4 builds the harness's helper client (plumbing_client) on first use from
-        # the global defaults; build it now, while they are managed + on-prem, before the switch to
-        # the local registry below (fixed in the client for 0.4.5).
-        serving_client.plumbing_client
-        # The serving client keeps the managed registry it deploys to (host and token, read at
-        # construction). Everything else reads the wheel's local registry: the suite, its tests and
-        # the data snippets (the locked corpus, and no managed reads, whose gateway can time out).
+        # The serving client and its helper client keep the managed registry it deploys to (host
+        # and token, read at construction). Everything else reads the wheel's local registry: the
+        # suite, its tests and the data snippets (the locked corpus, and no managed reads, whose
+        # gateway can time out).
         featuremesh.set_default("registry", featuremesh.RegistryDeployment.LOCAL)
         fetch_client = featuremesh.BatchClient(backend="duckdb")
     locked = [t for tasks in serving["tasks"].values() for t in tasks]

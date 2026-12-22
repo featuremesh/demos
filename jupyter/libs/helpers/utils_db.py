@@ -659,6 +659,8 @@ def get_duckdb_conn(storage_path: str = ":memory:"):
             # DuckDB 2.0 refuses ST_*_Spheroid until the axis order is chosen. false keeps the
             # pre-2.0 [latitude, longitude] reading for hand-written SQL; FeatureQL SQL does not depend on it.
             conn.execute("SET geometry_always_xy = false;")
+            # Sessions run in UTC, like the pip client's default DuckDB: a TIMESTAMPTZ read does not take the host's zone.
+            conn.execute("SET TimeZone = 'UTC';")
             _duckdb_conns[key] = conn
         return conn
 
@@ -889,6 +891,14 @@ def _close_dead_thread_conns(pool: dict[int, tuple[Any, Any]]) -> None:
             pass
 
 
+def _postgres_json_value(text: str) -> Any:
+    """A JSON / JSONB cell: an object or array decoded (a FeatureQL ROW is a JSONB object on
+    Postgres), a scalar kept as its JSON text, as the other backends return JSON ('"Alice"', not
+    the decoded 'Alice' that loses the quotes)."""
+    value = json.loads(text)
+    return value if isinstance(value, (dict, list)) else text
+
+
 def get_postgres_conn(connection_string: str | None = None):
     """This thread's connection: to *connection_string* (serving executors pass a URL), else from
     ``get_postgres_connect_kwargs()``."""
@@ -903,8 +913,15 @@ def get_postgres_conn(connection_string: str | None = None):
 
             if conn is not None and not conn.closed:
                 conn.close()
+            from psycopg2.extras import register_default_json, register_default_jsonb
+
             conn = psycopg2.connect(connection_string) if connection_string else psycopg2.connect(**kwargs)
             conn.autocommit = True
+            register_default_json(conn, loads=_postgres_json_value)
+            register_default_jsonb(conn, loads=_postgres_json_value)
+            # Sessions run in UTC (as the DuckDB connections above): a TIMESTAMPTZ read does not take the server's zone.
+            with conn.cursor() as cursor:
+                cursor.execute("SET TIME ZONE 'UTC'")
             _postgres_conns[key] = (conn, fingerprint)
         return conn
 

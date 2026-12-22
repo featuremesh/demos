@@ -40,7 +40,7 @@ DEMOS_JUPYTER = HERE.parents[1] / "jupyter"  # libs/helpers: the public demos' q
 
 # Same labels as FeatureMesh's pip conformance runs: known bugs and impossibilities are parked as
 # skips (their gate names the reason), managed-only snippets need the managed registry.
-LABELS = ["exclude-managed-only", "exclude-timeout", "exclude-bugs", "exclude-sqlg-incompatibility"]
+LABELS = ["exclude-managed-only", "exclude-timeouts", "exclude-upstream-timeouts", "exclude-bugs", "exclude-sqlg-incompatibility"]
 AGNOSTIC_BACKEND = "duckdb"
 # Runner backend -> BatchClient target. The first audit's scope is duckdb, postgres, trino,
 # clickhouse and serving; the others run the same way (a container profile of the demos compose, or
