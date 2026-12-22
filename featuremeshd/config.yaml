@@ -38,8 +38,15 @@ proxy:
 serving:
   enabled: true
   local_refresh_enabled: true
+  # Hooks and materialized views (the hook tutorials; their broker is the redpanda service)
+  hooks:
+    enabled: true
+  # TEST SERVING commands and statement.request_time, used by the serving tutorials: a local demo
+  # server only, never a production one
+  test_controls: true
   sources:
-    poll_interval: "60s"
+    # New definitions load within 5 s (RECOMPILE SERVING loads them at once)
+    poll_interval: "5s"
     reconcile_interval: "30s"
     reconcile_initial_delay: "10s"
   http:
@@ -52,8 +59,57 @@ serving:
   flight:
     enabled: true
     address: "0.0.0.0:10093"
-    catalog:
-      poll_interval: "5s"
+
+# ---------------------------------------------------------------------------------------------------
+# LOCAL DEMO ONLY: what the demos' sources may reach. featuremeshd reaches nothing by default; these
+# sections open it for this machine's demo stores. Never copy them to production: a production file
+# keeps egress closed and verifies TLS (docs: guides/platform/configure_connections_and_egress).
+# `egress` and `filesystem` apply at start; `RECOMPILE SERVING;` reads `connections` again.
+# ---------------------------------------------------------------------------------------------------
+
+# Direct definitions (no connection) may reach any host: the tutorials' Redis and Kafka at
+# host.docker.internal, the demo API at fastapi:18010. Loopback (localhost inside this container)
+# needs allow_loopback: with it, "*" covers loopback too.
+egress:
+  direct: ["*"]
+  allow_loopback: true
+
+# file:// sources read and sinks write here (the logging tutorial writes /tmp/featuremesh_logs)
+filesystem:
+  read: [/tmp]
+  write: [/tmp]
+
+# The connections the docs and tutorials name: SOURCE_DB('connection+postgresql://demos_pg' ...).
+# The demo Postgres has no TLS: tls: disable (a password otherwise defaults to verify-full).
+connections:
+  demos_pg:
+    uri: postgresql://host.docker.internal:25432/featuremesh
+    username: featuremesh
+    password: {env: FEATUREMESH_DEMOS_PG_PASSWORD}
+    tls: disable
+    namespaces: [FM]
+    uses: [SOURCE_DB, SINK]
+  analytics:            # the docs' connection pages (registration only); the same demo Postgres
+    uri: postgresql://host.docker.internal:25432/featuremesh
+    username: featuremesh
+    password: {env: FEATUREMESH_DEMOS_PG_PASSWORD}
+    tls: disable
+    namespaces: [FM]
+    uses: [SOURCE_DB, SINK]
+  demos_mariadb:        # the mariadb profile (just start mariadb)
+    uri: mysql://host.docker.internal:23307/featuremesh
+    username: featuremesh
+    password: {env: FEATUREMESH_DEMOS_MARIADB_PASSWORD}
+    tls: disable
+    namespaces: [FM]
+    uses: [SOURCE_DB, SINK]
+  docs_pg_unset:        # the credentials page: a secret featuremeshd cannot read, on purpose
+    uri: postgresql://host.docker.internal:25432/featuremesh
+    username: featuremesh
+    password: {env: FEATUREMESH_DOCS_UNSET_PASSWORD}   # never set
+    tls: disable
+    namespaces: [FM]
+    uses: [SOURCE_DB]
 
 health:
   enabled: true

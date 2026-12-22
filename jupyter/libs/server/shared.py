@@ -52,6 +52,8 @@ featuremesh.set_default("serving", ServingDeployment.ONPREM)
 featuremesh.set_default("managed.host", fm_config["managed.host"])
 featuremesh.set_default("access.host", fm_config["access.host"])
 featuremesh.set_default("serving.host", fm_config["serving.host"])
+for _scope in ("managed", "access", "serving"):
+    featuremesh.set_default(f"{_scope}.allow_insecure_http", fm_config["allow_insecure_http"])
 featuremesh.set_default("managed.timeout", 30)
 featuremesh.set_default("serving.timeout", 30)
 

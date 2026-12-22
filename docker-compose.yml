@@ -8,6 +8,7 @@ services:
     image: featuremesh-demos/postgres:18.7-postgis
     container_name: featuremesh-postgres
     restart: unless-stopped
+    # featuremeshd keeps a connection pool per loaded suite (~57 with every docs suite), plus Jupyter
     command: postgres -c max_connections=400
     shm_size: 1g
     environment:
@@ -45,6 +46,34 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Redpanda (Kafka API) for the hook tutorials' streams:
+  #   localhost:29092             from the host
+  #   host.docker.internal:29093  from containers (featuremeshd, Jupyter): the tutorials' address
+  redpanda:
+    image: redpandadata/redpanda:v24.3.6
+    container_name: featuremesh-redpanda
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --overprovisioned
+      - --kafka-addr=internal://0.0.0.0:9092,host://0.0.0.0:29092,containers://0.0.0.0:29093
+      - --advertise-kafka-addr=internal://redpanda:9092,host://localhost:29092,containers://host.docker.internal:29093
+    ports:
+      - "29092:29092"
+      - "29093:29093"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    networks:
+      - featuremesh-network
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # Trino Query Engine
   trino:
@@ -317,18 +346,24 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      # Read by the connections of featuremeshd/config.yaml (password: {env: ...})
       - FEATUREMESH_DEMOS_PG_PASSWORD=${POSTGRES_PASSWORD:-featuremesh}
+      - FEATUREMESH_DEMOS_MARIADB_PASSWORD=featuremesh
+      # true only when FEATUREMESH_REGISTRY_URL is an http:// registry on a trusted network
+      - FEATUREMESHD_REGISTRY_ALLOW_INSECURE_HTTP=${FEATUREMESHD_REGISTRY_ALLOW_INSECURE_HTTP:-false}
+      # The token by environment, not as an argument (`ps` shows arguments)
+      - FEATUREMESHD_REGISTRY_TOKEN=${FEATUREMESH_REGISTRY_TOKEN}
+    # Localhost only: test_controls are on (serving tutorials), so nothing else may reach these ports
     ports:
-      - "10080:10080"   # HTTP Proxy
-      - "10099:9901"    # Admin
-      - "10090:10090"   # Serving HTTP
-      - "10093:10093"   # Arrow Flight
+      - "127.0.0.1:10080:10080"   # HTTP Proxy
+      - "127.0.0.1:10099:9901"    # Admin
+      - "127.0.0.1:10090:10090"   # Serving HTTP
+      - "127.0.0.1:10093:10093"   # Arrow Flight
     volumes:
-      - ./featuremeshd/config.yaml:/config.yaml
+      - ./featuremeshd/config.yaml:/etc/featuremeshd/config.yaml:ro
     command:
       - --registry-url=${FEATUREMESH_REGISTRY_URL}
-      - --registry-token=${FEATUREMESH_REGISTRY_TOKEN}
-      - --config-path=/config.yaml
+      - --config-path=/etc/featuremeshd/config.yaml
       - --log-format=pretty
       - --log-level=info
       - --proxy-envoy-log-level=info
@@ -338,6 +373,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
       trino:
         condition: service_healthy
@@ -374,7 +411,7 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-featuremesh}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-featuremesh}
-      # Read by SECRET('env', 'FEATUREMESH_DEMOS_PG_PASSWORD') in the serving tutorials (SOURCE_DB)
+      # The demo Postgres password, for notebooks that connect to it directly
       - FEATUREMESH_DEMOS_PG_PASSWORD=${POSTGRES_PASSWORD:-featuremesh}
       - POSTGRES_DATABASE=${POSTGRES_DB:-featuremesh}
       - DB_SSL_MODE=disable
@@ -386,6 +423,8 @@ services:
       # FeatureMesh
       - FEATUREMESH_REGISTRY_URL=${FEATUREMESH_REGISTRY_URL}
       - FEATUREMESH_SERVING_URL=http://featuremeshd:10090
+      # featuremeshd is on this compose network, over plain http: the client may send its token there
+      - FEATUREMESH_ALLOW_INSECURE_HTTP=true
       - FEATUREMESH_REGISTRY_TOKEN=${FEATUREMESH_REGISTRY_TOKEN}
       - FEATUREMESH_IDENTITY_TOKEN=${FEATUREMESH_IDENTITY_TOKEN:-}
       # ML Services
@@ -418,6 +457,7 @@ networks:
 volumes:
   postgres18_data:
   redis_data:
+  redpanda_data:
   clickhouse_data:
   presto_data:
   presto_native_data:
