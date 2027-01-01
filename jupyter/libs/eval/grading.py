@@ -98,7 +98,7 @@ async def grade_submission(
     expected = json.loads((oracle_task / "expected.json").read_text(encoding="utf-8"))
     slt = _submission_slt(query, expected)
     escaped = slt.replace("'", "''")
-    source = f"SELECT NAME := 'bench_eval#001.submission', CONTENT := '{escaped}';"
+    source = f"RETURN NAME := 'bench_eval#001.submission', CONTENT := '{escaped}';"
     headers = eval_request_headers(project_token)
     async with httpx.AsyncClient(base_url=api_url, headers=headers, timeout=120) as client:
         sltest_response = await client.post(
