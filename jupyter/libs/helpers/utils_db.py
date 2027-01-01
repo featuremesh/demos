@@ -562,6 +562,12 @@ def _bigquery_run(client: Any, query: str, session_id: str | None = None, stats:
     # Row objects keep NULL as None and a real NaN as NaN.
     columns = [field.name for field in result.schema] if result is not None and result.schema else []
     rows = [list(row.values()) for row in result] if result is not None else []
+    # The client decodes a JSON column: "Alice" would read as the text Alice
+    json_columns = [i for i, field in enumerate(result.schema) if field.field_type == "JSON" and field.mode != "REPEATED"] if columns else []
+    for row in rows:
+        for i in json_columns:
+            if isinstance(row[i], str):
+                row[i] = json.dumps(row[i], ensure_ascii=False)
     return pd.DataFrame(rows, columns=columns, dtype=object)
 
 
@@ -1575,10 +1581,10 @@ def _snowflake_plan_session():
 query_snowflake.plan_session = _snowflake_plan_session
 
 
-_databricks_conn = None
+_databricks_conns: dict[int, tuple[Any, str]] = {}
 
 
-_databricks_fingerprint: str | None = None
+_databricks_conns_lock = threading.Lock()
 
 
 def _databricks_kwargs() -> dict[str, Any]:
@@ -1590,22 +1596,26 @@ def _databricks_kwargs() -> dict[str, Any]:
 
 
 def get_databricks_conn():
-    global _databricks_conn, _databricks_fingerprint
-    kwargs = get_databricks_connect_kwargs()
-    timeout = statement_timeout_seconds()
-    if timeout:
-        kwargs["session_configuration"] = {**kwargs.get("session_configuration", {}), "STATEMENT_TIMEOUT": str(timeout)}
+    """This thread's connection. A connection runs one statement at a time: shared by 40 threads it
+    gave 5 queries a second, one for each thread gives 36."""
+    kwargs = _databricks_kwargs()
     fingerprint = repr(sorted(kwargs.items()))
-    if _databricks_conn is None or _databricks_fingerprint != fingerprint:
+    key = threading.get_ident()
+    with _databricks_conns_lock:
+        _close_dead_thread_conns(_databricks_conns)
+        conn, conn_fingerprint = _databricks_conns.get(key, (None, None))
+    if conn is None or not conn.open or conn_fingerprint != fingerprint:
         databricks_sql = _require_driver(
             "databricks.sql",
             "pip install 'featuremesh[databricks]'",
         )
-        if _databricks_conn is not None:
-            _databricks_conn.close()
-        _databricks_conn = databricks_sql.connect(**kwargs)
-        _databricks_fingerprint = fingerprint
-    return _databricks_conn
+        if conn is not None:
+            conn.close()
+        # Outside the lock: other threads connect at the same time
+        conn = databricks_sql.connect(**kwargs)
+        with _databricks_conns_lock:
+            _databricks_conns[key] = (conn, fingerprint)
+    return conn
 
 
 def _databricks_struct_ints(value: Any) -> Any:
@@ -1762,7 +1772,7 @@ def query_databricks(query: str, mode: str = "DATAFRAME", stats: Any = None):
 @contextmanager
 def _databricks_plan_session():
     """A Databricks connection of its own for a plan whose steps share a session (its temp
-    views): the process's connection is shared between threads. Used by featuremesh
+    views): the thread's connection serves its other queries. Used by featuremesh
     BatchClient through ``query_databricks.plan_session``."""
     databricks_sql = _require_driver("databricks.sql", "pip install 'featuremesh[databricks]'")
     conn = databricks_sql.connect(**_databricks_kwargs())

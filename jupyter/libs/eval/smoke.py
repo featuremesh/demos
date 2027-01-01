@@ -51,7 +51,7 @@ async def validate_harbour_gate(subject: Path, oracle: Path, *, tasks: tuple[str
                     api_url=api_url,
                     project_token=project.token,
                     oracle_task=task_root,
-                    query="SELECT WRONG := 1;",
+                    query="RETURN WRONG := 1;",
                 )
                 if not correct["passed"] or not correct["oracle_valid"] or wrong["passed"] or not any(wrong["row_diff"].values()):
                     raise RuntimeError(
